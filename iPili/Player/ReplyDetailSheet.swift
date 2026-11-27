@@ -33,7 +33,8 @@ struct ReplyDetailSheet: View {
     }
 
     private var visibleSubReplies: [Reply] {
-        subReplies.filter { item in
+        let afterSettings = services?.settings.visibleReplies(subReplies) ?? subReplies
+        return afterSettings.filter { item in
             guard let mid = Int(item.member.mid) else { return true }
             return !blockedMIDs.contains(mid)
         }
@@ -44,13 +45,15 @@ struct ReplyDetailSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // 1. 根评论区域（支持长按拉黑）
-                    rootReplyCard
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .contentShape(.rect)
-                        .contextMenu {
-                            replyContextMenu(for: rootReply, dismissAfterBlock: true)
-                        }
+                    if services?.settings.blocks(rootReply.member.uname, in: .comments) != true {
+                        rootReplyCard
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .contentShape(.rect)
+                            .contextMenu {
+                                replyContextMenu(for: rootReply, dismissAfterBlock: true)
+                            }
+                    }
 
                     Rectangle()
                         .fill(Color.white.opacity(0.08))
@@ -86,6 +89,10 @@ struct ReplyDetailSheet: View {
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
+                    } else if visibleSubReplies.isEmpty && !isEnd {
+                        Button("加载更多回复") { Task { await loadMore() } }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
                     } else if visibleSubReplies.isEmpty {
                         Text("暂无更多回复")
                             .font(.subheadline)

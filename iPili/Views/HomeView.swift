@@ -28,11 +28,20 @@ struct HomeView: View {
         NavigationStack {
             LoadableContent(state: state, retry: { Task { await loadInitial() } }) { videos in
                 let visible = videos.filter {
-                    !hiddenIDs.contains($0.id) && !uiState.blockedMIDs.contains($0.owner.mid)
+                    !hiddenIDs.contains($0.id)
+                        && !uiState.blockedMIDs.contains($0.owner.mid)
+                        && !services.settings.blocks($0.owner.name, in: .creators)
                 }
                 if visible.isEmpty {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle",
                                            description: Text("下拉刷新试试"))
+                    .overlay(alignment: .bottom) {
+                        if hasMore {
+                            Button("加载更多推荐") { Task { await loadMore() } }
+                                .disabled(isLoadingMore)
+                                .padding()
+                        }
+                    }
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)], spacing: 24) {

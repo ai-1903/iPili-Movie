@@ -28,7 +28,10 @@ struct SearchView: View {
                 historyView
             } else {
                 LoadableContent(state: state, retry: { Task { await search() } }) { videos in
-                    let visible = videos.filter { !uiState.blockedMIDs.contains($0.owner.mid) }
+                    let visible = videos.filter {
+                        !uiState.blockedMIDs.contains($0.owner.mid)
+                            && !services.settings.blocks($0.owner.name, in: .creators)
+                    }
                     if visible.isEmpty {
                         ContentUnavailableView.search(text: submittedQuery)
                     } else {

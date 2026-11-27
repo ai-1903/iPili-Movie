@@ -557,16 +557,18 @@ nonisolated struct SignedInAPI: Sendable {
     func request(
         _ path: String, host: BiliAccountTransport.Host = .api,
         query: [String: String] = [:], form: [String: String]? = nil,
-        signed: Bool = false, csrfInQuery: Bool = false, expectedGeneration: Int? = nil
+        signed: Bool = false, csrfInQuery: Bool = false, expectedGeneration: Int? = nil,
+        json: Data? = nil, upload: BiliImageUpload? = nil,
+        referer: String = BilibiliConstants.referer
     ) async throws -> BiliJSON {
         let session = try await account.snapshot()
         if let expectedGeneration, expectedGeneration != session.generation { throw CancellationError() }
         var form = form
         var query = query
-        if form != nil || csrfInQuery {
+        if form != nil || csrfInQuery || json != nil {
             guard let csrf = session.cookies.csrf else { throw ServiceError.sessionExpired }
             form?["csrf"] = csrf
-            if csrfInQuery {
+            if csrfInQuery || json != nil {
                 query["csrf"] = csrf
                 query["csrf_token"] = csrf
             }
@@ -574,7 +576,7 @@ nonisolated struct SignedInAPI: Sendable {
         do {
             let result = try await account.transport.request(
                 path, host: host, query: query, form: form, cookies: session.cookies,
-                signed: signed, mutation: csrfInQuery
+                signed: signed, mutation: csrfInQuery, json: json, upload: upload, referer: referer
             )
             try await account.check(session.generation)
             return result.data

@@ -11,10 +11,15 @@ final class AppServices {
     let later: any WatchLaterAPI
     let blocking: any BlockingAPI
     let downloads: any DownloadsAPI
+    let settings: SettingsStore
+    let dynamics: (any DynamicsAPI)?
+    let pgc: (any PGCAPI)?
 
     init(account: any AccountAPI, history: any HistoryAPI, inbox: any InboxAPI,
          interactions: any InteractionAPI, subscriptions: any SubscriptionAPI,
-         later: any WatchLaterAPI, blocking: any BlockingAPI, downloads: any DownloadsAPI) {
+         later: any WatchLaterAPI, blocking: any BlockingAPI, downloads: any DownloadsAPI,
+         settings: SettingsStore? = nil,
+         dynamics: (any DynamicsAPI)? = nil, pgc: (any PGCAPI)? = nil) {
         self.account = account
         self.history = history
         self.inbox = inbox
@@ -23,6 +28,9 @@ final class AppServices {
         self.later = later
         self.blocking = blocking
         self.downloads = downloads
+        self.settings = settings ?? SettingsStore()
+        self.dynamics = dynamics
+        self.pgc = pgc
     }
 
     static func live(persistent: Bool) -> AppServices {
@@ -33,7 +41,9 @@ final class AppServices {
         Task { await downloads.prepare() }
         return AppServices(account: account, history: library, inbox: InboxService(api: api),
                            interactions: library, subscriptions: library, later: library,
-                           blocking: library, downloads: downloads)
+                           blocking: library, downloads: downloads,
+                           settings: SettingsStore(defaults: persistent ? .standard : nil),
+                           dynamics: DynamicsService(api: api), pgc: PGCService(api: api))
     }
 
     var accountGeneration: Int { (account as? AccountService)?.generation ?? 0 }

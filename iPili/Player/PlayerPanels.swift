@@ -294,7 +294,9 @@ struct PlayerRelatedPanel: View {
     let onLoadMore: () -> Void
 
     var body: some View {
-        if videos.isEmpty && !isLoadingMore {
+        if videos.isEmpty && !isLoadingMore && !isEnd {
+            Button("加载更多相关推荐", action: onLoadMore)
+        } else if videos.isEmpty && !isLoadingMore {
             ContentUnavailableView("暂无相关视频", systemImage: "rectangle.stack")
                 .environment(\.colorScheme, .dark)
         } else if isLandscape {
@@ -506,6 +508,10 @@ struct PlayerCommentsPanel: View {
                         .foregroundStyle(.white.opacity(0.7))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)
+                } else if visibleReplies.isEmpty && !isEnd {
+                    Button("加载更多评论", action: onLoadMore)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
                 } else if visibleReplies.isEmpty {
                     ContentUnavailableView("暂无评论", systemImage: "text.bubble",
                                            description: Text("这个视频还没有评论"))

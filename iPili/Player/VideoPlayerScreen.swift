@@ -76,7 +76,10 @@ struct VideoPlayerScreen: View {
 
     private var visibleRelatedVideos: [Video] {
         let blocked = uiState?.blockedMIDs ?? []
-        return relatedVideos.filter { !blocked.contains($0.owner.mid) }
+        return relatedVideos.filter {
+            !blocked.contains($0.owner.mid)
+                && services?.settings.blocks($0.owner.name, in: .creators) != true
+        }
     }
 
     var body: some View {
@@ -867,7 +870,7 @@ struct VideoPlayerScreen: View {
                             currentPage: currentPageNumber,
                             currentTime: controller.currentTime,
                             relation: relation,
-                            replies: replies,
+                            replies: services?.settings.visibleReplies(replies) ?? replies,
                             blockedMIDs: uiState?.blockedMIDs ?? [],
                             totalCount: replyTotalCount,
                             sortMode: replySort,
@@ -1134,6 +1137,8 @@ struct VideoPlayerScreen: View {
         relatedCursor = 0
         relatedIsEnd = false
         replies = []
+        replySort = services?.settings.preferences.defaultReplySort ?? .hot
+        controller.isDanmakuEnabled = services?.settings.preferences.danmakuEnabled ?? true
         replyCursor = 0
         replyNextOffset = nil
         replyIsEnd = false
@@ -1183,7 +1188,8 @@ struct VideoPlayerScreen: View {
                 switch playbackResult {
                 case .success(let playInfo):
                     controller.load(bvid: targetBVID, cid: initialCID, info: playInfo,
-                                    resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil)
+                                    resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil,
+                                    autoplay: services?.settings.preferences.autoplay ?? true)
                 case .failure:
                     controller.load(
                         bvid: targetBVID, cid: initialCID,
@@ -1240,7 +1246,7 @@ struct VideoPlayerScreen: View {
         controller.historyRecorder.configure(key: PlaybackKey(video: VideoKey(video), cid: page.cid), services: services)
         controller.load(bvid: route.bvid, cid: page.cid, info: info ?? PlayInfo(
             url: nil, cid: page.cid, quality: controller.selectedQuality, acceptQuality: [], acceptDesc: [], subtitles: []
-        ))
+        ), autoplay: services?.settings.preferences.autoplay ?? true)
     }
 
     private func reloadReplies() async {
