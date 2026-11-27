@@ -1,0 +1,667 @@
+//
+//  BilibiliVideoRepository.swift
+//  iPili
+//
+//  基于 PiliPlus 接口实现的真实 B 站数据仓库（游客态开箱即用）。
+//
+
+import Foundation
+
+nonisolated struct BilibiliVideoRepository: VideoRepository {
+    private let client: BilibiliAPIClient
+
+    init(client: BilibiliAPIClient = .shared) {
+        self.client = client
+    }
+
+    // MARK: - 首页 Today 推荐流（WBI Web 推荐 + 热门兜底）
+
+    func recommendedVideos(page: Int) async throws -> [Video] {
+        let safePage = max(1, page)
+        do {
+            let data: RcmdWebData = try await client.getData(
+                path: "/x/web-interface/wbi/index/top/feed/rcmd",
+                params: [
+                    "version": "1",
+                    "feed_version": "V8",
+                    "homepage_ver": "1",
+                    "ps": "12",
+                    "fresh_idx": String(safePage),
+                    "brush": String(safePage),
+                    "fresh_type": "4",
+                ],
+                signWBI: true
+            )
+            let videos = (data.item ?? []).compactMap { $0.toVideo() }
+            if !videos.isEmpty {
+                return videos
+            }
+        } catch {
+            // 若 WBI 推荐触发风控或返回空，自动降级热门接口兜底
+        }
+
+        let popular: PopularListData = try await client.getData(
+            path: "/x/web-interface/popular",
+            params: [
+                "pn": String(safePage),
+                "ps": "20",
+            ],
+            signWBI: false
+        )
+        return (popular.list ?? []).compactMap { $0.toVideo() }
+    }
+
+    // MARK: - 视频搜索
+
+    func searchVideos(matching query: String) async throws -> [Video] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let data: SearchTypeData = try await client.getData(
+            path: "/x/web-interface/wbi/search/type",
+            params: [
+                "search_type": "video",
+                "keyword": trimmed,
+                "page": "1",
+                "page_size": "20",
+            ],
+            signWBI: true
+        )
+        return (data.result ?? []).compactMap { $0.toVideo() }
+    }
+
+    // MARK: - 视频详情
+
+    func videoDetail(bvid: String) async throws -> Video {
+        let data: VideoDetailDTO = try await client.getData(
+            path: "/x/web-interface/wbi/view",
+            params: ["bvid": bvid],
+            signWBI: true
+        )
+        return data.toVideo()
+    }
+
+    // MARK: - UP 主名片
+
+    func memberCard(mid: Int) async throws -> MemberCard {
+        let data: MemberCardResponseDTO = try await client.getData(
+            path: "/x/web-interface/card",
+            params: [
+                "mid": String(mid),
+                "photo": "false",
+            ],
+            signWBI: false
+        )
+        return MemberCard(
+            mid: Int(data.card?.mid ?? "") ?? mid,
+            name: data.card?.name ?? "",
+            face: BilibiliConstants.normalizedHTTPSURL(from: data.card?.face)?.absoluteString,
+            follower: data.follower ?? 0,
+            archiveCount: data.archiveCount ?? 0
+        )
+    }
+
+    // MARK: - 互动关系（游客态默认）
+
+    func videoRelation(bvid: String) async throws -> VideoRelation {
+        VideoRelation()
+    }
+
+    // MARK: - 播放地址与字幕列表
+
+    func playInfo(bvid: String, cid: Int, quality: Int?) async throws -> PlayInfo {
+        async let playURLTask = fetchPlayURL(bvid: bvid, cid: cid, quality: quality)
+        async let subtitlesTask: [Subtitle] = (try? await fetchSubtitles(bvid: bvid, cid: cid)) ?? []
+
+        let dto = try await playURLTask
+        let subtitles = await subtitlesTask
+
+        let firstDurl = dto.durl?.first
+        let mainURL = BilibiliConstants.normalizedHTTPSURL(from: firstDurl?.url)
+        let backups = (firstDurl?.backupURL ?? []).compactMap { BilibiliConstants.normalizedHTTPSURL(from: $0) }
+
+        let acceptQuality = dto.acceptQuality ?? []
+        let acceptDesc = dto.acceptDescription ?? []
+        let actualQuality = dto.quality ?? quality ?? acceptQuality.first ?? 64
+
+        return PlayInfo(
+            url: mainURL,
+            backupURLs: backups,
+            cid: cid,
+            quality: actualQuality,
+            acceptQuality: acceptQuality,
+            acceptDesc: acceptDesc,
+            subtitles: subtitles
+        )
+    }
+
+    private func fetchPlayURL(bvid: String, cid: Int, quality: Int?) async throws -> PlayURLDTO {
+        let targetQN = String(quality ?? 80)
+        // 优先请求单文件 MP4（platform=html5&high_quality=1），原生 AVPlayer 零依赖直接播放
+        var html5Params: [String: String] = [
+            "bvid": bvid,
+            "cid": String(cid),
+            "qn": targetQN,
+            "fnval": "1",
+            "fnver": "0",
+            "fourk": "1",
+            "platform": "html5",
+            "high_quality": "1",
+        ]
+        if let dto: PlayURLDTO = try? await client.getData(
+            path: "/x/player/wbi/playurl",
+            params: html5Params,
+            signWBI: true
+        ), let url = dto.durl?.first?.url, !url.isEmpty {
+            return dto
+        }
+
+        // 回退：不带 platform=html5 再请求 MP4 durl
+        html5Params.removeValue(forKey: "platform")
+        return try await client.getData(
+            path: "/x/player/wbi/playurl",
+            params: html5Params,
+            signWBI: true
+        )
+    }
+
+    private func fetchSubtitles(bvid: String, cid: Int) async throws -> [Subtitle] {
+        let data: PlayerV2DTO = try await client.getData(
+            path: "/x/player/wbi/v2",
+            params: [
+                "bvid": bvid,
+                "cid": String(cid),
+            ],
+            signWBI: true
+        )
+        return (data.subtitle?.subtitles ?? []).enumerated().compactMap { index, item in
+            guard let url = BilibiliConstants.normalizedHTTPSURL(from: item.subtitleURL) else { return nil }
+            return Subtitle(
+                id: item.id ?? (index + 1),
+                lan: item.lan ?? "",
+                lanDoc: item.lanDoc ?? item.lan ?? "字幕",
+                url: url,
+                cues: []
+            )
+        }
+    }
+
+    // MARK: - 字幕文件内容
+
+    func subtitleCues(from url: URL) async throws -> [SubtitleCue] {
+        let data = try await client.fetchExternalData(from: url)
+        let decoded = try JSONDecoder().decode(SubtitleFileDTO.self, from: data)
+        return (decoded.body ?? []).map {
+            SubtitleCue(from: $0.from, to: $0.to, content: $0.content)
+        }
+    }
+
+    // MARK: - 弹幕分片（6 分钟一片，Protobuf）
+
+    func danmakuSegment(cid: Int, segmentIndex: Int) async throws -> [DanmakuItem] {
+        let data = try await client.getRawData(
+            path: "/x/v2/dm/web/seg.so",
+            params: [
+                "type": "1",
+                "oid": String(cid),
+                "segment_index": String(max(1, segmentIndex)),
+            ],
+            signWBI: false
+        )
+        let reply = DanmakuProtobufDecoder.decode(data)
+        return reply.isClosed ? [] : reply.items
+    }
+
+    // MARK: - 相关视频
+
+    func relatedVideos(bvid: String, cursor: Int) async throws -> Page<Video> {
+        guard cursor == 0 else {
+            return Page(items: [], next: cursor, isEnd: true)
+        }
+        let items: [ArchiveVideoDTO] = try await client.getData(
+            path: "/x/web-interface/archive/related",
+            params: ["bvid": bvid],
+            signWBI: false
+        )
+        let videos = items.compactMap { $0.toVideo() }
+        return Page(items: videos, next: videos.count, isEnd: true)
+    }
+
+    // MARK: - 评论区（`/x/v2/reply/main` 游标分页）
+
+    func replies(
+        aid: Int,
+        bvid: String,
+        sort: ReplySortMode,
+        cursor: Int,
+        nextOffset: String?
+    ) async throws -> Page<Reply> {
+        let offsetValue = nextOffset ?? ""
+        let paginationDict: [String: String] = ["offset": offsetValue]
+        let paginationData = try JSONSerialization.data(withJSONObject: paginationDict)
+        let paginationStr = String(decoding: paginationData, as: UTF8.self)
+
+        let data: ReplyMainDTO = try await client.getData(
+            path: "/x/v2/reply/main",
+            params: [
+                "oid": String(aid),
+                "type": "1",
+                "mode": String(sort.rawValue),
+                "pagination_str": paginationStr,
+            ],
+            signWBI: false,
+            includeCookie: false
+        )
+
+        var list: [Reply] = []
+        var seen = Set<Int>()
+        if offsetValue.isEmpty, let tops = data.topReplies {
+            for item in tops {
+                let mapped = item.toReply()
+                if seen.insert(mapped.rpid).inserted {
+                    list.append(mapped)
+                }
+            }
+        }
+        for item in data.replies ?? [] {
+            let mapped = item.toReply()
+            if seen.insert(mapped.rpid).inserted {
+                list.append(mapped)
+            }
+        }
+
+        let newOffset = data.cursor?.paginationReply?.nextOffset
+        let isEnd = (data.cursor?.isEnd ?? true) || (newOffset?.isEmpty ?? true) || list.isEmpty
+        return Page(
+            items: list,
+            next: data.cursor?.next ?? (cursor + list.count),
+            isEnd: isEnd,
+            nextOffset: newOffset,
+            allCount: data.cursor?.allCount
+        )
+    }
+}
+
+// MARK: - Decodable DTOs
+
+private nonisolated struct OwnerDTO: Decodable, Sendable {
+    let mid: Int?
+    let name: String?
+    let face: String?
+
+    func toOwner() -> Owner {
+        Owner(
+            mid: mid ?? 0,
+            name: name ?? "未知 UP 主",
+            face: BilibiliConstants.normalizedHTTPSURL(from: face)?.absoluteString
+        )
+    }
+}
+
+private nonisolated struct StatDTO: Decodable, Sendable {
+    let view: Int?
+    let danmaku: Int?
+    let reply: Int?
+    let favorite: Int?
+    let coin: Int?
+    let share: Int?
+    let like: Int?
+
+    func toStat() -> VideoStat {
+        VideoStat(
+            view: view ?? 0,
+            danmaku: danmaku ?? 0,
+            reply: reply ?? 0,
+            favorite: favorite ?? 0,
+            coin: coin ?? 0,
+            share: share ?? 0,
+            like: like ?? 0
+        )
+    }
+}
+
+private nonisolated struct DimensionDTO: Decodable, Sendable {
+    let width: Int?
+    let height: Int?
+
+    func toDimension() -> Dimension {
+        Dimension(width: width ?? 1920, height: height ?? 1080)
+    }
+}
+
+private nonisolated struct RcmdWebData: Decodable, Sendable {
+    let item: [RcmdItemDTO]?
+}
+
+private nonisolated struct RcmdItemDTO: Decodable, Sendable {
+    let id: Int?
+    let bvid: String?
+    let cid: Int?
+    let goto: String?
+    let pic: String?
+    let title: String?
+    let duration: Int?
+    let pubdate: Int?
+    let owner: OwnerDTO?
+    let stat: StatDTO?
+
+    func toVideo() -> Video? {
+        if let goto, goto != "av" { return nil }
+        guard let bvid, !bvid.isEmpty, let title, !title.isEmpty else { return nil }
+        return Video(
+            bvid: bvid,
+            aid: id ?? 0,
+            cid: cid ?? 0,
+            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
+            title: title,
+            pubdate: pubdate ?? 0,
+            desc: "",
+            duration: duration ?? 0,
+            owner: owner?.toOwner() ?? Owner(mid: 0, name: "未知 UP 主", face: nil),
+            stat: stat?.toStat() ?? VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+            dimension: Dimension(width: 1920, height: 1080)
+        )
+    }
+}
+
+private nonisolated struct PopularListData: Decodable, Sendable {
+    let list: [ArchiveVideoDTO]?
+}
+
+private nonisolated struct ArchiveVideoDTO: Decodable, Sendable {
+    let aid: Int?
+    let bvid: String?
+    let cid: Int?
+    let pic: String?
+    let title: String?
+    let pubdate: Int?
+    let desc: String?
+    let duration: Int?
+    let owner: OwnerDTO?
+    let stat: StatDTO?
+    let dimension: DimensionDTO?
+
+    func toVideo() -> Video? {
+        guard let bvid, !bvid.isEmpty, let title, !title.isEmpty else { return nil }
+        return Video(
+            bvid: bvid,
+            aid: aid ?? 0,
+            cid: cid ?? 0,
+            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
+            title: title,
+            pubdate: pubdate ?? 0,
+            desc: desc ?? "",
+            duration: duration ?? 0,
+            owner: owner?.toOwner() ?? Owner(mid: 0, name: "未知 UP 主", face: nil),
+            stat: stat?.toStat() ?? VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+            dimension: dimension?.toDimension() ?? Dimension(width: 1920, height: 1080)
+        )
+    }
+}
+
+private nonisolated struct SearchTypeData: Decodable, Sendable {
+    let result: [SearchVideoDTO]?
+}
+
+private nonisolated struct SearchVideoDTO: Decodable, Sendable {
+    let aid: Int?
+    let bvid: String?
+    let pic: String?
+    let title: String?
+    let pubdate: Int?
+    let description: String?
+    let duration: String?
+    let author: String?
+    let mid: Int?
+    let upic: String?
+    let play: Int?
+    let danmaku: Int?
+    let review: Int?
+    let favorites: Int?
+    let like: Int?
+
+    func toVideo() -> Video? {
+        guard let bvid, !bvid.isEmpty, let rawTitle = title else { return nil }
+        let cleanTitle = rawTitle
+            .replacingOccurrences(of: "<em class=\"keyword\">", with: "")
+            .replacingOccurrences(of: "</em>", with: "")
+        return Video(
+            bvid: bvid,
+            aid: aid ?? 0,
+            cid: 0,
+            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
+            title: cleanTitle,
+            pubdate: pubdate ?? 0,
+            desc: description ?? "",
+            duration: Self.parseDuration(duration ?? ""),
+            owner: Owner(
+                mid: mid ?? 0,
+                name: author ?? "未知 UP 主",
+                face: BilibiliConstants.normalizedHTTPSURL(from: upic)?.absoluteString
+            ),
+            stat: VideoStat(
+                view: play ?? 0,
+                danmaku: danmaku ?? 0,
+                reply: review ?? 0,
+                favorite: favorites ?? 0,
+                coin: 0,
+                share: 0,
+                like: like ?? 0
+            ),
+            dimension: Dimension(width: 1920, height: 1080)
+        )
+    }
+
+    private static func parseDuration(_ text: String) -> Int {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        switch parts.count {
+        case 2: return parts[0] * 60 + parts[1]
+        case 3: return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        default: return parts.first ?? 0
+        }
+    }
+}
+
+private nonisolated struct VideoPageDTO: Decodable, Sendable {
+    let cid: Int
+    let page: Int
+    let part: String?
+    let duration: Int?
+}
+
+private nonisolated struct VideoDetailDTO: Decodable, Sendable {
+    let bvid: String
+    let aid: Int
+    let cid: Int
+    let pic: String?
+    let title: String
+    let pubdate: Int?
+    let desc: String?
+    let duration: Int?
+    let owner: OwnerDTO?
+    let stat: StatDTO?
+    let dimension: DimensionDTO?
+    let pages: [VideoPageDTO]?
+
+    func toVideo() -> Video {
+        let mappedPages = (pages ?? []).map {
+            VideoPage(
+                cid: $0.cid,
+                page: $0.page,
+                part: ($0.part?.isEmpty == false ? $0.part! : "P\($0.page)"),
+                duration: $0.duration ?? 0
+            )
+        }
+        return Video(
+            bvid: bvid,
+            aid: aid,
+            cid: cid,
+            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
+            title: title,
+            pubdate: pubdate ?? 0,
+            desc: desc ?? "",
+            duration: duration ?? 0,
+            owner: owner?.toOwner() ?? Owner(mid: 0, name: "未知 UP 主", face: nil),
+            stat: stat?.toStat() ?? VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+            dimension: dimension?.toDimension() ?? Dimension(width: 1920, height: 1080),
+            pages: mappedPages
+        )
+    }
+}
+
+private nonisolated struct MemberCardResponseDTO: Decodable, Sendable {
+    let card: MemberCardInnerDTO?
+    let follower: Int?
+    let archiveCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case card
+        case follower
+        case archiveCount = "archive_count"
+    }
+}
+
+private nonisolated struct MemberCardInnerDTO: Decodable, Sendable {
+    let mid: String?
+    let name: String?
+    let face: String?
+}
+
+private nonisolated struct PlayURLDTO: Decodable, Sendable {
+    let quality: Int?
+    let acceptQuality: [Int]?
+    let acceptDescription: [String]?
+    let durl: [DurlDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case quality
+        case acceptQuality = "accept_quality"
+        case acceptDescription = "accept_description"
+        case durl
+    }
+}
+
+private nonisolated struct DurlDTO: Decodable, Sendable {
+    let url: String?
+    let backupURL: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case backupURL = "backup_url"
+    }
+}
+
+private nonisolated struct PlayerV2DTO: Decodable, Sendable {
+    let subtitle: PlayerV2SubtitleWrapper?
+}
+
+private nonisolated struct PlayerV2SubtitleWrapper: Decodable, Sendable {
+    let subtitles: [PlayerV2SubtitleItem]?
+}
+
+private nonisolated struct PlayerV2SubtitleItem: Decodable, Sendable {
+    let id: Int?
+    let lan: String?
+    let lanDoc: String?
+    let subtitleURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case lan
+        case lanDoc = "lan_doc"
+        case subtitleURL = "subtitle_url"
+    }
+}
+
+private nonisolated struct SubtitleFileDTO: Decodable, Sendable {
+    let body: [SubtitleBodyItemDTO]?
+}
+
+private nonisolated struct SubtitleBodyItemDTO: Decodable, Sendable {
+    let from: Double
+    let to: Double
+    let content: String
+}
+
+private nonisolated struct ReplyMainDTO: Decodable, Sendable {
+    let cursor: ReplyCursorDTO?
+    let replies: [ReplyItemDTO]?
+    let topReplies: [ReplyItemDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case cursor
+        case replies
+        case topReplies = "top_replies"
+    }
+}
+
+private nonisolated struct ReplyCursorDTO: Decodable, Sendable {
+    let allCount: Int?
+    let isEnd: Bool?
+    let next: Int?
+    let paginationReply: ReplyPaginationDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case allCount = "all_count"
+        case isEnd = "is_end"
+        case next
+        case paginationReply = "pagination_reply"
+    }
+}
+
+private nonisolated struct ReplyPaginationDTO: Decodable, Sendable {
+    let nextOffset: String?
+
+    enum CodingKeys: String, CodingKey {
+        case nextOffset = "next_offset"
+    }
+}
+
+private nonisolated struct ReplyItemDTO: Decodable, Sendable {
+    let rpid: Int
+    let ctime: Int?
+    let like: Int?
+    let rcount: Int?
+    let member: ReplyMemberDTO?
+    let content: ReplyContentDTO?
+    let replyControl: ReplyControlDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case rpid
+        case ctime
+        case like
+        case rcount
+        case member
+        case content
+        case replyControl = "reply_control"
+    }
+
+    func toReply() -> Reply {
+        Reply(
+            rpid: rpid,
+            ctime: ctime ?? 0,
+            like: like ?? 0,
+            member: ReplyMember(
+                mid: member?.mid ?? "0",
+                uname: member?.uname ?? "匿名用户",
+                avatar: BilibiliConstants.normalizedHTTPSURL(from: member?.avatar)?.absoluteString
+            ),
+            content: ReplyContent(message: content?.message ?? ""),
+            location: replyControl?.location,
+            subReplyCount: rcount ?? 0
+        )
+    }
+}
+
+private nonisolated struct ReplyMemberDTO: Decodable, Sendable {
+    let mid: String?
+    let uname: String?
+    let avatar: String?
+}
+
+private nonisolated struct ReplyContentDTO: Decodable, Sendable {
+    let message: String?
+}
+
+private nonisolated struct ReplyControlDTO: Decodable, Sendable {
+    let location: String?
+}

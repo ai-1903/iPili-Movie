@@ -3,7 +3,8 @@
 //  iPili
 //
 //  封装 AVPlayer 与 AVPictureInPictureController 状态。
-//  与视图布局解耦，展开简介 / 相关视频 / 评论面板时不会暂停或重置播放进度。
+//  支持带防盗链请求头的 AVURLAsset 播放、备用流自动容灾、清晰度无缝切换（保进度/倍速）、
+//  多倍速播放与按需字幕加载。
 //
 
 import AVFoundation
@@ -20,12 +21,17 @@ final class PlayerController: NSObject {
     var currentTime: Double = 0
     var duration: Double = 0
     var isUnavailable = false
+    var isSwitchingQuality = false
 
     var playbackRate: Float = 1.0
     var selectedQuality: Int = 80
     var isDanmakuEnabled = true
     var selectedSubtitleID: Int? = nil
+    var isLoadingSubtitle = false
     var playInfo: PlayInfo?
+
+    /// 每次手动 seek、从头播放或切换视频时自增，用于通知弹幕引擎立即重同步。
+    var seekGeneration: Int = 0
 
     var isPiPPossible = false
     var isPiPActive = false
@@ -34,10 +40,16 @@ final class PlayerController: NSObject {
     @ObservationIgnored private var statusCancellable: AnyCancellable?
     @ObservationIgnored private var rateCancellable: AnyCancellable?
     @ObservationIgnored private var pipController: AVPictureInPictureController?
+    @ObservationIgnored private var loadedKey: String?
     @ObservationIgnored private var loadedBVID: String?
+    @ObservationIgnored private var loadedCID: Int = 0
     @ObservationIgnored private var isScrubbing = false
+    @ObservationIgnored private var pendingSeekTime: Double?
+    @ObservationIgnored private var shouldResumeAfterLoad = true
+    @ObservationIgnored private var candidateURLs: [URL] = []
+    @ObservationIgnored private var candidateIndex = 0
 
-    static let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+    static let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
     override init() {
         super.init()
@@ -53,36 +65,107 @@ final class PlayerController: NSObject {
 
     var currentSubtitleText: String? {
         guard let id = selectedSubtitleID,
-              let sub = playInfo?.subtitles.first(where: { $0.id == id }) else { return nil }
-        return sub.cues.first(where: { currentTime >= $0.from && currentTime < $0.to })?.content
+              let sub = playInfo?.subtitles.first(where: { $0.id == id }),
+              !sub.cues.isEmpty else { return nil }
+        return Self.findCueText(in: sub.cues, at: currentTime)
     }
 
-    func load(bvid: String, info: PlayInfo) {
-        guard loadedBVID != bvid || isUnavailable else { return }
+    func load(bvid: String, cid: Int, info: PlayInfo) {
+        let key = "\(bvid)#\(cid)"
+        guard loadedKey != key || isUnavailable else { return }
+        loadedKey = key
         loadedBVID = bvid
+        loadedCID = cid
         playInfo = info
         selectedQuality = info.quality
-        startItem(url: info.url)
+        selectedSubtitleID = nil
+        pendingSeekTime = nil
+        shouldResumeAfterLoad = true
+        seekGeneration &+= 1
+        startWithCandidates(info.candidateURLs)
     }
 
     func retry() {
-        startItem(url: playInfo?.url)
+        pendingSeekTime = currentTime > 1 ? currentTime : nil
+        shouldResumeAfterLoad = true
+        startWithCandidates(playInfo?.candidateURLs ?? [])
     }
 
-    private func startItem(url: URL?) {
-        statusCancellable?.cancel()
-        guard let url else {
-            player.replaceCurrentItem(with: nil)
-            isPlaying = false
-            currentTime = 0
-            duration = 0
-            isUnavailable = true
+    /// 切换清晰度并保持当前播放进度、倍速与播放态。
+    func switchQuality(to quality: Int, using repository: any VideoRepository) async {
+        guard quality != selectedQuality,
+              let bvid = loadedBVID,
+              loadedCID > 0,
+              !isSwitchingQuality else { return }
+
+        isSwitchingQuality = true
+        defer { isSwitchingQuality = false }
+
+        let resumeTime = currentTime
+        let resumePlaying = isPlaying
+        let previousSubtitles = playInfo?.subtitles ?? []
+
+        do {
+            var newInfo = try await repository.playInfo(bvid: bvid, cid: loadedCID, quality: quality)
+            // 保留已缓存的字幕 cues，避免切换画质后重新下载字幕
+            if !previousSubtitles.isEmpty {
+                newInfo.subtitles = previousSubtitles
+            }
+            playInfo = newInfo
+            selectedQuality = newInfo.quality
+            pendingSeekTime = resumeTime > 0.5 ? resumeTime : nil
+            shouldResumeAfterLoad = resumePlaying
+            startWithCandidates(newInfo.candidateURLs)
+        } catch {
+            // 切换失败时保持原流继续播放
+        }
+    }
+
+    /// 选择字幕；若该字幕尚未下载正文内容，按需拉取并缓存。
+    func selectSubtitle(_ id: Int?, using repository: any VideoRepository) async {
+        selectedSubtitleID = id
+        guard let id,
+              var info = playInfo,
+              let idx = info.subtitles.firstIndex(where: { $0.id == id }),
+              info.subtitles[idx].cues.isEmpty,
+              let url = info.subtitles[idx].url else { return }
+
+        isLoadingSubtitle = true
+        defer { isLoadingSubtitle = false }
+
+        if let cues = try? await repository.subtitleCues(from: url) {
+            info.subtitles[idx].cues = cues.sorted { $0.from < $1.from }
+            playInfo = info
+        }
+    }
+
+    private func startWithCandidates(_ urls: [URL]) {
+        candidateURLs = urls
+        candidateIndex = 0
+        guard !urls.isEmpty else {
+            markUnavailable()
             return
         }
+        startItem(url: urls[0])
+    }
 
+    private func startItem(url: URL) {
+        statusCancellable?.cancel()
         isUnavailable = false
-        currentTime = 0
-        let item = AVPlayerItem(url: url)
+        if pendingSeekTime == nil {
+            currentTime = 0
+        }
+
+        let item: AVPlayerItem
+        if url.isFileURL {
+            item = AVPlayerItem(url: url)
+        } else {
+            let asset = AVURLAsset(
+                url: url,
+                options: ["AVURLAssetHTTPHeaderFieldsKey": BilibiliConstants.mediaHeaders]
+            )
+            item = AVPlayerItem(asset: asset)
+        }
         player.replaceCurrentItem(with: item)
 
         statusCancellable = item.publisher(for: \.status)
@@ -95,16 +178,50 @@ final class PlayerController: NSObject {
                     if seconds.isFinite && seconds > 0 {
                         self.duration = seconds
                     }
+                    if let target = self.pendingSeekTime {
+                        self.pendingSeekTime = nil
+                        let cmTime = CMTime(seconds: target, preferredTimescale: 600)
+                        self.player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                            let controller = self
+                            Task { @MainActor in
+                                guard let controller else { return }
+                                if controller.shouldResumeAfterLoad {
+                                    controller.player.play()
+                                    controller.player.rate = controller.playbackRate
+                                } else {
+                                    controller.player.pause()
+                                }
+                            }
+                        }
+                    } else if self.shouldResumeAfterLoad {
+                        self.player.play()
+                        self.player.rate = self.playbackRate
+                    }
                 case .failed:
-                    self.isUnavailable = true
-                    self.isPlaying = false
+                    // 优先尝试备用流地址（backup_url）
+                    if self.candidateIndex + 1 < self.candidateURLs.count {
+                        self.candidateIndex += 1
+                        self.startItem(url: self.candidateURLs[self.candidateIndex])
+                    } else {
+                        self.markUnavailable()
+                    }
                 default:
                     break
                 }
             }
 
-        player.play()
-        player.rate = playbackRate
+        if pendingSeekTime == nil && shouldResumeAfterLoad {
+            player.play()
+            player.rate = playbackRate
+        }
+    }
+
+    private func markUnavailable() {
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+        isUnavailable = true
     }
 
     func togglePlayPause() {
@@ -142,6 +259,7 @@ final class PlayerController: NSObject {
 
     func seek(to seconds: Double) {
         currentTime = seconds
+        seekGeneration &+= 1
         let cmTime = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
     }
@@ -151,11 +269,6 @@ final class PlayerController: NSObject {
         if isPlaying {
             player.rate = rate
         }
-    }
-
-    func setQuality(_ quality: Int) {
-        selectedQuality = quality
-        // 真实接口接入后在此切换清晰度流并保持当前进度。
     }
 
     func attachPiP(to layer: AVPlayerLayer) {
@@ -190,7 +303,7 @@ final class PlayerController: NSObject {
     }
 
     private func installObservers() {
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, !self.isScrubbing else { return }
@@ -207,6 +320,28 @@ final class PlayerController: NSObject {
             .sink { [weak self] status in
                 self?.isPlaying = (status == .playing || status == .waitingToPlayAtSpecifiedRate)
             }
+    }
+
+    /// 二分查找当前时间点对应的字幕（假设 cues 按 `from` 升序排列）。
+    private nonisolated static func findCueText(in cues: [SubtitleCue], at time: Double) -> String? {
+        var low = 0
+        var high = cues.count - 1
+        var candidate = -1
+        while low <= high {
+            let mid = (low + high) / 2
+            if cues[mid].from <= time {
+                candidate = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        guard candidate >= 0 else { return nil }
+        let cue = cues[candidate]
+        if time >= cue.from && time < cue.to {
+            return cue.content
+        }
+        return nil
     }
 }
 

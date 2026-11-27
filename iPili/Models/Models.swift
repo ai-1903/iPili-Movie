@@ -2,14 +2,14 @@
 //  Models.swift
 //  iPili
 //
-//  纯数据模型。字段名与取值刻意对齐 PiliPlus 的接口模型
+//  纯数据模型。字段名与取值对齐 PiliPlus 的接口模型
 //  （VideoDetailData / VideoStat / MemberCardInfoData / VideoRelation /
-//  ReplyItemModel / PlayUrlModel / Subtitle），接入真实接口时只需做 JSON 解码。
+//  ReplyItemModel / PlayUrlModel / Subtitle / DanmakuElem）。
 //
 
 import Foundation
 
-/// 对应 `Owner`（mid / name / face）。`face` 为本地资源名，接入后换成 URL。
+/// 对应 `Owner`（mid / name / face）。`face` 支持网络 URL 或本地 Asset 名。
 nonisolated struct Owner: Hashable, Sendable {
     let mid: Int
     let name: String
@@ -32,6 +32,16 @@ nonisolated struct Dimension: Hashable, Sendable {
     let height: Int
 }
 
+/// 对应分 P 信息 `PageItem`（cid / page / part / duration）。
+nonisolated struct VideoPage: Identifiable, Hashable, Sendable {
+    let cid: Int
+    let page: Int
+    let part: String
+    let duration: Int
+
+    var id: Int { cid }
+}
+
 /// 对应 `VideoDetailData`（以及推荐 / 相关视频条目）。`pubdate` 为秒级时间戳，`duration` 为秒。
 nonisolated struct Video: Identifiable, Hashable, Sendable {
     let bvid: String
@@ -46,6 +56,7 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     let owner: Owner
     let stat: VideoStat
     let dimension: Dimension
+    var pages: [VideoPage] = []
 
     var id: String { bvid }
     var publishedAt: Date { Date(timeIntervalSince1970: TimeInterval(pubdate)) }
@@ -80,20 +91,46 @@ nonisolated struct Subtitle: Identifiable, Hashable, Sendable {
     let id: Int
     let lan: String
     let lanDoc: String
-    let cues: [SubtitleCue]
+    var url: URL? = nil
+    var cues: [SubtitleCue] = []
 }
 
-/// 对应 `PlayUrlModel`：播放地址 + 可选清晰度（accept_quality / accept_description）+ 字幕。
+/// 对应 `PlayUrlModel`：播放地址 + 备用地址 + 可选清晰度（accept_quality / accept_description）+ 字幕。
 nonisolated struct PlayInfo: Sendable {
     let url: URL?
+    var backupURLs: [URL] = []
+    var cid: Int = 0
     let quality: Int
     let acceptQuality: [Int]
     let acceptDesc: [String]
-    let subtitles: [Subtitle]
+    var subtitles: [Subtitle]
+
+    var candidateURLs: [URL] {
+        var result: [URL] = []
+        if let url { result.append(url) }
+        for backup in backupURLs where !result.contains(backup) {
+            result.append(backup)
+        }
+        return result
+    }
 
     func desc(for quality: Int) -> String {
         guard let i = acceptQuality.firstIndex(of: quality), acceptDesc.indices.contains(i) else { return "" }
         return acceptDesc[i]
+    }
+}
+
+/// 评论排序方式（对应 `/x/v2/reply/main` 的 `mode` 参数）。
+nonisolated enum ReplySortMode: Int, CaseIterable, Identifiable, Hashable, Sendable {
+    case hot = 3
+    case latest = 2
+
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .hot: return "最热"
+        case .latest: return "最新"
+        }
     }
 }
 
@@ -114,16 +151,50 @@ nonisolated struct Reply: Identifiable, Hashable, Sendable {
     let like: Int
     let member: ReplyMember
     let content: ReplyContent
+    var location: String? = nil
+    var subReplyCount: Int = 0
 
     var id: Int { rpid }
     var postedAt: Date { Date(timeIntervalSince1970: TimeInterval(ctime)) }
 }
 
-/// 游标分页，对应接口的 cursor（next / is_end）。
+/// 弹幕类型（对应 `DanmakuElem.mode`）。
+nonisolated enum DanmakuMode: Int, Hashable, Sendable {
+    case scroll = 1
+    case bottom = 4
+    case top = 5
+    case reverse = 6
+
+    init(rawMode: Int) {
+        switch rawMode {
+        case 4: self = .bottom
+        case 5: self = .top
+        case 6: self = .reverse
+        default: self = .scroll
+        }
+    }
+}
+
+/// 单条弹幕（对应 Protobuf `DanmakuElem`）。
+nonisolated struct DanmakuItem: Identifiable, Hashable, Sendable {
+    let id: Int64
+    let progressMs: Int
+    let mode: DanmakuMode
+    let fontSize: Int
+    let colorRGB: UInt32
+    let content: String
+    let weight: Int
+    let pool: Int
+
+    var progressSeconds: Double { Double(progressMs) / 1000.0 }
+}
+
+/// 游标分页，对应接口的 cursor（next / nextOffset / is_end）。
 nonisolated struct Page<Item: Sendable>: Sendable {
     let items: [Item]
     let next: Int
     let isEnd: Bool
+    var nextOffset: String? = nil
     /// 评论总数（cursor.all_count）；其他列表为 nil。
     var allCount: Int? = nil
 }

@@ -2,7 +2,7 @@
 //  PlayerPanels.swift
 //  iPili
 //
-//  播放器底部展开面板：简介、相关视频（流加载）、评论（含五连按钮 + 流加载）。
+//  播放器底部展开面板：简介（含多 P 选集）、相关视频（流加载）、评论（含五连按钮、排序切换与流加载）。
 //
 
 import SwiftUI
@@ -21,8 +21,10 @@ struct PlayerInfoPanel: View {
     let video: Video
     let memberCard: MemberCard?
     @Binding var relation: VideoRelation
+    let currentCID: Int
     let isLandscape: Bool
     let onRestart: () -> Void
+    let onSelectPage: (VideoPage) -> Void
 
     @State private var isDescExpanded = false
 
@@ -46,6 +48,11 @@ struct PlayerInfoPanel: View {
 
             metadataLine
 
+            // 多 P 选集条（仅当视频包含多个分 P 时展示）
+            if video.pages.count > 1 {
+                pagesSection
+            }
+
             // 竖屏显示 UP 信息区域
             if let card = memberCard {
                 upInfoRow(card: card)
@@ -66,7 +73,7 @@ struct PlayerInfoPanel: View {
         }
     }
 
-    /// 横屏状态下：左侧额外显示封面，中间为标题+可展开详情+元信息，右侧为「从头开始」按钮（下方预留槽位）；不显示 UP 信息区域。
+    /// 横屏状态下：左侧额外显示封面，中间为标题+可展开详情+元信息+分P，右侧为「从头开始」按钮（下方预留槽位）；不显示 UP 信息区域。
     private var landscapeLayout: some View {
         HStack(alignment: .top, spacing: 18) {
             CoverView(assetName: video.pic)
@@ -75,6 +82,10 @@ struct PlayerInfoPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 titleAndDescription
                 metadataLine
+                if video.pages.count > 1 {
+                    pagesSection
+                        .padding(.top, 4)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -87,6 +98,37 @@ struct PlayerInfoPanel: View {
                     .accessibilityHidden(true)
             }
             .frame(width: 180)
+        }
+    }
+
+    private var pagesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("选集（共 \(video.pages.count) P）")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.75))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(video.pages) { page in
+                        let isCurrent = page.cid == currentCID
+                        Button {
+                            onSelectPage(page)
+                        } label: {
+                            Text("P\(page.page) \(page.part)")
+                                .font(.caption.weight(isCurrent ? .semibold : .regular))
+                                .foregroundStyle(isCurrent ? .black : .white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    isCurrent ? Color.white : Color.white.opacity(0.12),
+                                    in: .rect(cornerRadius: 8)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 
@@ -319,15 +361,20 @@ struct PlayerRelatedPanel: View {
     }
 }
 
-// MARK: - 评论面板（含五个互动按钮 + 流加载）
+// MARK: - 评论面板（含五个互动按钮、排序切换与流加载）
 
 struct PlayerCommentsPanel: View {
     let video: Video
+    let currentPage: Int?
+    let currentTime: Double
     @Binding var relation: VideoRelation
     let replies: [Reply]
     let totalCount: Int
+    let sortMode: ReplySortMode
     let isLoadingMore: Bool
     let isEnd: Bool
+    let onChangeSort: (ReplySortMode) -> Void
+    let onCopyLink: (String) -> Void
     let onLoadMore: () -> Void
 
     var body: some View {
@@ -336,6 +383,34 @@ struct PlayerCommentsPanel: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             Divider().overlay(Color.white.opacity(0.14))
+
+            // 评论数与排序切换栏
+            HStack {
+                Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                Spacer()
+                HStack(spacing: 4) {
+                    ForEach(ReplySortMode.allCases) { mode in
+                        Button {
+                            onChangeSort(mode)
+                        } label: {
+                            Text(mode.title)
+                                .font(.caption.weight(sortMode == mode ? .semibold : .regular))
+                                .foregroundStyle(sortMode == mode ? .white : .white.opacity(0.5))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(
+                                    sortMode == mode ? Color.white.opacity(0.16) : Color.clear,
+                                    in: .capsule
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
 
             if replies.isEmpty && !isLoadingMore {
                 ContentUnavailableView("暂无评论", systemImage: "text.bubble",
@@ -359,7 +434,7 @@ struct PlayerCommentsPanel: View {
                                 .frame(maxWidth: .infinity)
                                 .padding()
                         } else if isEnd && !replies.isEmpty {
-                            Text("已显示全部 \(totalCount) 条评论")
+                            Text("已显示全部 \(max(totalCount, replies.count)) 条评论")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.45))
                                 .frame(maxWidth: .infinity)
@@ -367,7 +442,7 @@ struct PlayerCommentsPanel: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 8)
                 }
             }
         }
@@ -414,7 +489,25 @@ struct PlayerCommentsPanel: View {
                 relation.favorite.toggle()
             }
 
-            ShareLink(item: "https://www.bilibili.com/video/\(video.bvid)", subject: Text(video.title)) {
+            Menu {
+                let standardURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPage)
+                ShareLink(
+                    item: standardURL,
+                    subject: Text(video.title),
+                    message: Text(VideoShareHelper.shareText(title: video.title, ownerName: video.owner.name, bvid: video.bvid, page: currentPage))
+                ) {
+                    Label("系统分享", systemImage: "square.and.arrow.up")
+                }
+                Button("复制视频链接", systemImage: "link") {
+                    onCopyLink(standardURL.absoluteString)
+                }
+                if currentTime >= 1 {
+                    let timedURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPage, timestamp: currentTime)
+                    Button("复制当前时间点链接（\(Format.duration(currentTime))）", systemImage: "clock.arrow.circlepath") {
+                        onCopyLink(timedURL.absoluteString)
+                    }
+                }
+            } label: {
                 VStack(spacing: 4) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.title3)
@@ -464,12 +557,21 @@ struct PlayerCommentsPanel: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.9))
                     .multilineTextAlignment(.leading)
-                if reply.like > 0 {
-                    Label(Format.count(reply.like), systemImage: "heart")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
-                        .padding(.top, 2)
+
+                HStack(spacing: 12) {
+                    if reply.like > 0 {
+                        Label(Format.count(reply.like), systemImage: "heart")
+                    }
+                    if reply.subReplyCount > 0 {
+                        Label("\(reply.subReplyCount) 条回复", systemImage: "bubble.right")
+                    }
+                    if let location = reply.location, !location.isEmpty {
+                        Text(location)
+                    }
                 }
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.top, 2)
             }
         }
         .accessibilityElement(children: .combine)

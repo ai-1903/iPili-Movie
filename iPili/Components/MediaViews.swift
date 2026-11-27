@@ -16,9 +16,7 @@ struct CoverView: View {
         Color(.secondarySystemFill)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay {
-                if let assetName {
-                    Image(assetName).resizable().scaledToFill()
-                } else {
+                BilibiliImage(source: assetName) {
                     Image(systemName: "photo")
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
@@ -46,14 +44,10 @@ struct AvatarView: View {
     var size: CGFloat = 32
 
     var body: some View {
-        Group {
-            if let assetName {
-                Image(assetName).resizable().scaledToFill()
-            } else {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable().scaledToFit()
-                    .foregroundStyle(.secondary)
-            }
+        BilibiliImage(source: assetName) {
+            Image(systemName: "person.crop.circle.fill")
+                .resizable().scaledToFit()
+                .foregroundStyle(.secondary)
         }
         .frame(width: size, height: size)
         .clipShape(Circle())

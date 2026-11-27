@@ -2,12 +2,12 @@
 //  VideoPlayerScreen.swift
 //  iPili
 //
-//  重构后的视频详情 / 播放器页面：
+//  视频详情 / 播放器页面：
 //  - 点击视频立即进入播放器；支持竖屏与横屏全屏播放。
-//  - 左上角：返回（短按返回上一层级，长按显示路径返回菜单）、画中画、AirPlay、分享。
+//  - 左上角：返回（短按返回上一层级，长按显示路径返回菜单）、画中画、AirPlay、分享（系统分享/复制链接/复制时间点）。
 //  - 右上角：竖屏为弹幕开关；横屏展开为发送弹幕、弹幕开关、更多菜单。
 //  - 底部：小字 UP 名 + 超长渐隐滚动标题、更多（横屏展开为分辨率/倍速/字幕）、进度条、简介/相关视频/评论三按钮。
-//  - 展开面板时视频仅上移/让位，不暂停或重置播放进度，隐藏右下角更多按钮并固定三按钮高亮当前选中项。
+//  - 展开面板时视频仅上移/让位，不暂停或重置播放进度，并同步自适应弹幕与字幕叠层。
 //
 
 import SwiftUI
@@ -17,7 +17,11 @@ struct VideoPlayerScreen: View {
     @Bindable var router: PlayerRouter
 
     @State private var controller = PlayerController()
+    @State private var danmakuController = DanmakuController()
+
     @State private var video: Video?
+    @State private var currentCID: Int = 0
+    @State private var currentPageNumber: Int? = nil
     @State private var memberCard: MemberCard?
     @State private var relation = VideoRelation()
 
@@ -27,7 +31,9 @@ struct VideoPlayerScreen: View {
     @State private var isLoadingRelated = false
 
     @State private var replies: [Reply] = []
+    @State private var replySort: ReplySortMode = .hot
     @State private var replyCursor = 0
+    @State private var replyNextOffset: String? = nil
     @State private var replyIsEnd = false
     @State private var replyTotalCount = 0
     @State private var isLoadingReplies = false
@@ -37,6 +43,7 @@ struct VideoPlayerScreen: View {
     @State private var loadError = false
     @State private var scrubbingTime: Double? = nil
     @State private var showDanmakuComposerHint = false
+    @State private var toastMessage: String? = nil
 
     private var currentBVID: String { router.current?.bvid ?? "" }
 
@@ -59,6 +66,21 @@ struct VideoPlayerScreen: View {
                     .environment(\.colorScheme, .dark)
                 } else {
                     mainLayout(size: proxy.size, safeArea: proxy.safeAreaInsets, isLandscape: isLandscape)
+                }
+
+                if let toastMessage {
+                    VStack {
+                        Text(toastMessage)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.ultraThinMaterial, in: .capsule)
+                            .padding(.top, 64)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
                 }
             }
         }
@@ -107,34 +129,45 @@ struct VideoPlayerScreen: View {
                     }
                     .accessibilityIdentifier("player.surface")
 
-                // 2. 字幕叠层
+                // 2. 弹幕渲染层（位于画面之上、字幕和控件之下）
+                if !controller.isUnavailable {
+                    DanmakuOverlayView(
+                        playerController: controller,
+                        danmakuController: danmakuController,
+                        topInset: isLandscape ? 16 : (panelOpen ? 12 : 60)
+                    )
+                }
+
+                // 3. 字幕叠层
                 if let subtitle = controller.currentSubtitleText, !panelOpen {
                     VStack {
                         Spacer()
                         Text(subtitle)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(.black.opacity(0.65), in: .rect(cornerRadius: 6))
+                            .padding(.horizontal, 24)
                             .padding(.bottom, showControls ? 140 : 28)
                     }
                     .allowsHitTesting(false)
                 }
 
-                // 3. 播放不可用状态
+                // 4. 播放不可用状态
                 if controller.isUnavailable {
                     unavailableOverlay
                 }
 
-                // 4. 面板打开时的背景暗化（横屏下覆盖全屏视频）
+                // 5. 面板打开时的背景暗化（横屏下覆盖全屏视频）
                 if isLandscape && panelOpen {
                     Color.black.opacity(0.72)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
 
-                // 5. 控件叠层
+                // 6. 控件叠层
                 if showControls || panelOpen {
                     controlsOverlay(isLandscape: isLandscape, panelOpen: panelOpen)
                 }
@@ -142,7 +175,7 @@ struct VideoPlayerScreen: View {
             .frame(width: size.width, height: videoHeight)
             .clipped()
 
-            // 6. 竖屏展开面板区域（固定在视频下方）
+            // 7. 竖屏展开面板区域（固定在视频下方）
             if !isLandscape && panelOpen {
                 panelSection(isLandscape: false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -212,7 +245,7 @@ struct VideoPlayerScreen: View {
                         .accessibilityLabel("隔空播放")
 
                     if let video {
-                        ShareLink(item: "https://www.bilibili.com/video/\(video.bvid)", subject: Text(video.title)) {
+                        shareMenu(for: video) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(.white)
@@ -256,6 +289,33 @@ struct VideoPlayerScreen: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
             }
+        }
+    }
+
+    private func shareMenu<LabelView: View>(for video: Video, @ViewBuilder label: () -> LabelView) -> some View {
+        let standardURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPageNumber)
+        let timedURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPageNumber, timestamp: controller.currentTime)
+        let shareText = VideoShareHelper.shareText(
+            title: video.title,
+            ownerName: video.owner.name,
+            bvid: video.bvid,
+            page: currentPageNumber
+        )
+
+        return Menu {
+            ShareLink(item: standardURL, subject: Text(video.title), message: Text(shareText)) {
+                Label("系统分享", systemImage: "square.and.arrow.up")
+            }
+            Button("复制视频链接", systemImage: "link") {
+                copyAndToast(standardURL.absoluteString, message: "已复制视频链接")
+            }
+            if controller.currentTime >= 1 {
+                Button("复制当前时间点（\(Format.duration(controller.currentTime))）", systemImage: "clock.arrow.circlepath") {
+                    copyAndToast(timedURL.absoluteString, message: "已复制时间点链接")
+                }
+            }
+        } label: {
+            label()
         }
     }
 
@@ -320,10 +380,16 @@ struct VideoPlayerScreen: View {
                 Button {
                     controller.togglePlayPause()
                 } label: {
-                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.largeTitle)
-                        .foregroundStyle(.white)
-                        .frame(width: 72, height: 72)
+                    if controller.isSwitchingQuality {
+                        ProgressView()
+                            .tint(.white)
+                            .frame(width: 72, height: 72)
+                    } else {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.largeTitle)
+                            .foregroundStyle(.white)
+                            .frame(width: 72, height: 72)
+                    }
                 }
                 .glassEffect(.regular.interactive(), in: .circle)
                 .accessibilityLabel(controller.isPlaying ? "暂停" : "播放")
@@ -347,7 +413,6 @@ struct VideoPlayerScreen: View {
 
     private func bottomControls(isLandscape: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            // 左：小字 UP 名 + 中号加粗渐隐滚动标题；右：更多（横屏展开为分辨率/倍速/字幕）
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(video?.owner.name ?? "")
@@ -367,10 +432,8 @@ struct VideoPlayerScreen: View {
                 }
             }
 
-            // 进度条
             scrubberBar
 
-            // 进度条下方三按钮：简介、相关视频、评论
             panelTabsRow
         }
     }
@@ -433,15 +496,20 @@ struct VideoPlayerScreen: View {
 
     private func qualityMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
         let info = controller.playInfo
-        let qualities = info?.acceptQuality ?? [80, 64, 32]
+        let qualities = info?.acceptQuality ?? []
         return Menu {
-            ForEach(qualities, id: \.self) { q in
-                Button {
-                    controller.setQuality(q)
-                } label: {
-                    HStack {
-                        Text(info?.desc(for: q) ?? "\(q)P")
-                        if controller.selectedQuality == q { Image(systemName: "checkmark") }
+            if qualities.isEmpty {
+                Button("自动清晰度") {}.disabled(true)
+            } else {
+                ForEach(qualities, id: \.self) { q in
+                    Button {
+                        Task { await controller.switchQuality(to: q, using: repository) }
+                    } label: {
+                        HStack {
+                            let desc = info?.desc(for: q) ?? ""
+                            Text(desc.isEmpty ? "\(q)P" : desc)
+                            if controller.selectedQuality == q { Image(systemName: "checkmark") }
+                        }
                     }
                 }
             }
@@ -470,21 +538,25 @@ struct VideoPlayerScreen: View {
     private func subtitleMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
         let subs = controller.playInfo?.subtitles ?? []
         return Menu {
-            Button {
-                controller.selectedSubtitleID = nil
-            } label: {
-                HStack {
-                    Text("关闭")
-                    if controller.selectedSubtitleID == nil { Image(systemName: "checkmark") }
-                }
-            }
-            ForEach(subs) { sub in
+            if subs.isEmpty {
+                Button("暂无可用字幕") {}.disabled(true)
+            } else {
                 Button {
-                    controller.selectedSubtitleID = sub.id
+                    Task { await controller.selectSubtitle(nil, using: repository) }
                 } label: {
                     HStack {
-                        Text(sub.lanDoc)
-                        if controller.selectedSubtitleID == sub.id { Image(systemName: "checkmark") }
+                        Text("关闭")
+                        if controller.selectedSubtitleID == nil { Image(systemName: "checkmark") }
+                    }
+                }
+                ForEach(subs) { sub in
+                    Button {
+                        Task { await controller.selectSubtitle(sub.id, using: repository) }
+                    } label: {
+                        HStack {
+                            Text(sub.lanDoc)
+                            if controller.selectedSubtitleID == sub.id { Image(systemName: "checkmark") }
+                        }
                     }
                 }
             }
@@ -577,8 +649,12 @@ struct VideoPlayerScreen: View {
                         video: video,
                         memberCard: memberCard,
                         relation: $relation,
+                        currentCID: currentCID,
                         isLandscape: isLandscape,
-                        onRestart: { controller.restartFromBeginning() }
+                        onRestart: { controller.restartFromBeginning() },
+                        onSelectPage: { page in
+                            Task { await switchPage(page) }
+                        }
                     )
                 case .related:
                     PlayerRelatedPanel(
@@ -596,11 +672,22 @@ struct VideoPlayerScreen: View {
                 case .comments:
                     PlayerCommentsPanel(
                         video: video,
+                        currentPage: currentPageNumber,
+                        currentTime: controller.currentTime,
                         relation: $relation,
                         replies: replies,
                         totalCount: replyTotalCount,
+                        sortMode: replySort,
                         isLoadingMore: isLoadingReplies,
                         isEnd: replyIsEnd,
+                        onChangeSort: { newSort in
+                            guard newSort != replySort else { return }
+                            replySort = newSort
+                            Task { await reloadReplies() }
+                        },
+                        onCopyLink: { urlString in
+                            copyAndToast(urlString, message: "已复制链接")
+                        },
                         onLoadMore: {
                             Task { await loadMoreReplies() }
                         }
@@ -633,21 +720,34 @@ struct VideoPlayerScreen: View {
         relatedIsEnd = false
         replies = []
         replyCursor = 0
+        replyNextOffset = nil
         replyIsEnd = false
         replyTotalCount = 0
 
         do {
             let loadedVideo = try await repository.videoDetail(bvid: currentBVID)
             video = loadedVideo
+            let initialCID = loadedVideo.pages.first?.cid ?? loadedVideo.cid
+            currentCID = initialCID
+            currentPageNumber = loadedVideo.pages.count > 1 ? (loadedVideo.pages.first?.page ?? 1) : nil
 
-            async let info = repository.playInfo(bvid: currentBVID)
+            // 启动弹幕分片拉取
+            danmakuController.configure(cid: initialCID, repository: repository)
+
+            async let info = repository.playInfo(bvid: currentBVID, cid: initialCID, quality: nil)
             async let card = repository.memberCard(mid: loadedVideo.owner.mid)
             async let rel = repository.videoRelation(bvid: currentBVID)
             async let firstRelated = repository.relatedVideos(bvid: currentBVID, cursor: 0)
-            async let firstReplies = repository.replies(bvid: currentBVID, cursor: 0)
+            async let firstReplies = repository.replies(
+                aid: loadedVideo.aid,
+                bvid: currentBVID,
+                sort: replySort,
+                cursor: 0,
+                nextOffset: nil
+            )
 
             let playInfo = try await info
-            controller.load(bvid: currentBVID, info: playInfo)
+            controller.load(bvid: currentBVID, cid: initialCID, info: playInfo)
 
             memberCard = try? await card
             relation = (try? await rel) ?? VideoRelation()
@@ -660,11 +760,45 @@ struct VideoPlayerScreen: View {
             if let repPage = try? await firstReplies {
                 replies = repPage.items
                 replyCursor = repPage.next
+                replyNextOffset = repPage.nextOffset
                 replyIsEnd = repPage.isEnd
                 replyTotalCount = repPage.allCount ?? repPage.items.count
             }
         } catch {
             loadError = true
+        }
+    }
+
+    private func switchPage(_ page: VideoPage) async {
+        guard page.cid != currentCID, !currentBVID.isEmpty else { return }
+        currentCID = page.cid
+        currentPageNumber = page.page
+        danmakuController.configure(cid: page.cid, repository: repository)
+        if let info = try? await repository.playInfo(bvid: currentBVID, cid: page.cid, quality: controller.selectedQuality) {
+            controller.load(bvid: currentBVID, cid: page.cid, info: info)
+        }
+    }
+
+    private func reloadReplies() async {
+        guard let video else { return }
+        isLoadingReplies = true
+        defer { isLoadingReplies = false }
+        replies = []
+        replyCursor = 0
+        replyNextOffset = nil
+        replyIsEnd = false
+        if let page = try? await repository.replies(
+            aid: video.aid,
+            bvid: currentBVID,
+            sort: replySort,
+            cursor: 0,
+            nextOffset: nil
+        ) {
+            replies = page.items
+            replyCursor = page.next
+            replyNextOffset = page.nextOffset
+            replyIsEnd = page.isEnd
+            if let total = page.allCount { replyTotalCount = total }
         }
     }
 
@@ -680,20 +814,43 @@ struct VideoPlayerScreen: View {
     }
 
     private func loadMoreReplies() async {
-        guard !isLoadingReplies, !replyIsEnd, !currentBVID.isEmpty else { return }
+        guard !isLoadingReplies, !replyIsEnd, let video else { return }
         isLoadingReplies = true
         defer { isLoadingReplies = false }
-        if let page = try? await repository.replies(bvid: currentBVID, cursor: replyCursor) {
-            replies.append(contentsOf: page.items)
+        if let page = try? await repository.replies(
+            aid: video.aid,
+            bvid: currentBVID,
+            sort: replySort,
+            cursor: replyCursor,
+            nextOffset: replyNextOffset
+        ) {
+            let existingIDs = Set(replies.map(\.id))
+            let fresh = page.items.filter { !existingIDs.contains($0.id) }
+            replies.append(contentsOf: fresh)
             replyCursor = page.next
-            replyIsEnd = page.isEnd
+            replyNextOffset = page.nextOffset
+            replyIsEnd = page.isEnd || fresh.isEmpty
             if let total = page.allCount { replyTotalCount = total }
+        }
+    }
+
+    private func copyAndToast(_ text: String, message: String) {
+        VideoShareHelper.copyToPasteboard(text)
+        withAnimation(.snappy(duration: 0.2)) {
+            toastMessage = message
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            withAnimation(.snappy(duration: 0.2)) {
+                if toastMessage == message {
+                    toastMessage = nil
+                }
+            }
         }
     }
 }
 
 /// 细长胶囊视频进度条（参考 Apple TV 播放器外观：无凸起滑块头，拖动时加粗，支持点按与拖动跳转）。
-/// 能力缺口：AVKit 在 iOS 上未公开独立的细长进度条控件，而系统 Slider 默认带有较粗的滑块头。
 private struct VideoScrubberBar: View {
     let value: Double
     let total: Double

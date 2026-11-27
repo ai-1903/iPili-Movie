@@ -11,6 +11,17 @@ struct VideoContextMenu: View {
     var onNotInterested: (() -> Void)? = nil
 
     var body: some View {
+        ShareLink(
+            item: VideoShareHelper.videoURL(bvid: video.bvid),
+            subject: Text(video.title),
+            message: Text(VideoShareHelper.shareText(title: video.title, ownerName: video.owner.name, bvid: video.bvid))
+        ) {
+            Label("分享视频", systemImage: "square.and.arrow.up")
+        }
+        Button("复制视频链接", systemImage: "link") {
+            VideoShareHelper.copyToPasteboard(VideoShareHelper.videoURL(bvid: video.bvid).absoluteString)
+        }
+        Divider()
         Button("稍后再看", systemImage: "clock.badge") {}.disabled(true)
         Button("访问 UP 主", systemImage: "person.circle") {}.disabled(true)
         Button("不感兴趣", systemImage: "hand.thumbsdown") { onNotInterested?() }

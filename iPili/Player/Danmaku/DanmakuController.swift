@@ -1,0 +1,288 @@
+//
+//  DanmakuController.swift
+//  iPili
+//
+//  弹幕分片拉取（6 分钟/片）、100ms 桶索引与轨道防重叠调度引擎。
+//  参考 PiliPlus `lib/pages/danmaku/controller.dart`。
+//
+
+import CoreGraphics
+import Foundation
+import Observation
+import UIKit
+
+@Observable
+@MainActor
+final class DanmakuController {
+    struct ActiveSprite: Identifiable {
+        let id: Int64
+        let content: String
+        let mode: DanmakuMode
+        let colorRGB: UInt32
+        let fontSize: CGFloat
+        let textWidth: CGFloat
+        let track: Int
+        let spawnMediaTime: Double
+        let duration: Double
+    }
+
+    static let segmentDurationSeconds: Double = 360.0
+    static let trackHeight: CGFloat = 28.0
+    static let maxActiveCount = 48
+
+    private(set) var activeSprites: [ActiveSprite] = []
+    private(set) var loadedCount: Int = 0
+
+    @ObservationIgnored private var currentCID: Int = 0
+    @ObservationIgnored private var repository: (any VideoRepository)?
+    @ObservationIgnored private var loadedSegments: Set<Int> = []
+    @ObservationIgnored private var loadingSegments: Set<Int> = []
+    @ObservationIgnored private var buckets: [Int: [DanmakuItem]] = [:]
+    @ObservationIgnored private var seenIDs: Set<Int64> = []
+    @ObservationIgnored private var lastEmittedBucket: Int = -1
+
+    /// 记录各滚动轨道最后一条弹幕的调度信息（用于防重叠碰撞检测）
+    @ObservationIgnored private var scrollTrackStates: [Int: (spawnTime: Double, duration: Double, width: CGFloat)] = [:]
+    /// 记录顶/底固定轨道的过期媒体时间
+    @ObservationIgnored private var topTrackExpiry: [Int: Double] = [:]
+    @ObservationIgnored private var bottomTrackExpiry: [Int: Double] = [:]
+
+    /// 重置并绑定到新的视频分 P（cid），自动预拉取第 1 分片。
+    func configure(cid: Int, repository: any VideoRepository) {
+        guard cid != currentCID else { return }
+        reset()
+        self.currentCID = cid
+        self.repository = repository
+        guard cid > 0 else { return }
+        ensureSegmentLoaded(for: 0)
+    }
+
+    func reset() {
+        currentCID = 0
+        loadedSegments.removeAll()
+        loadingSegments.removeAll()
+        buckets.removeAll()
+        seenIDs.removeAll()
+        clearScreen(at: 0)
+        loadedCount = 0
+    }
+
+    /// 拖动进度条或重新播放时清空在屏弹幕并重置发射游标。
+    func clearScreen(at mediaTime: Double) {
+        activeSprites.removeAll()
+        scrollTrackStates.removeAll()
+        topTrackExpiry.removeAll()
+        bottomTrackExpiry.removeAll()
+        lastEmittedBucket = Int(floor(mediaTime * 10.0)) - 1
+    }
+
+    /// 根据当前媒体时间推进弹幕状态：预加载分片、清理过期弹幕、发射新弹幕。
+    func update(
+        mediaTime: Double,
+        isEnabled: Bool,
+        canvasSize: CGSize
+    ) {
+        guard isEnabled, currentCID > 0, canvasSize.width > 40, canvasSize.height > 40 else {
+            if !activeSprites.isEmpty {
+                activeSprites.removeAll()
+            }
+            return
+        }
+
+        ensureSegmentLoaded(for: mediaTime)
+
+        // 1. 移除已过期或早于当前时间的弹幕
+        activeSprites.removeAll { sprite in
+            mediaTime < sprite.spawnMediaTime - 0.1 || mediaTime >= sprite.spawnMediaTime + sprite.duration
+        }
+
+        // 2. 计算当前 100ms 桶并检测大幅时间跳变
+        let currentBucket = max(0, Int(floor(mediaTime * 10.0)))
+        if lastEmittedBucket < 0 || currentBucket < lastEmittedBucket || currentBucket - lastEmittedBucket > 20 {
+            lastEmittedBucket = currentBucket - 1
+        }
+        guard currentBucket > lastEmittedBucket else { return }
+
+        let maxScrollTracks = max(3, min(10, Int((canvasSize.height * 0.72) / Self.trackHeight)))
+        let maxFixedTracks = max(2, min(4, Int((canvasSize.height * 0.35) / Self.trackHeight)))
+
+        for bucket in (lastEmittedBucket + 1)...currentBucket {
+            guard let items = buckets[bucket] else { continue }
+            for item in items {
+                guard activeSprites.count < Self.maxActiveCount else { break }
+                spawn(
+                    item: item,
+                    at: mediaTime,
+                    canvasWidth: canvasSize.width,
+                    maxScrollTracks: maxScrollTracks,
+                    maxFixedTracks: maxFixedTracks
+                )
+            }
+        }
+        lastEmittedBucket = currentBucket
+    }
+
+    // MARK: - 轨道分配与碰撞检测
+
+    private func spawn(
+        item: DanmakuItem,
+        at mediaTime: Double,
+        canvasWidth: CGFloat,
+        maxScrollTracks: Int,
+        maxFixedTracks: Int
+    ) {
+        let fontSize = Self.displayFontSize(for: item.fontSize)
+        let textWidth = Self.measureWidth(item.content, fontSize: fontSize)
+
+        switch item.mode {
+        case .scroll, .reverse:
+            let baseDuration = max(5.5, min(9.0, Double(canvasWidth + textWidth) / 145.0))
+            guard let track = allocateScrollTrack(
+                at: mediaTime,
+                newWidth: textWidth,
+                newDuration: baseDuration,
+                canvasWidth: canvasWidth,
+                maxTracks: maxScrollTracks
+            ) else { return }
+
+            scrollTrackStates[track] = (mediaTime, baseDuration, textWidth)
+            activeSprites.append(ActiveSprite(
+                id: item.id,
+                content: item.content,
+                mode: item.mode,
+                colorRGB: item.colorRGB,
+                fontSize: fontSize,
+                textWidth: textWidth,
+                track: track,
+                spawnMediaTime: mediaTime,
+                duration: baseDuration
+            ))
+
+        case .top:
+            let fixedDuration = 4.0
+            guard let track = allocateFixedTrack(at: mediaTime, expiryMap: topTrackExpiry, maxTracks: maxFixedTracks) else {
+                return
+            }
+            topTrackExpiry[track] = mediaTime + fixedDuration
+            activeSprites.append(ActiveSprite(
+                id: item.id,
+                content: item.content,
+                mode: .top,
+                colorRGB: item.colorRGB,
+                fontSize: fontSize,
+                textWidth: textWidth,
+                track: track,
+                spawnMediaTime: mediaTime,
+                duration: fixedDuration
+            ))
+
+        case .bottom:
+            let fixedDuration = 4.0
+            guard let track = allocateFixedTrack(at: mediaTime, expiryMap: bottomTrackExpiry, maxTracks: maxFixedTracks) else {
+                return
+            }
+            bottomTrackExpiry[track] = mediaTime + fixedDuration
+            activeSprites.append(ActiveSprite(
+                id: item.id,
+                content: item.content,
+                mode: .bottom,
+                colorRGB: item.colorRGB,
+                fontSize: fontSize,
+                textWidth: textWidth,
+                track: track,
+                spawnMediaTime: mediaTime,
+                duration: fixedDuration
+            ))
+        }
+    }
+
+    private func allocateScrollTrack(
+        at now: Double,
+        newWidth: CGFloat,
+        newDuration: Double,
+        canvasWidth: CGFloat,
+        maxTracks: Int
+    ) -> Int? {
+        let newSpeed = (canvasWidth + newWidth) / CGFloat(newDuration)
+        for track in 0..<maxTracks {
+            guard let prev = scrollTrackStates[track] else { return track }
+            let elapsed = now - prev.spawnTime
+            if elapsed >= prev.duration {
+                return track
+            }
+            guard elapsed > 0 else { continue }
+
+            let prevSpeed = (canvasWidth + prev.width) / CGFloat(prev.duration)
+            let prevTailX = canvasWidth + prev.width - prevSpeed * CGFloat(elapsed)
+            // 1. 前一条尾部已完全进入屏幕且保留安全间距
+            guard prevTailX < canvasWidth - 28 else { continue }
+            // 2. 新弹幕在旧弹幕离开左侧之前不会追尾
+            let prevRemainingTime = prev.duration - elapsed
+            let newHeadAtPrevExit = canvasWidth - newSpeed * CGFloat(prevRemainingTime)
+            if newHeadAtPrevExit >= 12 {
+                return track
+            }
+        }
+        return nil
+    }
+
+    private func allocateFixedTrack(at now: Double, expiryMap: [Int: Double], maxTracks: Int) -> Int? {
+        for track in 0..<maxTracks {
+            if let expiry = expiryMap[track], expiry > now {
+                continue
+            }
+            return track
+        }
+        return nil
+    }
+
+    // MARK: - 分片加载
+
+    private func ensureSegmentLoaded(for mediaTime: Double) {
+        let segment = max(1, Int(mediaTime / Self.segmentDurationSeconds) + 1)
+        loadSegmentIfNeeded(segment)
+
+        // 距离下一分片不足 30 秒时提前预取
+        let remainder = mediaTime.truncatingRemainder(dividingBy: Self.segmentDurationSeconds)
+        if remainder > Self.segmentDurationSeconds - 30 {
+            loadSegmentIfNeeded(segment + 1)
+        }
+    }
+
+    private func loadSegmentIfNeeded(_ segmentIndex: Int) {
+        guard currentCID > 0,
+              let repository,
+              !loadedSegments.contains(segmentIndex),
+              !loadingSegments.contains(segmentIndex) else { return }
+
+        let targetCID = currentCID
+        loadingSegments.insert(segmentIndex)
+
+        Task { [weak self] in
+            let items = (try? await repository.danmakuSegment(cid: targetCID, segmentIndex: segmentIndex)) ?? []
+            guard let self, self.currentCID == targetCID else { return }
+            self.loadingSegments.remove(segmentIndex)
+            self.loadedSegments.insert(segmentIndex)
+
+            for item in items where self.seenIDs.insert(item.id).inserted {
+                let bucket = item.progressMs / 100
+                self.buckets[bucket, default: []].append(item)
+            }
+            self.loadedCount = self.seenIDs.count
+        }
+    }
+
+    private static func displayFontSize(for rawSize: Int) -> CGFloat {
+        switch rawSize {
+        case ..<20: return 15
+        case 20...28: return 17
+        default: return 20
+        }
+    }
+
+    private static func measureWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        return ceil(size.width) + 8
+    }
+}

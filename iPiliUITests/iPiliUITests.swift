@@ -14,6 +14,7 @@ final class iPiliUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        app.launchArguments = ["-useSampleData"]
         XCUIDevice.shared.orientation = .portrait
     }
 
