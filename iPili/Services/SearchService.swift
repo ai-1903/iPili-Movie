@@ -157,11 +157,11 @@ nonisolated struct SearchFilterState: Equatable, Sendable {
             "keyword": keyword,
             "page": String(max(1, page)),
             "page_size": "20",
-            "platform": "pc",
-            "web_location": "1430654",
         ]
         if category == .video || category == .article {
-            params["order"] = sort.rawValue
+            if sort != .totalrank {
+                params["order"] = sort.rawValue
+            }
         }
         if category == .video {
             if duration != .all {
@@ -278,11 +278,11 @@ actor SearchService {
     static let shared = SearchService()
 
     private let session: URLSession
-    private let wbi: WBISigner
+    private let apiClient: BilibiliAPIClient
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, apiClient: BilibiliAPIClient = .shared) {
         self.session = session
-        self.wbi = WBISigner(session: session)
+        self.apiClient = apiClient
     }
 
     /// 搜索热词（橙色火焰图标）。
@@ -305,26 +305,28 @@ actor SearchService {
 
     /// 今日推荐 / 大家都在搜（区分热门、话题、新推荐与普通项）。
     func fetchTrendingRecommendations() async -> [SearchHotwordItem] {
-        guard let url = URL(string: "https://api.bilibili.com/x/web-interface/wbi/search/square?limit=20") else { return [] }
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
-        if let (data, _) = try? await session.data(for: request),
+        if let data = try? await apiClient.getRawData(
+            path: "/x/web-interface/wbi/search/square",
+            params: ["limit": "20"],
+            signWBI: true,
+            includeCookie: true
+        ),
            let json = try? JSONDecoder().decode(BiliJSON.self, from: data),
            let rows = json["data"]["trending"]["list"].items, !rows.isEmpty {
             return rows.prefix(16).compactMap(Self.parseTrendingRow)
         }
 
-        // 兜底：trending/ranking
-        guard let fallbackURL = URL(string: "https://api.bilibili.com/x/v2/search/trending/ranking?limit=20") else { return [] }
-        var fallbackReq = URLRequest(url: fallbackURL)
-        fallbackReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await session.data(for: fallbackReq),
-              let json = try? JSONDecoder().decode(BiliJSON.self, from: data),
-              let rows = json["data"]["list"].items else {
-            return []
+        if let data = try? await apiClient.getRawData(
+            path: "/x/v2/search/trending/ranking",
+            params: ["limit": "20"],
+            signWBI: false,
+            includeCookie: true
+        ),
+           let json = try? JSONDecoder().decode(BiliJSON.self, from: data),
+           let rows = json["data"]["list"].items {
+            return rows.prefix(16).compactMap(Self.parseTrendingRow)
         }
-        return rows.prefix(16).compactMap(Self.parseTrendingRow)
+        return []
     }
 
     private static func parseTrendingRow(_ row: BiliJSON) -> SearchHotwordItem? {
@@ -366,39 +368,43 @@ actor SearchService {
         return tags.compactMap { $0["value"].text ?? $0["name"].text }
     }
 
-    /// 按类型、排序与筛选条件执行搜索。
+    /// 按类型、排序与筛选条件执行搜索（复用 BilibiliAPIClient 真实游客 buvid3/4 Cookie 与 WBI 签名）。
     func search(keyword: String, filter: SearchFilterState, page: Int = 1) async throws -> SearchResultPayload {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .videos([]) }
 
         let baseParams = filter.queryParameters(keyword: trimmed, page: page)
-        let cookieHeader = "buvid3=iPili-\(UUID().uuidString.prefix(8))-infoc"
-        let url: URL
-        if let signed = try? await wbi.signedQuery(for: baseParams, cookieHeader: cookieHeader),
-           let signedURL = URL(string: "https://api.bilibili.com/x/web-interface/wbi/search/type?\(signed)") {
-            url = signedURL
-        } else {
-            var comps = URLComponents(string: "https://api.bilibili.com/x/web-interface/wbi/search/type")
-            comps?.queryItems = baseParams.sorted(by: { $0.key < $1.key }).map {
-                URLQueryItem(name: $0.key, value: $0.value)
-            }
-            guard let fallbackURL = comps?.url else { throw URLError(.badURL) }
-            url = fallbackURL
+        let data: Data
+        do {
+            data = try await apiClient.getRawData(
+                path: "/x/web-interface/wbi/search/type",
+                params: baseParams,
+                signWBI: true,
+                includeCookie: true
+            )
+        } catch {
+            data = try await apiClient.getRawData(
+                path: "/x/web-interface/search/type",
+                params: baseParams,
+                signWBI: false,
+                includeCookie: true
+            )
         }
 
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
-        request.setValue("https://search.bilibili.com", forHTTPHeaderField: "Origin")
-        request.setValue("https://search.bilibili.com/\(filter.category.rawValue)?keyword=\(trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")", forHTTPHeaderField: "Referer")
-        request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-
-        let (data, _) = try await session.data(for: request)
         let json = try JSONDecoder().decode(BiliJSON.self, from: data)
         if let code = json["code"].int, code != 0 {
             throw ServiceError.rejected(code: code, message: json["message"].text ?? "搜索失败")
         }
 
-        let rows = json["data"]["result"].items ?? []
+        let resultNode = json["data"]["result"]
+        let rows: [BiliJSON]
+        if let direct = resultNode.items {
+            rows = direct
+        } else if filter.category == .liveRoom, let liveRows = resultNode["live_room"].items {
+            rows = liveRows
+        } else {
+            rows = []
+        }
         switch filter.category {
         case .video:
             let videos = rows.compactMap(Self.parseVideoRow)

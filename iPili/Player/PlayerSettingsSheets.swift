@@ -6,19 +6,11 @@ enum PlayerSettingsTab: String, CaseIterable, Identifiable {
     case sponsorSegment = "提交片段"
 
     var id: String { rawValue }
-
-    var systemImage: String {
-        switch self {
-        case .danmaku: "captions.bubble.fill"
-        case .playback: "play.rectangle.fill"
-        case .sponsorSegment: "scissors"
-        }
-    }
 }
 
 /// 播放器内设置面板容器：
 /// - 竖屏时使用常规 NavigationStack 子页；
-/// - 横屏时使用全屏 Detent + 左右双栏（左栏功能菜单、右栏详情）。
+/// - 横屏时使用全屏 Detent + 左右等宽双栏（左侧为标准原生分组 List Row 组件，右侧为对应设置详情）。
 struct PlayerSettingsContainerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppServices.self) private var services
@@ -77,51 +69,58 @@ struct PlayerSettingsContainerSheet: View {
                 }
             }
         }
+        .preferredColorScheme(.dark)
+        .tint(.white)
         .presentationDetents(isLandscape ? [.large] : [.medium, .large])
     }
 
+    /// 横屏左右等宽双栏：左侧采用标准原生 Form/List Row 组件，两侧严格 1:1 等宽。
     private var landscapeSplitBody: some View {
-        HStack(spacing: 0) {
-            NavigationStack {
-                List {
-                    ForEach(PlayerSettingsTab.allCases) { tab in
-                        Button {
-                            selectedTab = tab
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: tab.systemImage)
-                                    .foregroundStyle(selectedTab == tab ? Color.accentColor : .secondary)
-                                    .frame(width: 22)
-                                Text(tab.rawValue)
-                                    .foregroundStyle(.primary)
-                                    .fontWeight(selectedTab == tab ? .semibold : .regular)
-                                Spacer()
+        GeometryReader { geo in
+            let halfWidth = geo.size.width / 2.0
+            HStack(spacing: 0) {
+                NavigationStack {
+                    List {
+                        Section {
+                            ForEach(PlayerSettingsTab.allCases) { tab in
+                                Button {
+                                    selectedTab = tab
+                                } label: {
+                                    HStack {
+                                        Text(tab.rawValue)
+                                            .foregroundStyle(.white)
+                                        Spacer()
+                                        if selectedTab == tab {
+                                            Image(systemName: "checkmark")
+                                                .font(.footnote.weight(.semibold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .padding(.vertical, 4)
-                            .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(selectedTab == tab ? Color.accentColor.opacity(0.14) : Color.clear)
+                    }
+                    .navigationTitle("播放器设置")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) { dismiss() }
+                        }
                     }
                 }
-                .navigationTitle("播放器设置")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() }
-                    }
+                .frame(width: halfWidth)
+
+                Divider()
+
+                NavigationStack {
+                    detailContent(for: selectedTab)
                 }
+                .frame(width: halfWidth)
             }
-            .frame(width: 240)
-
-            Divider()
-
-            NavigationStack {
-                detailContent(for: selectedTab)
-            }
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -157,7 +156,7 @@ struct PlayerSettingsContainerSheet: View {
     }
 }
 
-// MARK: - 播放设置详情页
+// MARK: - 播放设置详情页（无图标、全部白色文字、App 内查看笔记、修复举报 avid 参数）
 
 private struct PlayerPlaybackSettingsDetailView: View {
     @Environment(AppServices.self) private var services
@@ -181,12 +180,11 @@ private struct PlayerPlaybackSettingsDetailView: View {
         Form {
             Section("快捷操作") {
                 if let video {
-                    Button {
-                        if let url = URL(string: "https://www.bilibili.com/video/\(video.bvid)") {
-                            safariURL = IdentifiablePlayerURL(url: url)
-                        }
+                    NavigationLink {
+                        VideoNotesListView(aid: video.aid, videoTitle: video.title)
                     } label: {
-                        Label("查看笔记", systemImage: "note.text")
+                        Text("查看笔记")
+                            .foregroundStyle(.white)
                     }
 
                     Button {
@@ -194,14 +192,16 @@ private struct PlayerPlaybackSettingsDetailView: View {
                             await uiState.saveCoverImage(urlString: video.pic, title: video.title)
                         }
                     } label: {
-                        Label("保存封面", systemImage: "photo.badge.arrow.down")
+                        Text("保存封面")
+                            .foregroundStyle(.white)
                     }
                 }
 
                 Button {
                     onReloadVideo()
                 } label: {
-                    Label("重载视频", systemImage: "arrow.clockwise")
+                    Text("重载视频")
+                        .foregroundStyle(.white)
                 }
 
                 NavigationLink {
@@ -212,15 +212,18 @@ private struct PlayerPlaybackSettingsDetailView: View {
                     )
                 } label: {
                     LabeledContent("定时关闭", value: sleepTimerRemainingSeconds.map { "剩余 \($0 / 60) 分" } ?? "关闭")
+                        .foregroundStyle(.white)
                 }
             }
 
             Section("画质与音频") {
                 Toggle("超分辨率增强", isOn: $settings.preferences.superResolutionEnabled)
+                    .foregroundStyle(.white)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("播放器音量")
+                            .foregroundStyle(.white)
                         Spacer()
                         Text("\(Int(settings.preferences.playerVolume * 100))%")
                             .font(.caption.monospacedDigit())
@@ -240,6 +243,7 @@ private struct PlayerPlaybackSettingsDetailView: View {
                     )
                 } label: {
                     LabeledContent("解码设置", value: settings.preferences.preferredDecoder.label)
+                        .foregroundStyle(.white)
                 }
 
                 NavigationLink {
@@ -250,6 +254,7 @@ private struct PlayerPlaybackSettingsDetailView: View {
                     )
                 } label: {
                     LabeledContent("播放顺序", value: settings.preferences.playOrder.label)
+                        .foregroundStyle(.white)
                 }
             }
 
@@ -264,23 +269,28 @@ private struct PlayerPlaybackSettingsDetailView: View {
                     )
                 } label: {
                     LabeledContent("弹幕列表", value: "\(danmakuController.loadedCount) 条")
+                        .foregroundStyle(.white)
                 }
 
-                NavigationLink("播放信息") {
+                NavigationLink {
                     PlayerPlaybackInfoView(
                         video: video,
                         currentCID: currentCID,
                         controller: playerController
                     )
+                } label: {
+                    Text("播放信息")
+                        .foregroundStyle(.white)
                 }
 
                 if let video {
-                    Button(role: .destructive) {
-                        if let url = URL(string: "https://www.bilibili.com/appeal/?aid=\(video.aid)") {
+                    Button {
+                        if let url = URL(string: "https://www.bilibili.com/appeal/?avid=\(video.aid)") {
                             safariURL = IdentifiablePlayerURL(url: url)
                         }
                     } label: {
-                        Label("举报稿件", systemImage: "exclamationmark.triangle")
+                        Text("举报稿件")
+                            .foregroundStyle(.white)
                     }
                 }
             }
@@ -294,6 +304,193 @@ private struct PlayerPlaybackSettingsDetailView: View {
                 .presentationDetents([.large])
         }
         #endif
+    }
+}
+
+// MARK: - App 内部视频笔记列表与阅读器（对齐 PiliPlus NoteListPage）
+
+struct VideoNotesListView: View {
+    let aid: Int
+    let videoTitle: String
+
+    @State private var notes: [VideoNoteSummary] = []
+    @State private var total = 0
+    @State private var page = 1
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            if isLoading && notes.isEmpty {
+                ProgressView("加载视频笔记…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage, notes.isEmpty {
+                ContentUnavailableView {
+                    Label("加载失败", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    Button("重试") { Task { await load(reset: true) } }
+                        .foregroundStyle(.white)
+                }
+            } else if notes.isEmpty {
+                ContentUnavailableView("暂无视频笔记", systemImage: "note.text", description: Text("该视频下暂时还没有公开笔记"))
+            } else {
+                List {
+                    ForEach(notes) { note in
+                        NavigationLink {
+                            VideoNoteReaderView(note: note)
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                AvatarView(assetName: note.authorFace?.absoluteString, size: 34)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Text(note.authorName)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(note.authorIsVIP ? .pink : .primary)
+                                        Spacer()
+                                        if !note.pubtime.isEmpty {
+                                            Text(note.pubtime)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    if !note.summary.isEmpty {
+                                        Text(note.summary)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(4)
+                                    }
+                                    Text("查看全部")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .onAppear {
+                            if note.id == notes.last?.id, notes.count < total, !isLoading {
+                                Task { await load(reset: false) }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle(total > 0 ? "笔记 (\(total))" : "笔记")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            await load(reset: true)
+        }
+    }
+
+    private func load(reset: Bool) async {
+        isLoading = true
+        defer { isLoading = false }
+        let targetPage = reset ? 1 : page + 1
+        do {
+            let result = try await VideoNoteService.shared.fetchNotes(aid: aid, page: targetPage)
+            total = result.total
+            if reset {
+                notes = result.items
+            } else {
+                let existing = Set(notes.map(\.id))
+                notes.append(contentsOf: result.items.filter { !existing.contains($0.id) })
+            }
+            page = targetPage
+            errorMessage = nil
+        } catch {
+            if !isCancellationError(error) {
+                errorMessage = AppUIState.errorMessage(for: error, fallback: "加载笔记失败")
+            }
+        }
+    }
+}
+
+struct VideoNoteReaderView: View {
+    let note: VideoNoteSummary
+
+    @State private var detail: VideoNoteDetail?
+    @State private var isLoading = true
+    @State private var lightboxPayload: ImageLightboxPayload?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(detail?.title ?? note.title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.primary)
+
+                HStack(spacing: 10) {
+                    AvatarView(assetName: note.authorFace?.absoluteString, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(note.authorName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(note.authorIsVIP ? .pink : .primary)
+                        if !note.pubtime.isEmpty {
+                            Text(note.pubtime)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+
+                Divider()
+
+                if isLoading {
+                    ProgressView("加载笔记正文…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                } else if let detail {
+                    ForEach(Array(detail.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                        Text(paragraph)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineSpacing(5)
+                            .textSelection(.enabled)
+                    }
+
+                    if !detail.imageURLs.isEmpty {
+                        VStack(spacing: 12) {
+                            ForEach(Array(detail.imageURLs.enumerated()), id: \.offset) { idx, imgURL in
+                                Button {
+                                    lightboxPayload = ImageLightboxPayload(urls: detail.imageURLs, initialIndex: idx)
+                                } label: {
+                                    Color(.secondarySystemFill)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 220)
+                                        .overlay {
+                                            BilibiliImage(source: imgURL.absoluteString) {
+                                                ProgressView()
+                                            }
+                                            .scaledToFill()
+                                        }
+                                        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .navigationTitle("笔记详情")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            isLoading = true
+            defer { isLoading = false }
+            detail = try? await VideoNoteService.shared.fetchNoteDetail(note: note)
+        }
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            ImageLightboxView(payload: payload)
+        }
     }
 }
 
@@ -319,18 +516,23 @@ private struct PlayerSleepTimerPage: View {
             }
 
             Section {
-                Button("应用定时") {
+                Button {
                     onApply(selectedMinutes)
                     dismiss()
+                } label: {
+                    Text("应用定时")
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
 
                 if remainingSeconds != nil {
-                    Button("取消当前定时", role: .destructive) {
+                    Button(role: .destructive) {
                         onApply(0)
                         dismiss()
+                    } label: {
+                        Text("取消当前定时")
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
         }
@@ -365,7 +567,7 @@ private struct PlayerDanmakuListView: View {
                         .frame(width: 48, alignment: .leading)
                     Text(item.content)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
                         .lineLimit(2)
                     Spacer(minLength: 0)
                 }
@@ -440,21 +642,30 @@ private struct SponsorSegmentSubmitView: View {
 
             Section("起止时间") {
                 LabeledContent("开始时间", value: Format.duration(startTime))
-                Button("设为当前时间点（\(Format.duration(currentTime))）") {
+                Button {
                     startTime = currentTime
                     if endTime <= startTime { endTime = startTime + 10 }
+                } label: {
+                    Text("设为当前时间点（\(Format.duration(currentTime))）")
+                        .foregroundStyle(.white)
                 }
                 LabeledContent("结束时间", value: Format.duration(endTime))
-                Button("结束时间 +15 秒") {
+                Button {
                     endTime += 15
+                } label: {
+                    Text("结束时间 +15 秒")
+                        .foregroundStyle(.white)
                 }
             }
 
             Section {
-                Button("提交片段标记") {
+                Button {
                     onSubmitted("已记录「\(category)」片段（\(Format.duration(startTime)) - \(Format.duration(endTime))）")
+                } label: {
+                    Text("提交片段标记")
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
                 .disabled(video == nil || endTime <= startTime)
             }
         }

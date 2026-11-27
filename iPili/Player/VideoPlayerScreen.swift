@@ -282,7 +282,7 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 主布局（重构：竖屏 16pt 顶部/底部间距 + ≤50% 屏高 + 暂停上滑隐藏；横屏无遮罩非线性上移）
+    // MARK: - 主布局（单一稳定视频树保留竖屏平滑上移动画 + 竖屏 16pt 间距/≤50% 屏高/暂停上滑隐藏 + 横屏无遮罩非线性上移）
 
     @ViewBuilder
     private func mainLayout(fullSize: CGSize, safeArea: EdgeInsets, isLandscape: Bool) -> some View {
@@ -290,67 +290,162 @@ struct VideoPlayerScreen: View {
         let topBarPad = max(12, safeArea.top + 6)
         let leadingPad = max(16, safeArea.leading + 8)
         let trailingPad = max(16, safeArea.trailing + 8)
+        let bottomPad = isLandscape ? max(14, safeArea.bottom + 4) : max(20, safeArea.bottom + 8)
+        let topHeaderBlockHeight: CGFloat = topBarPad + 44
 
-        if !isLandscape && panelOpen {
-            // 竖屏展开详情模式：
-            // 1. 顶部操作栏独立位于状态栏下方；
-            // 2. 按钮下方固定 16pt 间距后开始视频区（竖屏/超高视频高度 ≤ 屏幕一半，播放控件严格居中）；
-            // 3. 暂停状态下支持上滑隐藏视频区，仅在状态栏下方置顶保留「简介、相关视频、评论」；
-            // 4. 视频底边与「简介、相关视频、评论」之间固定 16pt 间距。
-            let portraitVideoHeight: CGFloat = {
-                if isVerticalVideo {
-                    return min(fullSize.height * 0.5, fullSize.width * 1.15)
-                }
-                return min(fullSize.width * 9.0 / 16.0, fullSize.height * 0.5)
-            }()
+        let portraitVideoHeight: CGFloat = {
+            if isVerticalVideo {
+                return min(fullSize.height * 0.5, fullSize.width * 1.15)
+            }
+            return min(fullSize.width * 9.0 / 16.0, fullSize.height * 0.5)
+        }()
 
+        let topClearanceHeight: CGFloat = {
+            guard !isLandscape && panelOpen else { return 0 }
+            if isPortraitVideoDismissed {
+                return topBarPad + 44 + 8
+            }
+            return topHeaderBlockHeight + 16
+        }()
+
+        let activeVideoHeight: CGFloat = {
+            if isLandscape || !panelOpen {
+                return fullSize.height
+            }
+            if isPortraitVideoDismissed {
+                return 0
+            }
+            return max(0, portraitVideoHeight + min(0, portraitDismissDragOffset))
+        }()
+
+        ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                if !isPortraitVideoDismissed {
-                    topBar(isLandscape: false)
-                        .padding(.leading, leadingPad)
-                        .padding(.trailing, trailingPad)
-                        .padding(.top, topBarPad)
-
+                if topClearanceHeight > 0 {
                     Color.black
-                        .frame(height: 16)
+                        .frame(height: topClearanceHeight)
+                }
 
-                    ZStack {
-                        PlayerSurfaceView(controller: controller)
-                            .contentShape(.rect)
-                            .onTapGesture {
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                // 唯一稳定的视频容器，确保点击简介/相关视频/评论时平滑缩放上移而不销毁重建
+                ZStack {
+                    PlayerSurfaceView(controller: controller)
+                        .contentShape(.rect)
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                                if panelOpen {
                                     selectedPanel = nil
                                     isPortraitVideoDismissed = false
                                     showControls = true
+                                } else {
+                                    showControls.toggle()
                                 }
                             }
-                            .accessibilityIdentifier("player.surface")
-
-                        if !controller.isUnavailable {
-                            DanmakuOverlayView(
-                                playerController: controller,
-                                danmakuController: danmakuController,
-                                topInset: 8
-                            )
                         }
+                        .simultaneousGesture(horizontalSeekGesture)
+                        .accessibilityIdentifier("player.surface")
 
-                        if controller.isUnavailable {
-                            unavailableOverlay
-                        } else {
-                            centerPlaybackControls
-                        }
-
-                        swipeSeekHUD
+                    if !controller.isUnavailable && activeVideoHeight > 40 {
+                        DanmakuOverlayView(
+                            playerController: controller,
+                            danmakuController: danmakuController,
+                            topInset: isLandscape ? max(16, safeArea.top + 8) : (panelOpen ? 8 : safeArea.top + 56)
+                        )
                     }
-                    .frame(width: fullSize.width, height: max(0, portraitVideoHeight + min(0, portraitDismissDragOffset)))
-                    .clipped()
-                    .gesture(portraitVideoGestures)
-                    .transition(.move(edge: .top).combined(with: .opacity))
 
+                    if let subtitle = controller.currentSubtitleText, !panelOpen {
+                        subtitleOverlayView(
+                            text: subtitle,
+                            preset: services?.settings.preferences.subtitlePreset ?? .default,
+                            bottomPadding: (showControls ? 148 : 28) + safeArea.bottom
+                        )
+                    }
+
+                    if controller.isUnavailable && activeVideoHeight > 40 {
+                        unavailableOverlay
+                    }
+
+                    // 播放/暂停/快进快退控件严格位于视频区域正中
+                    if !controller.isUnavailable && !(isLandscape && panelOpen) && (showControls || (!isLandscape && panelOpen)) && activeVideoHeight > 80 {
+                        centerPlaybackControls
+                    }
+
+                    swipeSeekHUD
+
+                    // 非展开态底部进度条/标题控制栏
+                    if !panelOpen && showControls {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            bottomControls(isLandscape: isLandscape)
+                                .padding(.leading, leadingPad)
+                                .padding(.trailing, trailingPad)
+                                .padding(.bottom, bottomPad)
+                        }
+                    }
+
+                    // 横屏展开面板：无视频遮罩，按钮与内容非线性上移
+                    if isLandscape && panelOpen {
+                        VStack(spacing: 0) {
+                            Spacer()
+                                .frame(height: topHeaderBlockHeight + 28)
+
+                            panelTabsRow
+                                .padding(.leading, leadingPad)
+                                .padding(.trailing, trailingPad)
+                                .padding(.bottom, 8)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                            GeometryReader { geo in
+                                panelSection(isLandscape: true, containerWidth: geo.size.width)
+                            }
+                            .padding(.leading, safeArea.leading)
+                            .padding(.trailing, safeArea.trailing)
+                            .padding(.bottom, safeArea.bottom)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                }
+                .frame(width: fullSize.width, height: activeVideoHeight)
+                .clipped()
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard !isLandscape && panelOpen && !isPortraitVideoDismissed && !controller.isPlaying else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if abs(dy) > abs(dx), dy < 0 {
+                                portraitDismissDragOffset = dy
+                            }
+                        }
+                        .onEnded { _ in
+                            guard !isLandscape && panelOpen && !isPortraitVideoDismissed else { return }
+                            if portraitDismissDragOffset < -65, !controller.isPlaying {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                    isPortraitVideoDismissed = true
+                                    portraitDismissDragOffset = 0
+                                }
+                            } else {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                                    portraitDismissDragOffset = 0
+                                }
+                            }
+                        }
+                )
+
+                if !isLandscape && panelOpen && !isPortraitVideoDismissed {
                     Color.black
                         .frame(height: 16)
-                } else {
-                    // 视频已上滑隐藏：状态栏下方置顶保留三按钮，并提供轻点恢复条
+                }
+
+                if !isLandscape && panelOpen {
+                    panelSection(isLandscape: false, containerWidth: fullSize.width)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+
+            // 顶部独立操作栏（竖屏收起/展开共用位置，视频上滑隐藏时切换为简洁恢复条）
+            if showControls || panelOpen {
+                if !isLandscape && panelOpen && isPortraitVideoDismissed {
                     HStack(spacing: 10) {
                         backPathButton
                         Spacer()
@@ -372,106 +467,21 @@ struct VideoPlayerScreen: View {
                     .padding(.leading, leadingPad)
                     .padding(.trailing, trailingPad)
                     .padding(.top, topBarPad)
-                    .padding(.bottom, 8)
-                }
-
-                panelSection(isLandscape: false, containerWidth: fullSize.width)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            .onAppear {
-                isLandscapeSnapshot = false
-                danmakuController.isFullscreen = false
-            }
-            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: panelOpen)
-            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: isPortraitVideoDismissed)
-        } else {
-            // 全屏播放态（竖屏收起面板 / 横屏全屏 / 横屏展开面板）
-            ZStack {
-                PlayerSurfaceView(controller: controller)
-                    .contentShape(.rect)
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
-                            if panelOpen {
-                                selectedPanel = nil
-                                showControls = true
-                            } else {
-                                showControls.toggle()
-                            }
-                        }
-                    }
-                    .simultaneousGesture(horizontalSeekGesture)
-                    .accessibilityIdentifier("player.surface")
-
-                if !controller.isUnavailable {
-                    DanmakuOverlayView(
-                        playerController: controller,
-                        danmakuController: danmakuController,
-                        topInset: isLandscape ? max(16, safeArea.top + 8) : safeArea.top + 56
-                    )
-                }
-
-                if let subtitle = controller.currentSubtitleText, !panelOpen {
-                    subtitleOverlayView(
-                        text: subtitle,
-                        preset: services?.settings.preferences.subtitlePreset ?? .default,
-                        bottomPadding: (showControls ? 148 : 28) + safeArea.bottom
-                    )
-                }
-
-                if controller.isUnavailable {
-                    unavailableOverlay
-                }
-
-                swipeSeekHUD
-
-                // 横屏展开面板时不添加视频遮罩（按最新规范）
-                if showControls || panelOpen {
-                    controlsOverlay(isLandscape: isLandscape, panelOpen: panelOpen, safeArea: safeArea)
-                }
-            }
-            .frame(width: fullSize.width, height: fullSize.height)
-            .clipped()
-            .onChange(of: isLandscape, initial: true) { _, landscape in
-                isLandscapeSnapshot = landscape
-                danmakuController.isFullscreen = landscape
-            }
-            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: panelOpen)
-        }
-    }
-
-    /// 竖屏展开详情时的视频手势：暂停时支持上滑隐藏视频，水平滑动支持快进/快退。
-    private var portraitVideoGestures: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                if abs(dy) > abs(dx), dy < 0, !controller.isPlaying {
-                    portraitDismissDragOffset = dy
-                } else if abs(dx) > abs(dy), services?.settings.preferences.enableHorizontalSwipeSeek ?? true, !controller.isUnavailable {
-                    if swipeSeekPreviewTime == nil {
-                        swipeSeekStartTime = controller.currentTime
-                    }
-                    let delta = Double(dx) * 0.25
-                    swipeSeekPreviewTime = max(0, min(controller.duration, swipeSeekStartTime + delta))
-                }
-            }
-            .onEnded { value in
-                if portraitDismissDragOffset < -65, !controller.isPlaying {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                        isPortraitVideoDismissed = true
-                        portraitDismissDragOffset = 0
-                    }
                 } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                        portraitDismissDragOffset = 0
-                    }
-                }
-                if let target = swipeSeekPreviewTime {
-                    swipeSeekPreviewTime = nil
-                    controller.seek(to: target)
+                    topBar(isLandscape: isLandscape)
+                        .padding(.leading, leadingPad)
+                        .padding(.trailing, trailingPad)
+                        .padding(.top, topBarPad)
                 }
             }
+        }
+        .frame(width: fullSize.width, height: fullSize.height)
+        .onChange(of: isLandscape, initial: true) { _, landscape in
+            isLandscapeSnapshot = landscape
+            danmakuController.isFullscreen = landscape
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.85), value: panelOpen)
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: isPortraitVideoDismissed)
     }
 
     /// 全屏/横屏左右滑动快进/快退手势。

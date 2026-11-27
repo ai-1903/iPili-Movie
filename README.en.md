@@ -1,60 +1,123 @@
 <div align="center">
-    <img width="200" height="200" src="assets/images/logo/logo.png" alt="PiliPlus logo">
-    <h1>PiliPlus</h1>
-</div>
-
-<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/images/logo/logo.png" />
+    <img width="160" height="160" src="assets/images/logo/logo.png" alt="iPili Video Logo" />
+  </picture>
+  <h1>iPili 视频 (iPili Video)</h1>
+  <p>A native iOS / iPadOS third-party Bilibili client inspired by <strong>PiliPlus</strong></p>
+  <p>Built purely with <strong>Swift + SwiftUI + Liquid Glass</strong> and Apple native media pipelines for smooth interactions and low power consumption</p>
 
 [中文](README.md) | English
 
-![GitHub repo size](https://img.shields.io/github/repo-size/bggRGjQaUbCoE/PiliPlus)
-![GitHub Repo stars](https://img.shields.io/github/stars/bggRGjQaUbCoE/PiliPlus)
-![GitHub all releases](https://img.shields.io/github/downloads/bggRGjQaUbCoE/PiliPlus/total)
+![Platform](https://img.shields.io/badge/Platform-iOS%2026.2%2B%20%7C%20iPadOS%2026.2%2B-blue.svg)
+![Language](https://img.shields.io/badge/Language-Swift%20%7C%20SwiftUI-orange.svg)
+![License](https://img.shields.io/badge/License-GPLv3-green.svg)
 
 </div>
 
-<div align="center">
-    <p>A third-party Bilibili client built with Flutter</p>
-
-<img src="assets/screenshots/510shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<img src="assets/screenshots/174shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<img src="assets/screenshots/850shots_so.png" width="32%" alt="PiliPlus mobile screenshot" />
-<br/>
-<img src="assets/screenshots/main_screen.png" width="96%" alt="PiliPlus desktop screenshot" />
-<br/>
-</div>
-
 <br/>
 
-## Download
+## Overview
 
-Download a build from [Releases](https://github.com/bggRGjQaUbCoE/PiliPlus/releases), or clone the repository and build it locally.
+**iPili 视频** is a native iOS/iPadOS rewrite inspired by [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus).
+
+Built from the ground up with **SwiftUI**, **UIKit interop**, and Apple's native frameworks (`AVFoundation`, `AVKit`, `VisionKit`, `CoreAnimation`), it embraces the iOS 26 Liquid Glass design language while delivering rich Bilibili features with low CPU, memory, and battery footprint.
+
+## Highlights
+
+- **Native Liquid Glass UI & Adaptive App Icons**: Full iOS 26 Liquid Glass components, native navigation toolbar button groups, and compliant multi-appearance App Icons (Light, Dark, Clear/Tinted, and Accessibility Color Filters).
+- **Hardware-Accelerated Native Playback**: Powered by `AVPlayer` with Picture-in-Picture (PiP), AirPlay, background playback, horizontal swipe scrubbing, and sleep timer.
+- **High-Performance Native Danmaku Engine**: Powered by `TimelineView` + `Canvas` and zero-dependency Protobuf wire decoding, supporting collision-free high-density tracks, VIP colorful gradient danmaku, deterministic instant screen rebuild on toggle, and Bilibili cloud blocklist sync.
+
+## Supported Platforms
+
+- [x] iPhone (`iOS 26.2+`)
+- [x] iPad (`iPadOS 26.2+`)
+
+## Feature Checklist
+
+Checked items reflect features currently wired and verified in this repository.
+
+### Discovery & Browsing
+
+- [x] Today recommended feed (Web WBI recommendation with popular feed fallback)
+- [x] Official creator verification badges (personal yellow / organization blue) & cover saving via system file exporter (no Photo Library permission required)
+- [x] Cloud blocklist management & local keyword/creator filter rules (with folder grouping & two-finger multi-select delete)
+- [ ] Standalone Hot Rankings, Live Hub, and Partition directory tabs
+
+### Video Player, Danmaku & Subtitles
+
+- [x] Play/pause, ±10s skip, scrubber bar, horizontal swipe seek HUD, playback speed & seamless quality switching
+- [x] Picture-in-Picture (PiP), AirPlay, sleep timer, reload stream, player volume & playback info
+- [x] Smooth portrait panel slide-up animation (16pt gaps, ≤50% height cap for vertical videos, swipe-up-to-hide video when paused)
+- [x] Landscape detail view without dimming overlay, non-linear upward transition, Liquid Glass related video cards & individual root comment glass cards
+- [x] Protobuf danmaku decoding (WBI preferred), high-density collision-free tracks, instant toggle rebuild & VIP colorful gradient danmaku
+- [x] Full danmaku settings (smart filter 0–10, type filters, area/opacity/font/fullscreen font/duration/line height, searchable danmaku list & one-tap reset)
+- [x] Danmaku blocklist manager (Keyword / Regex / User segmented tabs + Bilibili cloud sync)
+- [x] Multi-language & AI subtitle selection + appearance presets (Default / Classic / Large Text / Transparent)
+- [x] Offline video caching & local playback
+- [ ] Double-tap left/right seek & vertical edge brightness/volume gesture bindings
+- [ ] Live SponsorBlock segment cloud read/write & auto-skip playback hooks
+- [ ] High-energy danmaku density curve & scrubber thumbnail preview
+
+### Video Details, Notes & Comments
+
+- [x] Unified horizontal Season episode carousel for Multi-P videos, UGC collections, and Bangumi/PGC series
+- [x] Like, dislike, coin (Medium Detent + Liquid Glass confirm), multi-folder favorites, follow & native iOS ShareLink
+- [x] In-app native Video Notes list & rich text/image note reader (with full-screen image lightbox)
+- [x] Comments panel (44pt Liquid Glass sort menu, VIP pink usernames, verify badges, IP location, like/reply)
+- [x] Root & nested reply publishing + expandable conversation threads ("View Replies" with auto-scroll focus)
+- [x] Native small-detent composer tools (Bilibili emotes, @mentions, insert video/timestamp, repost to dynamics, photo/file/camera)
+- [x] Half-screen VisionKit `DataScannerViewController` live camera text extraction
+- [x] Full-screen image lightbox (pinch/double-tap zoom, drag-down dismiss, long-press save single/all via system exporter)
+- [x] Video reporting (fixed `avid` parameter)
+- [ ] Interactive video branching & AI video summary rendering
+
+### Search, Dynamics, Bangumi, Library & Inbox
+
+- [x] Search hotwords, Today's Trending recommendations (typed icons), live suggestions & local search history (pin/delete)
+- [x] Multi-category search (Video, Bangumi, Media/FT, Live, User, Article) with native iOS 26 toolbar Filter & Category/Sort button groups
+- [x] Expandable Search Filter Detent (collapsible Publish Time with custom wheel DatePickers, Duration & Zones)
+- [x] Dynamics feed (All / Video / Bangumi / Article, creator filter, verify badges, full multi-image details, repost/share menu & nested comments/replies)
+- [x] Bangumi/PGC hub (multi-season switching with scroll anchor, 4-tier playback fallback for episodes/trailers, follow tracking)
+- [x] Library (History with swipe Watch Later / Favorite / Delete / App-local Pin, Watch Later, Favorites with edit/delete Detent, Subscriptions, Recent Added, Downloads)
+- [x] Inbox (Direct messages with sending & emotes, structured system/update notification cards, two-finger multi-select read/delete)
+
+### Account & Settings
+
+- [x] Bilibili sign-in, multi-account storage & instant switching, profile stats & shortcuts
+- [x] iOS Settings-style configuration architecture (Simplified Settings toggle, 5 sections, bottom search including hidden items, adaptive light/dark gradient icons)
+- [x] Full PiliPlus-aligned iOS settings across General, Recommend, Player, Search, Danmaku, Comments, Video Playback, Blocklist, Appearance, Personalization, Sync, Messages & Advanced
+- [x] WebDAV settings synchronization (connection test, backup & one-tap restore)
+
+## Requirements & Build
+
+### Development Environment
+
+- **Xcode**: 26.2 or later
+- **Swift**: 6.0+
+- **Deployment Target**: iOS 26.2+ / iPadOS 26.2+
+
+### Building Locally
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/ai-1903/ipili.git
+   cd ipili
+   ```
+
+2. Open `iPili.xcodeproj` in Xcode.
+3. Configure your development team under **Signing & Capabilities**.
+4. Select a physical device or iOS 26.2+ Simulator and press `Cmd + R`.
 
 ## Disclaimer
 
-PiliPlus is a personal project developed for educational purposes, intended only for learning and testing. Please delete it within 24 hours of downloading.
-All APIs used were collected from the official website. This project does not provide any cracked content.
-
-Credit to the original project: [guozhigq/pilipala](https://github.com/guozhigq/pilipala).
-Credit to the upstream project: [orz12/PiliPalaX](https://github.com/orz12/PiliPalaX).
-This repository makes more extensive changes. Thank you to the original authors for sharing their work as open source.
-
-Thank you for using PiliPlus.
+This project is intended solely for personal learning, technical research, and performance exploration. Please delete it within 24 hours of downloading. All APIs used are collected from public resources; no paywall bypass or cracking functionality is provided.
 
 ## Acknowledgements
 
-- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
-- [flutter_meedu_videoplayer](https://github.com/zezo357/flutter_meedu_videoplayer)
-- [media-kit](https://github.com/media-kit/media-kit)
-- [dio](https://pub.dev/packages/dio)
-- And others
-
-## Star History
-
-<a href="https://star-history.dera.page/#bggRGjQaUbCoE/PiliPlus&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
-   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
- </picture>
-</a>
+- Upstream project: [bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)
+- Original inspiration: [guozhigq/pilipala](https://github.com/guozhigq/pilipala) & [orz12/PiliPalaX](https://github.com/orz12/PiliPalaX)
+- API documentation: [SocialSisterYi/bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)

@@ -489,4 +489,35 @@ struct RoundTwoRegressionTests {
         #expect(decoded.items.count == 1)
         #expect(decoded.items.first?.isVIPColorful == true)
     }
+
+    @Test func danmakuCRC32AndCloudMergeWorkCorrectly() {
+        #expect(DanmakuBlockCloudService.crc32Hex(for: "123456") == "972d361")
+    }
+
+    @Test @MainActor func settingsStoreWebDAVExportImportAndCloudDanmakuMerge() throws {
+        let source = SettingsStore()
+        source.preferences.webdav.uri = "https://dav.example.com/dav"
+        source.preferences.minLikeRatioPercent = 3
+        source.mergeCloudDanmakuRules([
+            CloudDanmakuFilterRule(id: 11, type: .keyword, filter: "剧透"),
+            CloudDanmakuFilterRule(id: 12, type: .regex, filter: "^广告.*"),
+            CloudDanmakuFilterRule(id: 13, type: .user, filter: "972d361"),
+        ])
+        #expect(source.matchesBlockedDanmaku("不要剧透") == true)
+        #expect(source.matchesBlockedDanmaku("广告推广") == true)
+
+        let data = try source.exportJSONData()
+        let restored = SettingsStore()
+        try restored.importJSONData(data)
+        #expect(restored.preferences.webdav.uri == "https://dav.example.com/dav")
+        #expect(restored.preferences.minLikeRatioPercent == 3)
+        #expect(restored.ruleItems.count == 3)
+    }
+
+    @Test func videoNoteHTMLExtractsParagraphsAndImages() {
+        let html = #"<p>第一段笔记内容</p><img data-src="//i0.hdslb.com/bfs/note/demo.jpg"><p>第二段&amp;重点</p>"#
+        let extracted = VideoNoteService.extractHTML(html)
+        #expect(extracted.paragraphs == ["第一段笔记内容", "第二段&重点"])
+        #expect(extracted.images.first?.absoluteString == "https://i0.hdslb.com/bfs/note/demo.jpg")
+    }
 }

@@ -1,11 +1,16 @@
 <div align="center">
-    <img width="160" height="160" src="assets/images/logo/logo.png" alt="Logo">
-    <h1>PiliPlus iOS</h1>
-    <p>基于 <strong>PiliPlus</strong> 重构的 BiliBili 第三方 iOS 原生客户端</p>
-    <p>采用纯正 <strong>Swift + SwiftUI</strong> 与 iOS 原生渲染管线打造，专注于极致性能、丝滑交互与低能耗体验</p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/images/logo/logo.png" />
+    <img width="160" height="160" src="assets/images/logo/logo.png" alt="iPili 视频 Logo" />
+  </picture>
+  <h1>iPili 视频</h1>
+  <p>基于 <strong>PiliPlus</strong> 架构与接口打造的 BiliBili 第三方 iOS / iPadOS 原生客户端</p>
+  <p>采用纯正 <strong>Swift + SwiftUI + Liquid Glass</strong> 与 Apple 原生渲染管线构建，专注于丝滑交互、完整体验与低能耗表现</p>
 
+中文 | [English](README.en.md)
 
-![Platform](https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS-blue.svg)
+![Platform](https://img.shields.io/badge/Platform-iOS%2026.2%2B%20%7C%20iPadOS%2026.2%2B-blue.svg)
 ![Language](https://img.shields.io/badge/Language-Swift%20%7C%20SwiftUI-orange.svg)
 ![License](https://img.shields.io/badge/License-GPLv3-green.svg)
 
@@ -15,92 +20,97 @@
 
 ## 项目简介
 
-本项目是开源项目 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 的 **iOS 原生重写与深度优化版本**。
+**iPili 视频** 是开源项目 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 的 **iOS 原生重写与深度优化版本**。
 
-针对原版跨平台框架在 iOS 设备上的性能开销与续航表现，本项目抛弃了跨平台渲染引擎，全面采用 **SwiftUI**、**UIKit 底层桥接** 以及 Apple 原生多媒体与图形框架（如 `AVFoundation` / `Metal` / `CoreAnimation`）进行重构，在保留 PiliPlus 丰富核心功能的同时，带来更贴合 iOS 生态的原生交互与显著降低的设备发热和功耗。
+针对跨平台框架在 iOS 设备上的内存与功耗开销，本项目采用 **SwiftUI**、**UIKit 底层桥接** 以及 Apple 原生框架（`AVFoundation`、`AVKit`、`VisionKit`、`CoreAnimation`）构建，完整适配 iOS 26 Liquid Glass 设计语言，同时保留 PiliPlus 丰富的 B 站核心能力。
 
-## 核心优化特性
+## 核心特性
 
-- **原生 UI 与系统级渲染**：全面基于 `SwiftUI` 与原生组件构建，完美适配 iOS 弹性滚动、原生导航转场、触感反馈（Haptics）与深色模式，告别跨平台引擎的掉帧与高内存占用。
-- **低能耗硬件解码与播放**：深度接入 Apple 原生硬件编解码管线，支持高帧率流畅播放、画中画（PiP）、后台音频播放及智能功耗控制，大幅延长连续观看续航。
-- **iOS 生态深度整合**：
-  - 原生系统级手势支持（全屏侧滑返回、双击/长按倍速、滑动调节亮度与音量）。
-  - 完美适配 iPhone 灵动岛 / 刘海屏安全区域以及 iPad 多窗口与横屏分栏布局。
-  - 原生级高密度弹幕渲染，兼顾高同屏弹幕数下的帧率稳定性与低 CPU 占用。
+- **原生 Liquid Glass 界面与图标**：全面采用系统级 Liquid Glass 组件、原生导航栏按钮组与多形态 App 图标（完整支持浅色、深色、透明与无障碍色彩滤镜模式）。
+- **低能耗硬件解码与原生播放**：基于 `AVPlayer` 与系统硬解管线，支持画中画（PiP）、后台播放、隔空播放（AirPlay）、左右滑动快进/快退与定时关闭。
+- **高性能原生弹幕引擎**：基于 `TimelineView` + `Canvas` 与 Protobuf Wire 解码，支持高密度防重叠轨道调度、会员渐变彩色弹幕、关闭重开即时位置还原及 B 站云端屏蔽词双向同步。
 
 ## 适配平台
 
-- [x] iPhone (iOS 16.0+)
-- [x] iPad (iPadOS 16.0+)
+- [x] iPhone (`iOS 26.2+`)
+- [x] iPad (`iPadOS 26.2+`)
 
-## 功能清单
+## 功能实现清单
 
-勾选项以当前代码中已接通的界面流程为准。
+勾选项均以当前仓库代码中已接通并验证的实际功能为准。
 
 ### 浏览与发现
 
-- [x] Today 推荐视频流（Web WBI 推荐，热门视频兜底）
-- [ ] 独立热门视频、热门直播和番剧索引
-- [ ] 黑名单管理与按用户名屏蔽 UP 主和评论用户
-- [ ] 可切换的无痕播放与游客推荐模式
+- [x] Today 推荐视频流（Web WBI 推荐，热门视频自动兜底）
+- [x] UP 主官方认证徽章（个人黄闪电 / 机构蓝闪电）与视频封面长按保存（系统文件导出，无需相册权限）
+- [x] 云端黑名单管理与本地关键词/用户名屏蔽（支持规则文件夹分组开关与双指多选删除）
+- [ ] 独立热门榜单、热门直播广场与分区导航页
 
-### 视频播放与弹幕
+### 视频播放、弹幕与字幕
 
-- [x] 播放/暂停、快进/快退、拖动进度和倍速调节
-- [x] 清晰度切换（取决于可用播放源）
-- [x] 基础弹幕渲染与开关、可用字幕轨道选择
-- [x] 系统画中画（取决于设备和播放源）
-- [ ] 双击及长按播放手势、滑动调节亮度与音量
-- [ ] 音质与编码格式切换、播放记忆、画面比例切换
-- [ ] 番剧片头/片尾跳过与 SponsorBlock
-- [ ] 高级和合并弹幕、弹幕样式与交互、字幕样式调节
-- [ ] 高能进度条与拖动缩略图预览、后台纯音频播放
-- [ ] 离线缓存与本地播放入口
+- [x] 播放/暂停、±10s 快进快退、进度条拖动、左右滑动快进/快退 HUD、倍速与清晰度无缝切换
+- [x] 系统画中画（PiP）、隔空播放（AirPlay）、定时关闭、重载视频、播放器音量与播放信息
+- [x] 竖屏详情平滑上移动画（顶部控件下 16pt 起排、竖屏视频高 ≤ 50%、暂停支持上滑隐藏视频）
+- [x] 横屏详情无遮罩非线性上移、液态玻璃相关视频卡片与独立根评论液态玻璃卡片
+- [x] 弹幕 Protobuf 解码（WBI 优先）、高密度轨道防重叠、重开即时还原位置、会员彩色弹幕
+- [x] 弹幕完整设置（智能屏蔽 0–10、类型屏蔽、区域/不透明度/字号/全屏字号/速度/行高、弹幕列表跳转与一键重置）
+- [x] 弹幕屏蔽词管理（关键词 / 正则 / 用户三分栏 + B 站云端「同步屏蔽词」）
+- [x] 多语言与 AI 字幕加载选择 + 字幕外观预设（默认 / 经典 / 大号文字 / 透明背景）
+- [x] 离线缓存下载与本地视频播放入口
+- [ ] 双击左右快进快退与侧边滑动调节亮度/音量实际手势绑定
+- [ ] 播放期自动跳过片头片尾 / SponsorBlock 片段云端读写
+- [ ] 高能进度条曲线与拖动缩略图预览
 
-### 视频详情与互动
+### 视频详情、笔记与评论
 
-- [x] 视频分 P 切换、相关推荐和分享链接
-- [x] 评论读取（最热/最新）与楼中楼查看
-- [ ] 完整合集切换
-- [ ] 点赞、投币、收藏（含多收藏夹与排序）及一键三连
-- [ ] 带图评论、笔记图片查看与保存
-- [ ] 评论发布、置顶与删除
-- [ ] 互动视频与 AI 原声翻译
+- [x] 普通多 P、UP 主视频合集与番剧剧集统一横向 Season 选集切换
+- [x] 真实点赞、点踩、投币（Medium Detent + 液态玻璃确认）、多收藏夹收藏、关注与 iOS 原生分享
+- [x] App 内原生查看视频笔记列表与笔记图文正文阅读器（含图片全屏预览与保存）
+- [x] 评论区（最热/最新 44pt 液态玻璃排序菜单、大会员粉色昵称、认证徽章、IP 属地、点赞/回复）
+- [x] 评论发布与楼中楼嵌套对话（「查看回复」可展开层级自动定位）
+- [x] 评论原生小型 Detent 工具栏（B 站表情渲染与插入、@、插入视频/时间戳、转发到动态、图片/文件/拍照）
+- [x] VisionKit `DataScannerViewController` 半屏相机实时提取文本
+- [x] 全屏图片预览（双指缩放、下滑关闭、长按保存单张/全部图片）
+- [x] 稿件举报（正确参数 `avid` 页面打开）
+- [ ] 互动视频分支与 AI 视频内容总结渲染
 
-### 动态、搜索与个人中心
+### 搜索、动态、番剧、资料库与消息
 
-- [x] 视频关键词搜索与本地搜索历史
-- [ ] 热搜榜及投稿、番剧、直播、用户的综合搜索与筛选
-- [ ] 动态分类、详情、图文与话题、发布及转发
-- [ ] 番剧索引、时间表、选集播放与追番
-- [ ] 账号登录界面、多账号切换、个人资料与关注分组管理
-- [ ] 稍后再看、观看历史、收藏、私信与通知入口
-- [ ] 设置页与 WebDAV 配置备份恢复
+- [x] 搜索热词、今日推荐（区分热门/话题/新推荐图标）、实时联想建议与本地搜索历史（置顶/删除）
+- [x] 综合分类搜索（视频、番剧、影视、直播间、用户、专栏）+ iOS 26 原生导航栏筛选与类型/排序按钮组
+- [x] 搜索高级筛选 Detent（可折叠发布时间含自定义日期波轮、内容时长、全部分区）
+- [x] 动态页（全部/投稿/番剧/专栏、筛选 UP 主、认证徽章、图文多图详情、转发/系统分享与嵌套评论回复）
+- [x] 番剧页（多季切换与位置锁定、剧集/预告花絮 4 级播放兜底、追番管理）
+- [x] 资料库（浏览记录左滑稍后再看/收藏/删除与 App 内置顶、稍后再看、收藏夹编辑/删除、订阅列表、最近添加、已下载）
+- [x] 消息中心（私信对话与表情发送、结构化系统通知/视频更新卡片聚合、双指多选已读/删除）
 
-实施顺序见 [动态、番剧与设置实施计划](docs/dynamics-pgc-settings-plan.md)。
+### 账号与设置
+
+- [x] B 站账号登录、多账号保存与无感切换、个人资料与关注/粉丝/动态入口
+- [x] iOS 系统设置风格完整设置体系（精简设置、5 大分组、底部全局搜索含隐藏项、浅/深色渐变图标）
+- [x] 对齐 PiliPlus 的通用/推荐/播放器/搜索/弹幕/评论/视频播放/黑名单/外观/个性化/同步/消息/高级选项配置
+- [x] WebDAV 配置同步（支持连接测试、云端备份与一键恢复）
 
 ## 环境要求与构建
 
 ### 开发环境
 
-- **Xcode**: 15.0 或更高版本
-- **Swift**: 5.9+
-- **部署目标**: iOS 16.0+
+- **Xcode**: 26.2 或更高版本
+- **Swift**: 6.0+
+- **部署目标**: iOS 26.2+ / iPadOS 26.2+
 
 ### 本地编译步骤
 
 1. 克隆本仓库到本地：
 
    ```bash
-   git clone <你的仓库地址>
-   cd <你的项目目录>
+   git clone https://github.com/ai-1903/ipili.git
+   cd ipili
    ```
 
-2. 使用 Xcode 打开 `.xcodeproj` 或 `.xcworkspace` 文件。
-
-3. 等待 Swift Package Manager (SPM) 自动解析并下载依赖库。
-
-4. 选择你的开发团队签名（Signing & Capabilities），连接真机或模拟器后按下 `Cmd + R` 编译运行。
+2. 使用 Xcode 打开 `iPili.xcodeproj`。
+3. 在 Signing & Capabilities 中选择你的开发团队签名。
+4. 连接真机或选择 iOS 26.2+ 模拟器，按下 `Cmd + R` 编译运行。
 
 ## 声明
 
@@ -108,8 +118,6 @@
 项目所使用 API 均收集自公开网络资料，不提供任何破解或绕过付费限制的功能。
 
 ## 致谢与上游项目
-
-本项目在功能设计与接口逻辑上深受以下优秀开源项目的启发，在此致以诚挚的感谢：
 
 - 上游项目：[bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)
 - 原作致敬：[guozhigq/pilipala](https://github.com/guozhigq/pilipala) & [orz12/PiliPalaX](https://github.com/orz12/PiliPalaX)

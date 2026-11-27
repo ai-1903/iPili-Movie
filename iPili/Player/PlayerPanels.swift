@@ -98,33 +98,33 @@ struct PlayerInfoPanel: View {
     }
 
     private var landscapeLayout: some View {
-        HStack(alignment: .top, spacing: 18) {
-            CoverView(assetName: video.pic)
-                .frame(width: 196)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 18) {
+                CoverView(assetName: video.pic)
+                    .frame(width: 196)
 
-            VStack(alignment: .leading, spacing: 8) {
-                titleAndDescription
-                metadataLine
-                if isPGCMode && !pgcEpisodes.isEmpty {
-                    pgcEpisodesSection
-                        .padding(.top, 4)
-                } else if video.pages.count > 1 {
-                    unifiedPagesSection
-                        .padding(.top, 4)
-                } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
-                    unifiedUGCSeasonSection
-                        .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    titleAndDescription
+                    metadataLine
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: 10) {
-                restartButton
-                    .frame(maxWidth: .infinity)
-                secondaryActionButton
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    restartButton
+                        .frame(maxWidth: .infinity)
+                    secondaryActionButton
+                        .frame(maxWidth: .infinity)
+                }
+                .frame(width: 180)
             }
-            .frame(width: 180)
+
+            if isPGCMode && !pgcEpisodes.isEmpty {
+                pgcEpisodesSection
+            } else if video.pages.count > 1 {
+                unifiedPagesSection
+            } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                unifiedUGCSeasonSection
+            }
         }
     }
 

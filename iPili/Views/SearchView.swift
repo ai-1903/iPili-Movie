@@ -80,9 +80,57 @@ struct SearchView: View {
                 title: creator.uname
             )
         }
+        .toolbar {
+            if !submittedQuery.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showFilterSheet = true
+                    } label: {
+                        Image(systemName: filter.hasActiveDetailFilters
+                              ? "line.3.horizontal.decrease.circle.fill"
+                              : "line.3.horizontal.decrease")
+                    }
+                    .accessibilityLabel("筛选")
+                }
+
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(SearchCategory.allCases) { category in
+                            Button {
+                                filter.category = category
+                            } label: {
+                                if filter.category == category {
+                                    Label(category.label, systemImage: "checkmark")
+                                } else {
+                                    Text(category.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(filter.category.label)
+                    }
+
+                    Menu {
+                        ForEach(SearchSortOrder.allCases) { order in
+                            Button {
+                                filter.sort = order
+                            } label: {
+                                if filter.sort == order {
+                                    Label(order.label, systemImage: "checkmark")
+                                } else {
+                                    Text(order.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(filter.sort.label)
+                    }
+                }
+            }
+        }
     }
 
-    // MARK: - 搜索前：搜索建议 / 搜索热词 / 今日推荐 / 历史记录
+    // MARK: - 搜索前：搜索建议 / 搜索热词 / 今日推荐 / 历史记录（一律单行 + 统一圆角矩形图标）
 
     @ViewBuilder
     private var discoveryAndHistoryView: some View {
@@ -97,73 +145,54 @@ struct SearchView: View {
                             KeyboardHelper.dismiss()
                             onSelectHistory(term)
                         } label: {
-                            HStack(spacing: 12) {
+                            unifiedSearchRow(title: term) {
                                 Image(systemName: "magnifyingglass")
                                     .foregroundStyle(.secondary)
-                                Text(term)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer()
                             }
                         }
                         .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
             }
 
-            if trimmedDraft.isEmpty && !hotwords.isEmpty {
+            if trimmedDraft.isEmpty && services.settings.preferences.showHotwords && !hotwords.isEmpty {
                 Section("搜索热词") {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(hotwords.prefix(10)) { item in
-                            Button {
-                                KeyboardHelper.dismiss()
-                                onSelectHistory(item.keyword)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "flame.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(.orange)
-                                    Text(item.showName)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 10)
-                                .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 10, style: .continuous))
+                    ForEach(hotwords.prefix(10)) { item in
+                        Button {
+                            KeyboardHelper.dismiss()
+                            onSelectHistory(item.keyword)
+                        } label: {
+                            unifiedSearchRow(title: item.showName) {
+                                Image(systemName: "flame.fill")
+                                    .foregroundStyle(.orange)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
             }
 
-            if trimmedDraft.isEmpty && !trendingItems.isEmpty {
+            if trimmedDraft.isEmpty && services.settings.preferences.showTrendingSearch && !trendingItems.isEmpty {
                 Section("今日推荐") {
                     ForEach(trendingItems.prefix(10)) { item in
                         Button {
                             KeyboardHelper.dismiss()
                             onSelectHistory(item.keyword)
                         } label: {
-                            HStack(spacing: 10) {
+                            unifiedSearchRow(title: item.showName) {
                                 trendingIcon(for: item.badge)
-                                    .frame(width: 22)
-                                Text(item.showName)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
                             }
-                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
             }
@@ -175,27 +204,10 @@ struct SearchView: View {
                             KeyboardHelper.dismiss()
                             onSelectHistory(item.query)
                         } label: {
-                            HStack(spacing: 12) {
+                            unifiedSearchRow(title: item.query, isPinned: item.isPinned) {
                                 Image(systemName: "clock")
-                                    .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 34, height: 34)
-                                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
-
-                                Text(item.query)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-
-                                Spacer(minLength: 8)
-
-                                if item.isPinned {
-                                    Image(systemName: "pin.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
                             }
-                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .listRowSeparator(.hidden)
@@ -233,6 +245,33 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.immediately)
     }
 
+    private func unifiedSearchRow<Icon: View>(
+        title: String,
+        isPinned: Bool = false,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        HStack(spacing: 12) {
+            icon()
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 34, height: 34)
+                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
+
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            if isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(.rect)
+    }
+
     @ViewBuilder
     private func trendingIcon(for badge: SearchHotwordItem.BadgeKind) -> some View {
         switch badge {
@@ -256,12 +295,6 @@ struct SearchView: View {
     private var searchResultsView: some View {
         LoadableContent(state: state, retry: { Task { await performSearch() } }) { payload in
             List {
-                // 不置顶筛选操作栏：左侧 filter 按钮，右侧连体「搜索类型」「排序」菜单
-                resultsFilterBar
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
-
                 switch payload {
                 case .videos(let videos):
                     let visible = videos.filter {
@@ -479,87 +512,6 @@ struct SearchView: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
-        }
-    }
-
-    private var resultsFilterBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                showFilterSheet = true
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                    Text("筛选")
-                    if filter.hasActiveDetailFilters {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 6, height: 6)
-                    }
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemFill), in: .capsule)
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 8)
-
-            // 连体「搜索类型」「排序」菜单组
-            HStack(spacing: 0) {
-                Menu {
-                    ForEach(SearchCategory.allCases) { category in
-                        Button {
-                            filter.category = category
-                        } label: {
-                            if filter.category == category {
-                                Label(category.label, systemImage: "checkmark")
-                            } else {
-                                Text(category.label)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(filter.category.label)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
-
-                Divider()
-                    .frame(height: 16)
-
-                Menu {
-                    ForEach(SearchSortOrder.allCases) { order in
-                        Button {
-                            filter.sort = order
-                        } label: {
-                            if filter.sort == order {
-                                Label(order.label, systemImage: "checkmark")
-                            } else {
-                                Text(order.label)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(filter.sort.label)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
-            }
-            .background(Color(.secondarySystemFill), in: .capsule)
         }
     }
 
