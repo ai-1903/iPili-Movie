@@ -14,6 +14,8 @@ import SwiftUI
 
 struct VideoPlayerScreen: View {
     @Environment(\.videoRepository) private var repository
+    @Environment(AppServices.self) private var services: AppServices?
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var router: PlayerRouter
 
     @State private var controller = PlayerController()
@@ -21,6 +23,7 @@ struct VideoPlayerScreen: View {
 
     @State private var video: Video?
     @State private var currentCID: Int = 0
+    @State private var partRequest = UUID()
     @State private var currentPageNumber: Int? = nil
     @State private var memberCard: MemberCard?
     @State private var relation = VideoRelation()
@@ -87,8 +90,16 @@ struct VideoPlayerScreen: View {
         .task(id: router.current?.id) {
             await loadCurrentVideo()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { controller.historyRecorder.flush(.background) }
+        }
+        .onChange(of: services?.accountGeneration) { _, _ in
+            guard let video, currentCID > 0 else { return }
+            controller.historyRecorder.configure(key: PlaybackKey(video: VideoKey(video), cid: currentCID), services: services)
+        }
         .onDisappear {
-            controller.pause()
+            controller.historyRecorder.flush(.leaving)
+            if !controller.isPiPActive { controller.pause() }
         }
         .sheet(item: $selectedRootReply) { root in
             if let video {
@@ -814,8 +825,12 @@ struct VideoPlayerScreen: View {
     // MARK: - 数据加载（切换视频时重置列表游标，播放流与评论错误彼此隔离）
 
     private func loadCurrentVideo() async {
-        let targetBVID = currentBVID
-        guard !targetBVID.isEmpty else { return }
+        guard let route = router.current else { return }
+        let targetBVID = route.bvid
+        partRequest = UUID()
+        let request = partRequest
+        controller.historyRecorder.flush(.leaving)
+        controller.pause()
 
         loadError = false
         relatedVideos = []
@@ -832,11 +847,12 @@ struct VideoPlayerScreen: View {
 
         do {
             let loadedVideo = try await repository.videoDetail(bvid: targetBVID)
-            guard currentBVID == targetBVID else { return }
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
             video = loadedVideo
-            let initialCID = loadedVideo.pages.first?.cid ?? loadedVideo.cid
+            let page = loadedVideo.pages.first { $0.cid == route.resume?.cid } ?? loadedVideo.pages.first
+            let initialCID = page?.cid ?? loadedVideo.cid
             currentCID = initialCID
-            currentPageNumber = loadedVideo.pages.count > 1 ? (loadedVideo.pages.first?.page ?? 1) : nil
+            currentPageNumber = loadedVideo.pages.count > 1 ? page?.page : nil
 
             danmakuController.configure(cid: initialCID, repository: repository)
 
@@ -861,22 +877,31 @@ struct VideoPlayerScreen: View {
                 }
             }()
 
-            switch await infoResult {
-            case .success(let playInfo):
-                guard currentBVID == targetBVID else { return }
-                controller.load(bvid: targetBVID, cid: initialCID, info: playInfo)
-            case .failure:
-                guard currentBVID == targetBVID else { return }
-                // 播放流获取失败时不阻断整页，仅在播放区展示不可用状态
-                controller.load(
-                    bvid: targetBVID,
-                    cid: initialCID,
-                    info: PlayInfo(url: nil, cid: initialCID, quality: 80, acceptQuality: [], acceptDesc: [], subtitles: [])
+            let playbackResult = await infoResult
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
+            if partRequest == request {
+                controller.historyRecorder.configure(
+                    key: PlaybackKey(video: VideoKey(loadedVideo), cid: initialCID), services: services
                 )
+                switch playbackResult {
+                case .success(let playInfo):
+                    controller.load(bvid: targetBVID, cid: initialCID, info: playInfo,
+                                    resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil)
+                case .failure:
+                    // 播放流获取失败时仍展示详情与评论。
+                    controller.load(
+                        bvid: targetBVID, cid: initialCID,
+                        info: PlayInfo(url: nil, cid: initialCID, quality: 80, acceptQuality: [],
+                                       acceptDesc: [], subtitles: [])
+                    )
+                }
             }
 
-            memberCard = try? await card
-            relation = (try? await rel) ?? VideoRelation()
+            let loadedCard = try? await card
+            let loadedRelation = try? await rel
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
+            memberCard = loadedCard
+            relation = loadedRelation ?? VideoRelation()
 
             if let relPage = try? await firstRelated, currentBVID == targetBVID {
                 relatedVideos = relPage.items
@@ -906,13 +931,20 @@ struct VideoPlayerScreen: View {
     }
 
     private func switchPage(_ page: VideoPage) async {
-        guard page.cid != currentCID, !currentBVID.isEmpty else { return }
+        guard let route = router.current, let video, video.bvid == route.bvid, page.cid != currentCID else { return }
+        controller.historyRecorder.flush(.changingPart)
+        controller.pause()
+        partRequest = UUID()
+        let request = partRequest
         currentCID = page.cid
         currentPageNumber = page.page
         danmakuController.configure(cid: page.cid, repository: repository)
-        if let info = try? await repository.playInfo(bvid: currentBVID, cid: page.cid, quality: controller.selectedQuality) {
-            controller.load(bvid: currentBVID, cid: page.cid, info: info)
-        }
+        let info = try? await repository.playInfo(bvid: route.bvid, cid: page.cid, quality: controller.selectedQuality)
+        guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
+        controller.historyRecorder.configure(key: PlaybackKey(video: VideoKey(video), cid: page.cid), services: services)
+        controller.load(bvid: route.bvid, cid: page.cid, info: info ?? PlayInfo(
+            url: nil, cid: page.cid, quality: controller.selectedQuality, acceptQuality: [], acceptDesc: [], subtitles: []
+        ))
     }
 
     private func reloadReplies() async {

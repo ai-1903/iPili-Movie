@@ -36,6 +36,8 @@ final class PlayerController: NSObject {
     var isPiPPossible = false
     var isPiPActive = false
 
+    let historyRecorder = PlaybackHistoryRecorder()
+    @ObservationIgnored private var endCancellable: AnyCancellable?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusCancellable: AnyCancellable?
     @ObservationIgnored private var rateCancellable: AnyCancellable?
@@ -70,16 +72,16 @@ final class PlayerController: NSObject {
         return Self.findCueText(in: sub.cues, at: currentTime)
     }
 
-    func load(bvid: String, cid: Int, info: PlayInfo) {
+    func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil) {
         let key = "\(bvid)#\(cid)"
-        guard loadedKey != key || isUnavailable else { return }
+        guard loadedKey != key || isUnavailable || seconds != nil || !isPlaying else { return }
         loadedKey = key
         loadedBVID = bvid
         loadedCID = cid
         playInfo = info
         selectedQuality = info.quality
         selectedSubtitleID = nil
-        pendingSeekTime = nil
+        pendingSeekTime = seconds.flatMap { $0 > 0 ? Double($0) : nil }
         shouldResumeAfterLoad = true
         seekGeneration &+= 1
         startWithCandidates(info.candidateURLs)
@@ -101,12 +103,14 @@ final class PlayerController: NSObject {
         isSwitchingQuality = true
         defer { isSwitchingQuality = false }
 
+        let cid = loadedCID
         let resumeTime = currentTime
         let resumePlaying = isPlaying
         let previousSubtitles = playInfo?.subtitles ?? []
 
         do {
-            var newInfo = try await repository.playInfo(bvid: bvid, cid: loadedCID, quality: quality)
+            var newInfo = try await repository.playInfo(bvid: bvid, cid: cid, quality: quality)
+            guard !Task.isCancelled, loadedBVID == bvid, loadedCID == cid else { return }
             // 保留已缓存的字幕 cues，避免切换画质后重新下载字幕
             if !previousSubtitles.isEmpty {
                 newInfo.subtitles = previousSubtitles
@@ -167,6 +171,9 @@ final class PlayerController: NSObject {
             item = AVPlayerItem(asset: asset)
         }
         player.replaceCurrentItem(with: item)
+        endCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.historyRecorder.flush(.completed) }
 
         statusCancellable = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
@@ -308,7 +315,10 @@ final class PlayerController: NSObject {
             MainActor.assumeIsolated {
                 guard let self, !self.isScrubbing else { return }
                 let sec = time.seconds
-                if sec.isFinite { self.currentTime = max(0, sec) }
+                if sec.isFinite {
+                    self.currentTime = max(0, sec)
+                    self.historyRecorder.observe(position: sec, playing: self.player.timeControlStatus == .playing)
+                }
                 if let itemDur = self.player.currentItem?.duration.seconds, itemDur.isFinite, itemDur > 0 {
                     self.duration = itemDur
                 }

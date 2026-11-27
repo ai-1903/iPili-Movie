@@ -1,6 +1,6 @@
 # iPili UI 与 API 接入契约
 
-版本 1。本文定义待实现的 Swift 接口与验收行为。上游映射来自本地 PiliPlus `217fb54f5`，认证、权限、错误码和媒体可用性需要真实账号联调。首版采用单账号扫码、普通投稿视频、私信与通知读取、按分 P 离线下载。搜索词历史沿用现有 `SearchHistoryStore`，本文的浏览记录指观看历史。
+版本 1。本文定义 Swift 服务接口与验收行为，数据层位于 `iPili/Services/`。上游映射来自本地 PiliPlus `217fb54f5`，认证、权限、错误码和媒体可用性需要真实账号联调。首版采用单账号扫码、普通投稿视频、私信与通知读取、按分 P 离线下载。搜索词历史沿用现有 `SearchHistoryStore`，本文的浏览记录指观看历史。
 
 ## 依赖与状态
 
@@ -56,6 +56,7 @@ protocol AccountAPI: AnyObject {
     func beginQRLogin() async throws -> QRChallenge
     func pollQRLogin(_ challenge: QRChallenge) async throws -> QRPoll
     func cancelQRLogin()
+    func cancelQRLogin(_ challenge: QRChallenge)
     func refreshProfile() async throws -> AccountProfile
     func signOut() async
 }
@@ -71,7 +72,7 @@ protocol AccountAPI: AnyObject {
 // 登录页放在 .task(id: loginAttempt) 中。showQR、showScanStatus 由页面实现。
 let challenge = try await services.account.beginQRLogin()
 showQR(challenge.url)
-defer { services.account.cancelQRLogin() }
+defer { services.account.cancelQRLogin(challenge) }
 while !Task.isCancelled {
     try await Task.sleep(for: challenge.pollInterval)
     switch try await services.account.pollQRLogin(challenge) {
@@ -97,9 +98,9 @@ protocol HistoryAPI: Sendable {
 
 ```swift
 let page = try await services.history.page(after: nil)
-// 选中历史条目后，交给 UI 的播放器路由适配器。
-if let key = entry.playbackKey {
-    openPlayback(key, resumeAt: entry.resumeSeconds)
+// 页面通过 @Environment(PlayerRouter.self) 读取 router。
+if entry.playbackKey != nil {
+    router.open(entry)
 }
 ```
 
@@ -138,12 +139,15 @@ protocol InteractionAPI: Sendable {
     func addCoins(_ amount: CoinAmount, alsoLike: Bool, to video: VideoKey) async throws
         -> VideoRelation
     func folders(for video: VideoKey) async throws -> [FavoriteFolder]
+    func favoriteFolders() async throws -> [FavoriteFolder]
+    func favorites(in folderID: Int, after: FavoritesCursor?) async throws
+        -> CursorPage<FavoriteVideo, FavoritesCursor>
     func updateFavorites(for video: VideoKey, add: Set<Int>, remove: Set<Int>) async throws
         -> VideoRelation
 }
 ```
 
-`CoinAmount` 取 `.one` 或 `.two`，界面确认数量和是否同时点赞后提交，实际额度受服务端约束。`FavoriteFolder` 提供 `id: Int`、`title: String`、`containsVideo: Bool`。收藏界面先读取文件夹归属，按编辑前后的选择差集提交，两个集合不得重叠，空变更直接结束。点赞、投币、收藏成功后以返回的关系替换 UI 状态，视频统计以刷新后的统计为准。游客直接进入登录流程。
+`CoinAmount` 取 `.one` 或 `.two`，界面确认数量和是否同时点赞后提交，实际额度受服务端约束。`FavoriteFolder` 提供 `id: Int`、`title: String`、`containsVideo: Bool`。资料库调用 `favoriteFolders()`，进入文件夹后调用 `favorites(in:after:)`。条目的 `video` 为空时展示标题和封面，禁用播放。收藏编辑界面先读取文件夹归属，按编辑前后的选择差集提交，两个集合不得重叠，空变更直接结束。点赞、投币、收藏成功后以返回的关系替换 UI 状态，视频统计以刷新后的统计为准。游客直接进入登录流程。
 
 ```swift
 relation = try await services.interactions.setLiked(!relation.like, for: key)
@@ -199,16 +203,19 @@ protocol DownloadsAPI: Sendable {
 }
 ```
 
-`DownloadOption` 提供画质代码、展示名与可选大小估计。`DownloadItem` 提供稳定 ID、分 P、标题、实际画质、进度（0…1，可空）和阶段 `.queued`、`.downloading`、`.paused`、`.failed`、`.completed`。按账号、稿件、分 P、画质去重；重复入队返回原任务 ID。订阅立即收到当前快照，取消 UI 任务关闭该订阅。任务持久化、恢复、下载源续签及临时文件清理由服务完成；重启时对齐后台会话与本地任务清单。退出后隔离该账号下载；已恢复的有效账号可在断网时播放已完成文件。播放 URL 为经验证存在的本地文件，仅在完成态可取；首次只开放可验证的完整 MP4，分段或 DASH 源未支持时给出明确不可用状态。
+`DownloadOption` 提供画质代码、展示名与可选大小估计。`DownloadItem` 提供稳定 ID、分 P、标题、实际画质、进度（0…1，可空）和阶段 `.queued`、`.downloading`、`.paused`、`.failed`、`.completed`。按账号、稿件、分 P、画质去重；重复入队返回原任务 ID。订阅立即收到当前快照，取消 UI 任务关闭该订阅。暂停会取消当前传输，继续或失败重试会重新获取源并传输整个文件。任务持久化、恢复、下载源续签及临时文件清理由服务完成；重启时对齐后台会话与本地任务清单。退出后隔离该账号下载；已恢复的有效账号可在断网时播放已完成文件。播放 URL 为经验证存在的本地文件，仅在完成态可取；首次只开放可验证的完整 MP4，分段或 DASH 源未支持时给出明确不可用状态。
 
 ```swift
 let options = try await services.downloads.options(for: playbackKey)
 showDownloadOptions(options)
 // 用户选择后提交。
 let id = try await services.downloads.enqueue(playbackKey, option: selectedOption)
-// 下载页 .task 中订阅。
-for await snapshot in await services.downloads.updates() {
-    items = snapshot
+// 下载页在账号变化时重新订阅。
+.task(id: services.accountGeneration) {
+    await services.synchronizeDownloads()
+    for await snapshot in await services.downloads.updates() {
+        items = snapshot
+    }
 }
 // 用户选择已完成任务时调用。
 playLocalFile(try await services.downloads.localPlaybackURL(id))
@@ -223,9 +230,9 @@ playLocalFile(try await services.downloads.localPlaybackURL(id))
 | 扫码 | PiliPlus TV 扫码为 POST `passport.bilibili.com/x/passport-tv-login/qrcode/{auth_code,poll}`；Web 扫码候选为 GET `/x/passport-login/web/qrcode/{generate,poll}` | 验证 Web 流的二维码状态、凭据交接与后续接口兼容性；若选 TV 流，先验证其认证与存储边界 |
 | 自身资料 | GET `/x/web-interface/nav` | 绑定已登录会话，解析登录状态、`mid` 与会员字段 |
 | 观看历史 | GET `/x/web-interface/history/cursor`；POST `/x/v2/history/{report,delete}` 与 `/x/click-interface/web/heartbeat` | 列表保持 `max`、`view_at` 游标；写操作附 CSRF；心跳验证稿件、`cid`、`played_time` 和完播语义 |
-| 私信和通知 | GET `api.vc.bilibili.com/session_svr/v1/session_svr/{single_unread,get_sessions}`、`api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs`、`/x/msgfeed/{unread,reply,at,like}`、`message.bilibili.com/x/sys-msg/query_notify_list`；POST `api.vc.bilibili.com/session_svr/v1/session_svr/update_ack` | Cookie 按受信主机限制；验证签名、分类游标、`talker_id`、`session_type`、`ack_seqno` 与 CSRF |
+| 私信和通知 | GET `api.vc.bilibili.com/session_svr/v1/session_svr/{single_unread,get_sessions}`、`api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs`、`/x/msgfeed/{unread,reply,at,like}`、`message.bilibili.com/x/sys-msg/query_notify_list`；GET `api.vc.bilibili.com/session_svr/v1/session_svr/update_ack`（参考实现的签名写操作） | Cookie 按受信主机限制；验证签名、分类游标、`talker_id`、`session_type`、`ack_seqno` 与 CSRF |
 | 视频关系、点赞、投币 | GET `/x/web-interface/archive/relation`；PiliPlus POST `app.bilibili.com/x/v2/view/{like,coin/add}`，Web 写接口候选为 `/x/web-interface/archive/like` 与 `/x/web-interface/coin/add` | 按选定端点验证认证、点赞开关编码与 `multiply`、`select_like`；App 与 Web 参数分别映射 |
-| 收藏 | GET `/x/v3/fav/folder/created/list-all`；POST `/x/v3/fav/resource/batch-deal` | 查询按用户和视频过滤；提交资源、增减文件夹列表及 CSRF |
+| 收藏 | GET `/x/v3/fav/folder/created/list-all`、`/x/v3/fav/resource/list`；POST `/x/v3/fav/resource/batch-deal` | 查询按用户和视频过滤；提交资源、增减文件夹列表及 CSRF |
 | 稍后观看 | GET `/x/v2/history/toview/web`；POST `/x/v2/history/toview/{add,v2/dels}` | 列表按参考实现 WBI 签名分页；验证 `aid`／`bvid`、移除 `resources` 与 CSRF |
 | 拉黑 | GET `/x/relation/blacks`；POST `/x/relation/modify` | 验证 `fid`、`act` 拉黑与解除语义、来源参数和 CSRF |
 | 下载 | 复用稿件播放源解析（现有 `/x/player/wbi/playurl`），经 CDN 下载 | 校验实际画质、媒体格式、文件完整性与账号权限；CDN 请求只带所需媒体头 |
@@ -233,3 +240,11 @@ playLocalFile(try await services.downloads.localPlaybackURL(id))
 未列主机的 API 路径使用 `api.bilibili.com`。参考源按本地树相对路径定位为 `lib/http/{api,login,user,msg,video,fav,black,download}.dart`、`lib/models/user/info.dart`、`lib/services/download/`。标准 JSON 响应先检查 HTTP 和业务 `code`，二维码还需解析内部状态；允许无 `data` 的成功写操作。正式接入时按各端点记录参数表、真实业务错误码及对应错误分类。
 
 验收包括二维码过期与旧轮询、会员未知与失效、游客正常浏览、退出与迟到响应、历史切 P 和续播、消息翻页与已读、写操作乱序及投币结果未知、收藏差集、拉黑过滤、下载恢复与断网播放。先用固定响应验证边界，再用真实账户确认适用的读写协议。
+
+## UI 接入交接
+
+- `iPiliApp` 已注入 `AppServices` 并启动会话恢复。使用 `@Environment(AppServices.self) private var services` 读取，页面的账号列表任务使用 `.task(id: services.accountGeneration)`。根视图预览可通过 `AppServices.init(account:history:inbox:interactions:later:blocking:downloads:)` 注入替身。
+- 首页和资料库从 `services.account.state` 读取头像、昵称和大会员状态。已有播放器的点赞、投币、收藏按钮需要由 UI 接入上面的服务调用；绑定服务端返回的 `VideoRelation`，去除本地模拟切换及重复加计数。首次打开播放器的关系读取已走视频仓库。
+- 视频仓库已按拉黑名单过滤新加载的推荐、搜索和相关推荐。拉黑操作成功后立即从 UI 已加载的列表移除该 UP 主的视频，解除拉黑后刷新相应列表。
+- 历史页面通过 `PlayerRouter.open(_ entry: HistoryEntry)` 跳转。播放器已处理分 P、续播和历史进度上报。下载页使用 `localPlaybackURL` 驱动本地 AVPlayer，可在断网时独立打开文件。
+- 当前认证实现使用 Web 二维码和 Web 点赞／投币路径，收件箱的私信已读采用参考代码里的签名 GET。请用联调账号确认登录凭据、写入后的可见状态、消息分页和会员画质；本地模拟测试覆盖解析与状态边界。

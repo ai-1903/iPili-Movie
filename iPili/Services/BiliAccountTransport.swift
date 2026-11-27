@@ -1,0 +1,173 @@
+import Foundation
+
+nonisolated enum ServiceError: Error, Sendable {
+    case loginRequired, sessionExpired, invalidInput, forbidden, unavailable
+    case rateLimited(retryAfterSeconds: Int?)
+    case transport, invalidResponse, outcomeUnknown, insufficientStorage
+    case rejected(code: Int, message: String)
+}
+
+nonisolated enum BiliJSON: Decodable, Sendable {
+    case object([String: Self]), array([Self]), string(String), int(Int64), bool(Bool), null
+
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let object = try? value.decode([String: Self].self) { self = .object(object) }
+        else if let array = try? value.decode([Self].self) { self = .array(array) }
+        else if let int = try? value.decode(Int64.self) { self = .int(int) }
+        else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
+        else if let string = try? value.decode(String.self) { self = .string(string) }
+        else { self = .null }
+    }
+
+    subscript(key: String) -> Self {
+        if case .object(let value) = self { return value[key] ?? .null }
+        return .null
+    }
+
+    var integer: Int64? {
+        switch self {
+        case .int(let value): value
+        case .string(let value): Int64(value)
+        default: nil
+        }
+    }
+
+    var int: Int? { integer.flatMap(Int.init(exactly:)) }
+    var text: String? { if case .string(let value) = self { value } else { nil } }
+    var items: [Self]? { if case .array(let value) = self { value } else { nil } }
+    var flag: Bool? { if case .bool(let value) = self { value } else { int.map { $0 != 0 } } }
+    var mediaURL: URL? { BilibiliConstants.normalizedHTTPSURL(from: text) }
+    var epoch: Date? { integer.map { Date(timeIntervalSince1970: Double($0)) } }
+}
+
+nonisolated struct AccountCookies: Codable, Sendable {
+    let values: [String: String]
+    var header: String { values.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "; ") }
+    var csrf: String? { values["bili_jct"] }
+}
+
+actor BiliAccountTransport {
+    enum Host: String, Sendable {
+        case api = "api.bilibili.com"
+        case passport = "passport.bilibili.com"
+        case messages = "api.vc.bilibili.com"
+        case system = "message.bilibili.com"
+    }
+
+    private let session: URLSession
+    private let signing: WBISigner
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: configuration, delegate: RejectAccountRedirect(), delegateQueue: nil)
+        self.session = session
+        self.signing = WBISigner(session: session)
+    }
+
+    func request(
+        _ path: String, host: Host = .api, query: [String: String] = [:],
+        form: [String: String]? = nil, cookies: AccountCookies? = nil,
+        signed: Bool = false, mutation: Bool = false
+    ) async throws -> (data: BiliJSON, cookies: [HTTPCookie]) {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host.rawValue
+        components.path = path
+        if signed {
+            do {
+                components.percentEncodedQuery = try await signing.signedQuery(for: query, cookieHeader: cookies?.header ?? "")
+            } catch {
+                try Task.checkCancellation()
+                throw ServiceError.transport
+            }
+        } else if !query.isEmpty {
+            components.percentEncodedQuery = String(decoding: Self.formBody(query), as: UTF8.self)
+                .replacingOccurrences(of: "+", with: "%20")
+        }
+        guard let url = components.url else { throw ServiceError.invalidInput }
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        request.setValue(BilibiliConstants.pcUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(BilibiliConstants.referer, forHTTPHeaderField: "Referer")
+        request.setValue(BilibiliConstants.webBaseURL, forHTTPHeaderField: "Origin")
+        if let cookies { request.setValue(cookies.header, forHTTPHeaderField: "Cookie") }
+        if let form {
+            request.httpMethod = "POST"
+            request.httpBody = Self.formBody(form)
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        }
+
+        let writes = mutation || form != nil
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw writes ? ServiceError.outcomeUnknown : ServiceError.transport
+        }
+        guard let response = result.1 as? HTTPURLResponse else { throw ServiceError.invalidResponse }
+        switch response.statusCode {
+        case 200..<300: break
+        case 401: throw ServiceError.sessionExpired
+        case 403: throw ServiceError.forbidden
+        case 429: throw ServiceError.rateLimited(retryAfterSeconds: response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
+        case 500...: throw writes ? ServiceError.outcomeUnknown : ServiceError.transport
+        default: throw ServiceError.transport
+        }
+        let data: BiliJSON
+        do {
+            data = try Self.decodeResponse(result.0, writes: writes)
+        } catch ServiceError.rateLimited(let retryAfterSeconds) {
+            if signed { await signing.invalidate() }
+            throw ServiceError.rateLimited(retryAfterSeconds: retryAfterSeconds)
+        }
+        let headers = response.allHeaderFields.reduce(into: [String: String]()) { result, field in
+            if let key = field.key as? String, let value = field.value as? String { result[key] = value }
+        }
+        return (data, HTTPCookie.cookies(withResponseHeaderFields: headers, for: url))
+    }
+
+    nonisolated static func formBody(_ fields: [String: String]) -> Data {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789*-._")
+        func encode(_ value: String) -> String {
+            (value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+                .replacingOccurrences(of: "%20", with: "+")
+        }
+        let body = fields.sorted { $0.key < $1.key }
+            .map { "\(encode($0.key))=\(encode($0.value))" }
+            .joined(separator: "&")
+        return Data(body.utf8)
+    }
+
+    nonisolated static func decodeResponse(_ data: Data, writes: Bool) throws -> BiliJSON {
+        guard let envelope = try? JSONDecoder().decode(BiliJSON.self, from: data),
+              let code = envelope["code"].int else {
+            throw writes ? ServiceError.outcomeUnknown : ServiceError.invalidResponse
+        }
+        if code != 0 {
+            switch code {
+            case -101: throw ServiceError.sessionExpired
+            case -403: throw ServiceError.forbidden
+            case -412, -352, -509: throw ServiceError.rateLimited(retryAfterSeconds: nil)
+            default: throw ServiceError.rejected(code: code, message: envelope["message"].text ?? "")
+            }
+        }
+        return envelope["data"]
+    }
+}
+
+private nonisolated final class RejectAccountRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}

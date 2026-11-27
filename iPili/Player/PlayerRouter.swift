@@ -11,6 +11,8 @@ struct VideoHistoryEntry: Identifiable, Hashable, Sendable {
     let id = UUID()
     let bvid: String
     let title: String
+    var resume: PlaybackKey? = nil
+    var resumeSeconds: Int? = nil
 }
 
 @Observable
@@ -33,6 +35,12 @@ final class PlayerRouter {
 
     func open(_ video: Video) {
         stack = [VideoHistoryEntry(bvid: video.bvid, title: video.title)]
+    }
+
+    func open(_ entry: HistoryEntry) {
+        guard let key = entry.playbackKey else { return }
+        stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
+                                   resume: key, resumeSeconds: entry.resumeSeconds)]
     }
 
     func push(_ video: Video) {

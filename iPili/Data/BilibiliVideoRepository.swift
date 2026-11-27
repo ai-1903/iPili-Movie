@@ -10,8 +10,19 @@ import Foundation
 nonisolated struct BilibiliVideoRepository: VideoRepository {
     private let client: BilibiliAPIClient
 
-    init(client: BilibiliAPIClient = .shared) {
+    private let accountAPI: SignedInAPI?
+    private let library: LibraryService?
+
+    init(client: BilibiliAPIClient = .shared, accountAPI: SignedInAPI? = nil, library: LibraryService? = nil) {
         self.client = client
+        self.accountAPI = accountAPI
+        self.library = library
+    }
+
+    private func visible(_ videos: [Video]) async -> [Video] {
+        guard let library else { return videos }
+        let ids = await library.filterIDs()
+        return videos.filter { !ids.contains($0.owner.mid) }
     }
 
     // MARK: - 首页 Today 推荐流（WBI Web 推荐 + 热门兜底）
@@ -34,7 +45,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             )
             let videos = (data.item ?? []).compactMap { $0.toVideo() }
             if !videos.isEmpty {
-                return videos
+                return await visible(videos)
             }
         } catch {
             // 若 WBI 推荐触发风控或返回空，自动降级热门接口兜底
@@ -48,7 +59,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             ],
             signWBI: false
         )
-        return (popular.list ?? []).compactMap { $0.toVideo() }
+        return await visible((popular.list ?? []).compactMap { $0.toVideo() })
     }
 
     // MARK: - 视频搜索
@@ -66,7 +77,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             ],
             signWBI: true
         )
-        return (data.result ?? []).compactMap { $0.toVideo() }
+        return await visible((data.result ?? []).compactMap { $0.toVideo() })
     }
 
     // MARK: - 视频详情（WBI 优先，失败自动回退标准接口）
@@ -107,10 +118,13 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         )
     }
 
-    // MARK: - 互动关系（游客态默认）
+    // MARK: - 互动关系
 
     func videoRelation(bvid: String) async throws -> VideoRelation {
-        VideoRelation()
+        guard let library else { return VideoRelation() }
+        do { return try await library.relation(for: VideoKey(aid: 0, bvid: bvid)) }
+        catch ServiceError.loginRequired { return VideoRelation() }
+        catch ServiceError.sessionExpired { return VideoRelation() }
     }
 
     // MARK: - 播放地址与字幕列表
@@ -154,6 +168,15 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             "platform": "html5",
             "high_quality": "1",
         ]
+        if let api = accountAPI, let snapshot = try? await api.account.snapshot() {
+            let data = try await api.request("/x/player/wbi/playurl", query: html5Params,
+                                             signed: true, expectedGeneration: snapshot.generation)
+            if data["durl"].items?.first?["url"].text != nil { return PlayURLDTO(data) }
+            var fallback = html5Params
+            fallback.removeValue(forKey: "platform")
+            return try await PlayURLDTO(api.request("/x/player/wbi/playurl", query: fallback,
+                                                   signed: true, expectedGeneration: snapshot.generation))
+        }
         if let dto: PlayURLDTO = try? await client.getData(
             path: "/x/player/wbi/playurl",
             params: html5Params,
@@ -229,7 +252,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             params: ["bvid": bvid],
             signWBI: false
         )
-        let videos = items.compactMap { $0.toVideo() }
+        let videos = await visible(items.compactMap { $0.toVideo() })
         return Page(items: videos, next: videos.count, isEnd: true)
     }
 
@@ -616,6 +639,15 @@ private nonisolated struct PlayURLDTO: Decodable, Sendable {
     let acceptQuality: [Int]?
     let acceptDescription: [String]?
     let durl: [DurlDTO]?
+
+    init(_ data: BiliJSON) {
+        quality = data["quality"].int
+        acceptQuality = data["accept_quality"].items?.compactMap(\.int)
+        acceptDescription = data["accept_description"].items?.compactMap(\.text)
+        durl = data["durl"].items?.map {
+            DurlDTO(url: $0["url"].text, backupURL: $0["backup_url"].items?.compactMap(\.text))
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case quality

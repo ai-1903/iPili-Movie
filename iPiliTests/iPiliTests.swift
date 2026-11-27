@@ -10,6 +10,47 @@ import Testing
 @testable import iPili
 
 struct iPiliTests {
+    @Test func receivedLikesMergeLatestAndTotalWithoutDuplicates() throws {
+        let value = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"latest":{"items":[{"id":2}]},"total":{"items":[{"id":2},{"id":1}],"cursor":{"id":1,"time":9,"is_end":false}}}"#.utf8
+        ))
+        let page = InboxService.feedPage(value, kind: .likes, timeKey: "like_time", after: nil)
+        #expect(page.items.map(\.id) == [2, 1])
+        #expect(page.next != nil)
+    }
+
+    @Test func missingMembershipFieldsRemainUnknown() throws {
+        let value = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"isLogin":true,"mid":23,"uname":"viewer"}"#.utf8))
+        let profile = try AccountProfile(value)
+        #expect(profile.mid == 23)
+        #expect(profile.vip.isActive == nil)
+    }
+
+    @Test func inboxSequencePreservesIntegerPrecision() throws {
+        let value = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"seqno":1705288500000000001}"#.utf8))
+        #expect(value["seqno"].integer == 1_705_288_500_000_000_001)
+    }
+
+    @Test func completedHistoryStartsPlaybackAtBeginning() throws {
+        let row = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"title":"Video","progress":-1,"history":{"business":"archive","oid":12,"bvid":"BV1","cid":34}}"#.utf8))
+        let entry = try #require(HistoryEntry(row))
+        #expect(entry.isComplete)
+        #expect(entry.resumeSeconds == 0)
+        #expect(entry.playbackKey?.cid == 34)
+    }
+
+    @Test func writeFormEncodesLiteralPlusAndUnicode() {
+        let body = BiliAccountTransport.formBody(["csrf": "a+b&c", "value": "空 格"])
+        #expect(String(decoding: body, as: UTF8.self) == "csrf=a%2Bb%26c&value=%E7%A9%BA+%E6%A0%BC")
+    }
+
+    @Test func writeResponseAcceptsSuccessWithoutDataAndRejectsBusinessError() throws {
+        _ = try BiliAccountTransport.decodeResponse(Data(#"{"code":0,"data":null}"#.utf8), writes: true)
+        do {
+            _ = try BiliAccountTransport.decodeResponse(Data(#"{"code":-101,"message":"登录失效"}"#.utf8), writes: true)
+            Issue.record("Expected an expired session")
+        } catch ServiceError.sessionExpired {}
+    }
 
     @Test func wbiKeyExtractionAndMixin() {
         let imgKey = WBISigner.extractKey(from: "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png")
