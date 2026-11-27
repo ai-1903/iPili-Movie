@@ -58,6 +58,7 @@ struct DynamicsView: View {
     @State private var showFilterSheet = false
     @State private var selectedPostForDetail: DynamicPost?
     @State private var selectedSafariURL: URL?
+    @State private var lightboxPayload: ImageLightboxPayload?
 
     private var effectiveFeed: DynamicsFeed {
         switch activeFilter {
@@ -171,8 +172,14 @@ struct DynamicsView: View {
                                                 onTapLink: { url in
                                                     selectedSafariURL = url
                                                 },
+                                                onTapImages: { urls, index in
+                                                    lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
+                                                },
                                                 onTapComment: {
                                                     selectedPostForDetail = post
+                                                },
+                                                onRepost: {
+                                                    Task { await repostDynamic(post) }
                                                 },
                                                 onToggleLike: {
                                                     Task { await toggleLike(post) }
@@ -228,6 +235,9 @@ struct DynamicsView: View {
             .sheet(item: $selectedPostForDetail) { post in
                 DynamicDetailSheet(post: post)
             }
+            .fullScreenCover(item: $lightboxPayload) { payload in
+                ImageLightboxView(payload: payload)
+            }
             #if os(iOS)
             .sheet(item: $selectedSafariURL) { url in
                 SafariSheetView(url: url)
@@ -274,6 +284,16 @@ struct DynamicsView: View {
         }
     }
 
+    private func repostDynamic(_ post: DynamicPost) async {
+        guard let dynamics = services.dynamics else { return }
+        do {
+            try await dynamics.publish(text: "转发动态", reposting: post.id)
+            uiState.showToast("已转发到动态")
+        } catch {
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "转发动态失败"))
+        }
+    }
+
     private func toggleLike(_ post: DynamicPost) async {
         guard let dynamics = services.dynamics,
               let idx = posts.firstIndex(where: { $0.id == post.id }) else { return }
@@ -298,7 +318,9 @@ struct DynamicXPostRow: View {
     let onTapVideo: (String, String) -> Void
     let onTapBangumi: (Int?, Int?, String) -> Void
     let onTapLink: (URL) -> Void
+    var onTapImages: (([URL], Int) -> Void)? = nil
     let onTapComment: () -> Void
+    var onRepost: (() -> Void)? = nil
     let onToggleLike: () -> Void
 
     var body: some View {
@@ -306,12 +328,14 @@ struct DynamicXPostRow: View {
             AvatarView(assetName: post.authorFaceURL?.absoluteString, size: 42)
 
             VStack(alignment: .leading, spacing: 8) {
-                // 作者名 + 动态动作 + 时间
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // 作者名 + 认证徽章 + 动态动作 + 时间
+                HStack(alignment: .center, spacing: 5) {
                     Text(post.authorName ?? "UP 主")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(post.authorIsVIP ? Color.pink : Color.primary)
                         .lineLimit(1)
+
+                    OfficialVerifyBadge(kind: post.authorVerify, font: .caption)
 
                     if let action = post.pubAction, !action.isEmpty {
                         Text(action)
@@ -356,40 +380,49 @@ struct DynamicXPostRow: View {
                     quoteCard(orig)
                 }
 
-                // X 风格底部互动栏
+                // 放大版三联操作栏（评论、单转发菜单含转发到动态+系统分享、点赞）
                 HStack(spacing: 0) {
                     Button(action: onTapComment) {
                         Label(post.commentCount > 0 ? Format.count(post.commentCount) : "评论",
                               systemImage: "bubble.left")
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
 
-                    Label(post.forwardCount > 0 ? Format.count(post.forwardCount) : "转发",
-                          systemImage: "arrow.2.squarepath")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Menu {
+                        if let onRepost {
+                            Button {
+                                onRepost()
+                            } label: {
+                                Label("转发到动态", systemImage: "arrow.2.squarepath")
+                            }
+                        }
+                        if let shareURL = URL(string: "https://t.bilibili.com/\(post.id)") {
+                            ShareLink(item: shareURL) {
+                                Label("系统分享", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    } label: {
+                        Label(post.forwardCount > 0 ? Format.count(post.forwardCount) : "转发",
+                              systemImage: "arrow.2.squarepath")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
                     Button(action: onToggleLike) {
                         Label(post.likeCount > 0 ? Format.count(post.likeCount) : "赞",
                               systemImage: (post.isLiked == true) ? "heart.fill" : "heart")
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle((post.isLiked == true) ? Color.pink : Color.secondary)
+                            .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
-
-                    if let shareURL = URL(string: "https://t.bilibili.com/\(post.id)") {
-                        ShareLink(item: shareURL) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 28, alignment: .trailing)
-                        }
-                    }
                 }
                 .padding(.top, 4)
             }
@@ -508,18 +541,30 @@ struct DynamicXPostRow: View {
 
     private func imageGrid(_ urls: [URL]) -> some View {
         let cols = urls.count == 1 ? 1 : (urls.count == 2 || urls.count == 4 ? 2 : 3)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: cols)
-        return LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(Array(urls.prefix(9).enumerated()), id: \.offset) { _, url in
-                BilibiliImage(source: url.absoluteString) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: cols)
+        let cellHeight: CGFloat = cols == 1 ? 210 : (cols == 2 ? 136 : 98)
+        return LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(Array(urls.prefix(9).enumerated()), id: \.offset) { idx, url in
+                Button {
+                    onTapImages?(urls, idx)
+                } label: {
+                    // 使用 Color.clear 约束严格容器宽度 + overlay 裁切，彻底避免图片超出屏幕右侧
                     Color(.tertiarySystemFill)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: cellHeight)
+                        .overlay {
+                            BilibiliImage(source: url.absoluteString) {
+                                Color(.tertiarySystemFill)
+                            }
+                            .scaledToFill()
+                        }
+                        .clipped()
+                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
                 }
-                .frame(height: cols == 1 ? 210 : (cols == 2 ? 140 : 104))
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                .buttonStyle(.plain)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func quoteCard(_ orig: DynamicPost) -> some View {
@@ -624,7 +669,9 @@ private struct DynamicsFilterSheet: View {
                                                 .foregroundStyle(Color.accentColor)
                                         }
                                     }
+                                    .contentShape(.rect)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -661,7 +708,9 @@ private struct DynamicsFilterSheet: View {
                                                 .foregroundStyle(Color.accentColor)
                                         }
                                     }
+                                    .contentShape(.rect)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -715,106 +764,154 @@ private struct DynamicsFilterSheet: View {
     }
 }
 
-// MARK: - 动态评论详情弹窗
+// MARK: - 动态详情弹窗（加载完整正文与全部多图，复用视频评论嵌套回复与图片灯箱）
 
 private struct DynamicDetailSheet: View {
     @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
     @Environment(PlayerRouter.self) private var playerRouter
     @Environment(\.dismiss) private var dismiss
 
     let post: DynamicPost
 
+    @State private var fullPost: DynamicPost?
     @State private var replies: [Reply] = []
     @State private var nextPage: Int? = 1
     @State private var isLoading = false
-    @State private var draft = ""
-    @State private var isSending = false
+    @State private var selectedRootReply: Reply?
+    @State private var showRootReplySheet = false
+    @State private var lightboxPayload: ImageLightboxPayload?
+
+    private var displayedPost: DynamicPost { fullPost ?? post }
+    private var commentOID: Int? { displayedPost.commentID.flatMap(Int.init) }
+    private var commentType: Int { displayedPost.commentType ?? 17 }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    DynamicXPostRow(
-                        post: post,
-                        onTapVideo: { bvid, title in
-                            dismiss()
-                            playerRouter.open(bvid: bvid, title: title)
-                        },
-                        onTapBangumi: { epID, seasonID, title in
-                            if let epID, epID > 0 {
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        DynamicXPostRow(
+                            post: displayedPost,
+                            onTapVideo: { bvid, title in
                                 dismiss()
-                                playerRouter.openPGC(seasonID: seasonID, episodeID: epID, title: title)
-                            }
-                        },
-                        onTapLink: { _ in },
-                        onTapComment: {},
-                        onToggleLike: {}
-                    )
-
-                    Divider()
-
-                    Text("评论")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-
-                    if isLoading && replies.isEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                    } else if replies.isEmpty {
-                        Text("暂无评论")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                    } else {
-                        ForEach(replies) { reply in
-                            HStack(alignment: .top, spacing: 10) {
-                                AvatarView(assetName: reply.member.avatar, size: 32)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(reply.member.uname)
-                                            .font(.caption.weight(.semibold))
-                                        Spacer()
-                                        Text(reply.postedAt, format: .relative(presentation: .named))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 18)
-                                        .font(.subheadline)
+                                playerRouter.open(bvid: bvid, title: title)
+                            },
+                            onTapBangumi: { epID, seasonID, title in
+                                if let epID, epID > 0 {
+                                    dismiss()
+                                    playerRouter.openPGC(seasonID: seasonID, episodeID: epID, title: title)
                                 }
-                            }
+                            },
+                            onTapLink: { _ in },
+                            onTapImages: { urls, idx in
+                                lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: idx)
+                            },
+                            onTapComment: {},
+                            onToggleLike: {}
+                        )
+
+                        Divider()
+
+                        Text("评论")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            Divider().padding(.leading, 58)
+
+                        if isLoading && replies.isEmpty {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                        } else if replies.isEmpty {
+                            Text("暂无评论")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                        } else {
+                            ForEach(replies) { reply in
+                                Button {
+                                    selectedRootReply = reply
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(alignment: .top, spacing: 10) {
+                                            AvatarView(assetName: reply.member.avatar, size: 34)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 5) {
+                                                    Text(reply.member.uname)
+                                                        .font(.subheadline.weight(.semibold))
+                                                        .foregroundStyle(reply.member.isVIP ? Color.pink : Color.primary)
+                                                    OfficialVerifyBadge(kind: reply.member.officialVerify, font: .caption2)
+                                                    Spacer()
+                                                    Text(reply.postedAt, format: .relative(presentation: .named))
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                if let loc = reply.location, !loc.isEmpty {
+                                                    Text(loc)
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                        BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 18)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+
+                                        if !reply.content.pictures.isEmpty {
+                                            ScrollView(.horizontal, showsIndicators: false) {
+                                                HStack(spacing: 8) {
+                                                    ForEach(Array(reply.content.pictures.enumerated()), id: \.offset) { idx, url in
+                                                        Button {
+                                                            lightboxPayload = ImageLightboxPayload(urls: reply.content.pictures, initialIndex: idx)
+                                                        } label: {
+                                                            BilibiliImage(source: url.absoluteString) {
+                                                                Color(.tertiarySystemFill)
+                                                            }
+                                                            .frame(width: 84, height: 84)
+                                                            .clipped()
+                                                            .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                                        }
+                                                        .buttonStyle(.plain)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if reply.subReplyCount > 0 {
+                                            Text("共 \(reply.subReplyCount) 条回复 ›")
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                                Divider().padding(.leading, 56)
+                            }
                         }
                     }
+                    .padding(.bottom, 76)
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 8) {
-                    TextField("回复这条动态...", text: $draft)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .glassEffect(.regular.interactive(), in: .capsule)
 
+                if commentOID != nil {
                     Button {
-                        Task { await sendReply() }
+                        showRootReplySheet = true
                     } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.blue.opacity(0.35) : Color.blue, in: .circle)
+                        Image(systemName: "arrowshape.turn.up.left.2.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 50, height: 50)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .padding(.trailing, 18)
+                    .padding(.bottom, 18)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
             }
             .navigationTitle("动态详情")
             #if os(iOS)
@@ -825,30 +922,58 @@ private struct DynamicDetailSheet: View {
                     Button(role: .close) { dismiss() }
                 }
             }
+            .sheet(item: $selectedRootReply) { root in
+                if let oid = commentOID {
+                    ReplyDetailSheet(
+                        aid: oid,
+                        commentType: commentType,
+                        rootReply: root,
+                        onReplyPublished: { _ in
+                            if let idx = replies.firstIndex(where: { $0.rpid == root.rpid }) {
+                                replies[idx].subReplyCount += 1
+                            }
+                        }
+                    )
+                }
+            }
+            .sheet(isPresented: $showRootReplySheet) {
+                if let oid = commentOID {
+                    RootReplyComposerSheet(
+                        aid: oid,
+                        commentType: commentType,
+                        videoTitle: displayedPost.authorName ?? "动态",
+                        currentVideoContext: nil,
+                        services: services,
+                        onPublished: { newReply in
+                            replies.insert(newReply, at: 0)
+                            uiState.showToast("评论已发布")
+                        },
+                        onError: { msg in uiState.showToast(msg) }
+                    )
+                }
+            }
+            .fullScreenCover(item: $lightboxPayload) { payload in
+                ImageLightboxView(payload: payload)
+            }
         }
         .presentationDetents([.medium, .large])
-        .task { await loadReplies() }
+        .task {
+            await loadDetailAndReplies()
+        }
     }
 
-    private func loadReplies() async {
+    private func loadDetailAndReplies() async {
         guard let dynamics = services.dynamics else { return }
         isLoading = true
         defer { isLoading = false }
-        if let page = try? await dynamics.replies(for: post, sort: .hot, page: 1) {
+        async let detailTask = try? await dynamics.detail(id: post.id)
+        async let repliesTask = try? await dynamics.replies(for: post, sort: .hot, page: 1)
+        if let loaded = await detailTask {
+            fullPost = loaded
+        }
+        if let page = await repliesTask {
             replies = page.items
             nextPage = page.next
-        }
-    }
-
-    private func sendReply() async {
-        guard let dynamics = services.dynamics else { return }
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        isSending = true
-        defer { isSending = false }
-        if (try? await dynamics.addReply(to: post, text: trimmed, root: nil, parent: nil)) != nil {
-            draft = ""
-            await loadReplies()
         }
     }
 }

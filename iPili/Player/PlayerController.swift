@@ -24,6 +24,7 @@ final class PlayerController: NSObject {
     var currentTime: Double = 0
     var duration: Double = 0
     var isUnavailable = false
+    var unavailableReason: String? = nil
     var isSwitchingQuality = false
 
     var playbackRate: Float = 1.0
@@ -76,7 +77,7 @@ final class PlayerController: NSObject {
         return Self.findCueText(in: sub.cues, at: currentTime)
     }
 
-    func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil, autoplay: Bool = true) {
+    func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil, autoplay: Bool = true, unavailableReason: String? = nil) {
         let key = "\(bvid)#\(cid)"
         guard loadedKey != key || isUnavailable || seconds != nil || !isPlaying else { return }
         loadedKey = key
@@ -85,6 +86,8 @@ final class PlayerController: NSObject {
         playInfo = info
         selectedQuality = info.quality
         selectedSubtitleID = nil
+        self.unavailableReason = unavailableReason
+        isUnavailable = false
         pendingSeekTime = seconds.flatMap { $0 > 0 ? Double($0) : nil }
         shouldResumeAfterLoad = autoplay
         seekGeneration &+= 1
@@ -105,10 +108,10 @@ final class PlayerController: NSObject {
         }
     }
 
-    func load(episode: PGCEpisode, info: PlayInfo, autoplay: Bool = true) {
-        guard info.cid == episode.cid else { return }
+    func load(episode: PGCEpisode, info: PlayInfo, autoplay: Bool = true, unavailableReason: String? = nil) {
+        let targetCID = info.cid > 0 ? info.cid : episode.cid
         historyRecorder.configure(key: nil, services: nil)
-        load(bvid: "ep:\(episode.id)", cid: episode.cid, info: info, autoplay: autoplay)
+        load(bvid: "ep:\(episode.id)", cid: targetCID, info: info, autoplay: autoplay, unavailableReason: unavailableReason)
     }
 
     func switchQuality(to quality: Int, episode: PGCEpisode, using pgc: any PGCAPI) async {
@@ -310,6 +313,10 @@ final class PlayerController: NSObject {
         }
     }
 
+    func setVolume(_ volume: Float) {
+        player.volume = max(0, min(1, volume))
+    }
+
     func attachPiP(to layer: AVPlayerLayer) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
             isPiPPossible = false
@@ -362,6 +369,9 @@ final class PlayerController: NSObject {
             .sink { [weak self] status in
                 guard let self else { return }
                 self.isPlaying = (status == .playing || status == .waitingToPlayAtSpecifiedRate)
+                if status == .playing {
+                    self.isReadyToPlay = true
+                }
                 self.isActuallyPlaying = (status == .playing) && self.isReadyToPlay
             }
     }

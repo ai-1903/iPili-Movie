@@ -120,19 +120,11 @@ struct InboxView: View {
             #if os(iOS)
             if isSelecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
+                    Button(role: .confirm) {
                         exitSelectionMode()
-                    } label: {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .background(Color.blue, in: .circle)
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("完成选择")
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
             #endif
 

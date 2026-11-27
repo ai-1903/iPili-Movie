@@ -401,4 +401,92 @@ struct RoundTwoRegressionTests {
         #expect(season.episodes.first?.durationSeconds == 1440)
         #expect(season.episodes.first?.displayTitle == "第1集 序章")
     }
+
+    @Test func officialVerifyKindMapsPersonalAndOrganization() {
+        #expect(OfficialVerifyKind(type: 0) == .personalYellow)
+        #expect(OfficialVerifyKind(type: 1) == .organizationBlue)
+        #expect(OfficialVerifyKind(type: -1) == .none)
+    }
+
+    @Test func searchFilterStateBuildsExpectedQueryParameters() {
+        var filter = SearchFilterState()
+        filter.category = .video
+        filter.sort = .dm
+        filter.duration = .between10And30m
+        filter.zone = .tech
+        filter.pubTime = .week
+        let params = filter.queryParameters(keyword: "SwiftUI", page: 2)
+        #expect(params["search_type"] == "video")
+        #expect(params["order"] == "dm")
+        #expect(params["duration"] == "2")
+        #expect(params["tids"] == "188")
+        #expect(params["pubtime_begin_s"] != nil)
+        #expect(params["pubtime_end_s"] != nil)
+    }
+
+    @Test @MainActor func settingsStoreRuleFoldersControlRuleActivationAndReset() {
+        let store = SettingsStore()
+        store.addFolder(name: "剧透屏蔽", kind: .danmaku)
+        let folderID = store.ruleFolders.first?.id
+        #expect(folderID != nil)
+
+        store.upsertRule(BlockRuleItem(pattern: "大结局", kind: .danmaku, folderID: folderID))
+        #expect(store.matchesBlockedDanmaku("这里是大结局剧透") == true)
+
+        if let folderID {
+            store.setFolderEnabled(folderID, enabled: false)
+        }
+        #expect(store.matchesBlockedDanmaku("这里是大结局剧透") == false)
+
+        store.preferences.danmakuFontSize = 26
+        store.resetDanmakuSettings()
+        #expect(store.preferences.danmakuFontSize == 16.0)
+    }
+
+    @Test @MainActor func playerControllerRecoversAfterUnavailableEpisode() throws {
+        let controller = PlayerController()
+        let ep1JSON = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"id":1,"aid":101,"cid":201,"bvid":"BV1","title":"1","long_title":"不可播"}"#.utf8))
+        let ep2JSON = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"id":2,"aid":102,"cid":202,"bvid":"BV2","title":"2","long_title":"可播放"}"#.utf8))
+        let ep1 = try #require(PGCEpisode(ep1JSON))
+        let ep2 = try #require(PGCEpisode(ep2JSON))
+
+        let emptyInfo = PlayInfo(url: nil, backupURLs: [], cid: 201, quality: 80, acceptQuality: [], acceptDesc: [], subtitles: [])
+        controller.load(episode: ep1, info: emptyInfo, autoplay: false, unavailableReason: "需大会员")
+        #expect(controller.isUnavailable == true)
+
+        let validInfo = PlayInfo(url: URL(string: "https://example.com/v.mp4"), backupURLs: [], cid: 202, quality: 80, acceptQuality: [80], acceptDesc: ["1080P"], subtitles: [])
+        controller.load(episode: ep2, info: validInfo, autoplay: false)
+        #expect(controller.isUnavailable == false)
+        #expect(controller.unavailableReason == nil)
+    }
+
+    @Test func danmakuProtobufDecodesVIPColorfulField24() {
+        // DanmakuElem: field 1 (id=7), field 2 (progress=5000), field 3 (mode=1),
+        // field 7 (content="VIP"), field 24 (colorful=60001)
+        func varint(_ value: UInt64) -> [UInt8] {
+            var v = value
+            var out: [UInt8] = []
+            repeat {
+                var byte = UInt8(v & 0x7F)
+                v >>= 7
+                if v != 0 { byte |= 0x80 }
+                out.append(byte)
+            } while v != 0
+            return out
+        }
+        var elem: [UInt8] = []
+        elem += varint((1 << 3) | 0) + varint(7)
+        elem += varint((2 << 3) | 0) + varint(5000)
+        elem += varint((3 << 3) | 0) + varint(1)
+        let text = Array("VIP".utf8)
+        elem += varint((7 << 3) | 2) + varint(UInt64(text.count)) + text
+        elem += varint((24 << 3) | 0) + varint(60001)
+
+        var reply: [UInt8] = []
+        reply += varint((1 << 3) | 2) + varint(UInt64(elem.count)) + elem
+
+        let decoded = DanmakuProtobufDecoder.decode(Data(reply))
+        #expect(decoded.items.count == 1)
+        #expect(decoded.items.first?.isVIPColorful == true)
+    }
 }

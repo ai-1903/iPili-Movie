@@ -12,6 +12,8 @@ final class AppUIState {
     var acknowledgedConversationIDs: Set<Conversation.ID> = []
     /// 从播放器「前往节目」跳回展示对应番剧详情页的 seasonID。
     var presentedProgramSeasonID: Int? = nil
+    /// 全局待导出的图片（用于长按「保存封面」等，通过系统文件导出，不申请相册权限）。
+    var pendingImageExport: (data: Data, filename: String)? = nil
     var toastMessage: String?
 
     @ObservationIgnored private var pendingPostLoginAction: (() -> Void)?
@@ -122,6 +124,22 @@ final class AppUIState {
         } catch {
             showToast(Self.errorMessage(for: error, fallback: "添加稍后再看失败"))
         }
+    }
+
+    func saveCoverImage(urlString: String?, title: String) async {
+        guard let url = BilibiliConstants.normalizedHTTPSURL(from: urlString) else {
+            showToast("暂无可保存的封面")
+            return
+        }
+        showToast("正在获取封面...")
+        guard let data = await ImageDownloader.downloadData(from: url) else {
+            showToast("获取封面失败")
+            return
+        }
+        let safeTitle = title
+            .replacingOccurrences(of: "/", with: "_")
+            .prefix(24)
+        pendingImageExport = (data, "iPili_\(safeTitle)_cover.jpg")
     }
 
     func showToast(_ message: String) {

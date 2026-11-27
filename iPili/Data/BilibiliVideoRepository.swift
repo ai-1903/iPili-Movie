@@ -114,7 +114,8 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             name: data.card?.name ?? "",
             face: BilibiliConstants.normalizedHTTPSURL(from: data.card?.face)?.absoluteString,
             follower: data.follower ?? 0,
-            archiveCount: data.archiveCount ?? 0
+            archiveCount: data.archiveCount ?? 0,
+            officialVerify: data.card?.resolvedVerify ?? .none
         )
     }
 
@@ -195,12 +196,26 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
     }
 
     private func fetchSubtitles(bvid: String, cid: Int) async throws -> [Subtitle] {
+        let params = ["bvid": bvid, "cid": String(cid)]
+        // 优先走登录态 SignedInAPI（B 站 AI 字幕与多语言字幕通常仅在登录态返回）
+        if let accountAPI,
+           let json = try? await accountAPI.request("/x/player/wbi/v2", query: params, signed: true) {
+            let rows = json["subtitle"]["subtitles"].items ?? []
+            let signedInSubs = rows.enumerated().compactMap { index, item -> Subtitle? in
+                guard let url = item["subtitle_url"].mediaURL else { return nil }
+                return Subtitle(
+                    id: item["id"].int ?? (index + 1),
+                    lan: item["lan"].text ?? "",
+                    lanDoc: item["lan_doc"].text ?? item["lan"].text ?? "字幕",
+                    url: url,
+                    cues: []
+                )
+            }
+            if !signedInSubs.isEmpty { return signedInSubs }
+        }
         let data: PlayerV2DTO = try await client.getData(
             path: "/x/player/wbi/v2",
-            params: [
-                "bvid": bvid,
-                "cid": String(cid),
-            ],
+            params: params,
             signWBI: true
         )
         return (data.subtitle?.subtitles ?? []).enumerated().compactMap { index, item in
@@ -228,13 +243,25 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
     // MARK: - 弹幕分片（6 分钟一片，Protobuf）
 
     func danmakuSegment(cid: Int, segmentIndex: Int) async throws -> [DanmakuItem] {
+        let params: [String: String] = [
+            "type": "1",
+            "oid": String(cid),
+            "segment_index": String(max(1, segmentIndex)),
+        ]
+        // 优先走 WBI 签名分片接口（避免游客非签名接口弹幕量被限流）
+        if let wbiData = try? await client.getRawData(
+            path: "/x/v2/dm/wbi/web/seg.so",
+            params: params,
+            signWBI: true
+        ) {
+            let reply = DanmakuProtobufDecoder.decode(wbiData)
+            if !reply.isClosed && !reply.items.isEmpty {
+                return reply.items
+            }
+        }
         let data = try await client.getRawData(
             path: "/x/v2/dm/web/seg.so",
-            params: [
-                "type": "1",
-                "oid": String(cid),
-                "segment_index": String(max(1, segmentIndex)),
-            ],
+            params: params,
             signWBI: false
         )
         let reply = DanmakuProtobufDecoder.decode(data)
@@ -389,6 +416,11 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         }
         let pictures = (contentObj["pictures"].items ?? []).compactMap { $0["img_src"].mediaURL }
         let previews = (row["replies"].items ?? []).compactMap { parseBiliJSONReply($0) }
+        let isVIP = (member["vip"]["vipStatus"].int ?? member["vip"]["status"].int ?? 0) == 1
+        let verify = OfficialVerifyKind(
+            role: member["official_verify"]["role"].int,
+            type: member["official_verify"]["type"].int
+        )
         return Reply(
             rpid: rpid,
             ctime: row["ctime"].int ?? 0,
@@ -396,7 +428,9 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             member: ReplyMember(
                 mid: midStr,
                 uname: member["uname"].text ?? "匿名用户",
-                avatar: member["avatar"].mediaURL?.absoluteString
+                avatar: member["avatar"].mediaURL?.absoluteString,
+                isVIP: isVIP,
+                officialVerify: verify
             ),
             content: ReplyContent(
                 message: contentObj["message"].text ?? "",
@@ -405,7 +439,10 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             ),
             location: row["reply_control"]["location"].text,
             subReplyCount: row["rcount"].int ?? previews.count,
-            previewReplies: previews
+            previewReplies: previews,
+            isLiked: row["action"].int == 1,
+            dialogID: row["dialog"].int,
+            parentRPID: row["parent"].int
         )
     }
 
@@ -638,6 +675,8 @@ private nonisolated struct UGCSeasonDTO: Decodable, Sendable {
 }
 
 private nonisolated struct UGCSeasonSectionDTO: Decodable, Sendable {
+    let id: Int?
+    let title: String?
     let episodes: [UGCSeasonEpisodeDTO]?
 }
 
@@ -685,9 +724,8 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
                 firstFrame: BilibiliConstants.normalizedHTTPSURL(from: $0.firstFrame)?.absoluteString ?? normalizedPic
             )
         }
-        let seasonEps: [UGCSeasonEpisode] = (ugcSeason?.sections ?? [])
-            .flatMap { $0.episodes ?? [] }
-            .compactMap { ep in
+        let mappedSections: [UGCSeasonSection] = (ugcSeason?.sections ?? []).enumerated().compactMap { idx, sec in
+            let eps = (sec.episodes ?? []).compactMap { ep -> UGCSeasonEpisode? in
                 guard let bvid = ep.bvid, !bvid.isEmpty else { return nil }
                 return UGCSeasonEpisode(
                     bvid: bvid,
@@ -698,6 +736,11 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
                     duration: ep.arc?.duration ?? 0
                 )
             }
+            guard !eps.isEmpty else { return nil }
+            let secTitle = (sec.title?.isEmpty == false ? sec.title! : (ugcSeason?.title ?? "第 \(idx + 1) 季"))
+            return UGCSeasonSection(id: sec.id ?? idx, title: secTitle, episodes: eps)
+        }
+        let seasonEps = mappedSections.flatMap(\.episodes)
         return Video(
             bvid: bvid,
             aid: aid,
@@ -712,7 +755,8 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
             dimension: dimension?.toDimension() ?? Dimension(width: 1920, height: 1080),
             pages: mappedPages,
             ugcSeasonTitle: ugcSeason?.title,
-            ugcSeasonEpisodes: seasonEps
+            ugcSeasonEpisodes: seasonEps,
+            ugcSeasonSections: mappedSections
         )
     }
 }
@@ -729,10 +773,30 @@ private nonisolated struct MemberCardResponseDTO: Decodable, Sendable {
     }
 }
 
+private nonisolated struct OfficialVerifyDTO: Decodable, Sendable {
+    let type: Int?
+    let role: Int?
+}
+
 private nonisolated struct MemberCardInnerDTO: Decodable, Sendable {
     let mid: String?
     let name: String?
     let face: String?
+    let official: OfficialVerifyDTO?
+    let officialVerify: OfficialVerifyDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case mid, name, face
+        case official = "Official"
+        case officialVerify = "official_verify"
+    }
+
+    var resolvedVerify: OfficialVerifyKind {
+        OfficialVerifyKind(
+            role: official?.role ?? officialVerify?.role,
+            type: officialVerify?.type ?? official?.type
+        )
+    }
 }
 
 private nonisolated struct PlayURLDTO: Decodable, Sendable {
@@ -855,6 +919,9 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
     let ctime: Int?
     let like: Int?
     let rcount: Int?
+    let action: Int?
+    let dialog: Int?
+    let parent: Int?
     let member: ReplyMemberDTO?
     let content: ReplyContentDTO?
     let replyControl: ReplyControlDTO?
@@ -865,6 +932,9 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
         case ctime
         case like
         case rcount
+        case action
+        case dialog
+        case parent
         case member
         case content
         case replyControl = "reply_control"
@@ -879,7 +949,9 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
             member: ReplyMember(
                 mid: member?.midString ?? "0",
                 uname: member?.uname ?? "匿名用户",
-                avatar: BilibiliConstants.normalizedHTTPSURL(from: member?.avatar)?.absoluteString
+                avatar: BilibiliConstants.normalizedHTTPSURL(from: member?.avatar)?.absoluteString,
+                isVIP: member?.isVIP ?? false,
+                officialVerify: member?.resolvedVerify ?? .none
             ),
             content: ReplyContent(
                 message: content?.message ?? "",
@@ -888,20 +960,40 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
             ),
             location: replyControl?.location,
             subReplyCount: rcount ?? (replies?.count ?? 0),
-            previewReplies: (replies ?? []).map { $0.toReply() }
+            previewReplies: (replies ?? []).map { $0.toReply() },
+            isLiked: action == 1,
+            dialogID: dialog,
+            parentRPID: parent
         )
     }
+}
+
+private nonisolated struct ReplyVIPDTO: Decodable, Sendable {
+    let vipStatus: Int?
+    let status: Int?
 }
 
 private nonisolated struct ReplyMemberDTO: Decodable, Sendable {
     let midString: String?
     let uname: String?
     let avatar: String?
+    let vip: ReplyVIPDTO?
+    let officialVerify: OfficialVerifyDTO?
+
+    var isVIP: Bool {
+        (vip?.vipStatus ?? vip?.status ?? 0) == 1
+    }
+
+    var resolvedVerify: OfficialVerifyKind {
+        OfficialVerifyKind(role: officialVerify?.role, type: officialVerify?.type)
+    }
 
     enum CodingKeys: String, CodingKey {
         case mid
         case uname
         case avatar
+        case vip
+        case officialVerify = "official_verify"
     }
 
     init(from decoder: Decoder) throws {
@@ -915,6 +1007,8 @@ private nonisolated struct ReplyMemberDTO: Decodable, Sendable {
         }
         self.uname = try? container.decode(String.self, forKey: .uname)
         self.avatar = try? container.decode(String.self, forKey: .avatar)
+        self.vip = try? container.decode(ReplyVIPDTO.self, forKey: .vip)
+        self.officialVerify = try? container.decode(OfficialVerifyDTO.self, forKey: .officialVerify)
     }
 }
 

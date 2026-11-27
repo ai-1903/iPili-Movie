@@ -339,7 +339,9 @@ private struct AccountSwitcherSheetView: View {
                                         .foregroundStyle(Color.accentColor)
                                 }
                             }
+                            .contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
                             if !item.isActive {
                                 Button("移除", role: .destructive) {
@@ -389,90 +391,10 @@ private struct AccountSwitcherSheetView: View {
     }
 }
 
-/// 账号设置页（含黑名单管理）。
+/// 账号设置页入口（直接承载完整 PiliPlus 对齐的系统设置体系）。
 struct AccountSettingsView: View {
-    @Environment(AppServices.self) private var services
-    @Environment(AppUIState.self) private var uiState
-
-    @State private var blockedUsers: [BlockedUser] = []
-    @State private var nextCursor: BlockedCursor?
-    @State private var state: LoadState<[BlockedUser]> = .loading
-
     var body: some View {
-        List {
-            Section("黑名单管理") {
-                switch state {
-                case .loading:
-                    ProgressView("加载黑名单...")
-                case .failed:
-                    Button("加载失败，点按重试") {
-                        Task { await loadInitial() }
-                    }
-                case .loaded(let users) where users.isEmpty:
-                    Text("暂无拉黑用户")
-                        .foregroundStyle(.secondary)
-                case .loaded(let users):
-                    ForEach(users) { user in
-                        HStack(spacing: 12) {
-                            AvatarView(assetName: user.avatarURL?.absoluteString, size: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(user.name)
-                                    .font(.body)
-                                Text("UID \(user.mid)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("解除拉黑") {
-                                Task {
-                                    if await uiState.unblockUser(mid: user.mid, using: services) {
-                                        blockedUsers.removeAll { $0.mid == user.mid }
-                                        state = .loaded(blockedUsers)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        .onAppear {
-                            if user.id == users.last?.id, nextCursor != nil {
-                                Task { await loadMore() }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("设置")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .task(id: services.accountGeneration) {
-            await loadInitial()
-        }
-    }
-
-    private func loadInitial() async {
-        state = .loading
-        nextCursor = nil
-        do {
-            let page = try await services.blocking.page(after: nil)
-            blockedUsers = page.items
-            nextCursor = page.next
-            state = .loaded(blockedUsers)
-        } catch {
-            state = .failed
-        }
-    }
-
-    private func loadMore() async {
-        guard let cursor = nextCursor else { return }
-        if let page = try? await services.blocking.page(after: cursor) {
-            let existing = Set(blockedUsers.map(\.mid))
-            blockedUsers.append(contentsOf: page.items.filter { !existing.contains($0.mid) })
-            nextCursor = page.next
-            state = .loaded(blockedUsers)
-        }
+        SettingsRootView()
     }
 }
 

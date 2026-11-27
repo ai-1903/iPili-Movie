@@ -99,21 +99,29 @@ struct SubscriptionsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .libraryBottomSearch(text: $searchText, prompt: "搜索订阅列表")
-        .refreshable { await loadInitial() }
-        .task(id: services.accountGeneration) { await loadInitial() }
+        .refreshable {
+            await Task { await loadInitial(isRefresh: true) }.value
+        }
+        .task(id: services.accountGeneration) { await loadInitial(isRefresh: false) }
     }
 
-    private func loadInitial() async {
+    private func loadInitial(isRefresh: Bool = false) async {
         guard services.account.state.isAuthenticated else { return }
-        state = .loading
-        nextCursor = nil
+        if !isRefresh || items.isEmpty {
+            state = .loading
+        }
         do {
             let page = try await services.subscriptions.subscriptions(after: nil)
             items = page.items
             nextCursor = page.next
             state = .loaded(items)
         } catch {
-            state = .failed
+            if isCancellationError(error) { return }
+            if items.isEmpty {
+                state = .failed
+            } else {
+                uiState.showToast(AppUIState.errorMessage(for: error, fallback: "刷新失败"))
+            }
         }
     }
 
@@ -217,20 +225,29 @@ struct SubscriptionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .libraryBottomSearch(text: $searchText, prompt: "在\(item.title)中搜索")
-        .refreshable { await loadInitial() }
-        .task(id: item.id) { await loadInitial() }
+        .refreshable {
+            await Task { await loadInitial(isRefresh: true) }.value
+        }
+        .task(id: item.id) { await loadInitial(isRefresh: false) }
     }
 
-    private func loadInitial() async {
-        state = .loading
-        currentPage = 1
+    private func loadInitial(isRefresh: Bool = false) async {
+        if !isRefresh || videos.isEmpty {
+            state = .loading
+        }
         do {
             let result = try await services.subscriptions.subscriptionVideos(for: item, page: 1)
             videos = result.items
             hasMore = result.hasMore
+            currentPage = 1
             state = .loaded(videos)
         } catch {
-            state = .failed
+            if isCancellationError(error) { return }
+            if videos.isEmpty {
+                state = .failed
+            } else {
+                uiState.showToast(AppUIState.errorMessage(for: error, fallback: "刷新失败"))
+            }
         }
     }
 

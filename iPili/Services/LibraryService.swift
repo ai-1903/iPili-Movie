@@ -74,6 +74,8 @@ nonisolated enum CoinAmount: Int, CaseIterable, Sendable { case one = 1, two = 2
 nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
     let id: Int
     let title: String
+    let intro: String
+    let isPrivate: Bool
     let containsVideo: Bool
     let coverURL: URL?
     let mediaCount: Int
@@ -83,6 +85,8 @@ nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
     init(
         id: Int,
         title: String,
+        intro: String = "",
+        isPrivate: Bool = false,
         containsVideo: Bool,
         coverURL: URL? = nil,
         mediaCount: Int = 0,
@@ -91,6 +95,8 @@ nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
     ) {
         self.id = id
         self.title = title
+        self.intro = intro
+        self.isPrivate = isPrivate
         self.containsVideo = containsVideo
         self.coverURL = coverURL
         self.mediaCount = mediaCount
@@ -172,6 +178,8 @@ nonisolated protocol InteractionAPI: Sendable {
     func favoriteFolders() async throws -> [FavoriteFolder]
     func favorites(in folderID: Int, keyword: String, after: FavoritesCursor?) async throws -> CursorPage<FavoriteVideo, FavoritesCursor>
     func updateFavorites(for video: VideoKey, add: Set<Int>, remove: Set<Int>) async throws -> VideoRelation
+    func editFavoriteFolder(id: Int, title: String, intro: String, isPrivate: Bool) async throws
+    func deleteFavoriteFolder(id: Int) async throws
 }
 
 nonisolated protocol SubscriptionAPI: Sendable {
@@ -455,9 +463,12 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
 
     private static func parseFavoriteFolder(_ row: BiliJSON) -> FavoriteFolder? {
         guard let id = row["id"].int else { return nil }
+        let attr = row["attr"].int ?? 0
         return FavoriteFolder(
             id: id,
             title: row["title"].text ?? "",
+            intro: row["intro"].text ?? "",
+            isPrivate: (attr & 1) == 1,
             containsVideo: row["fav_state"].flag ?? false,
             coverURL: row["cover"].mediaURL,
             mediaCount: row["media_count"].int ?? 0,
@@ -503,6 +514,24 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             "resources": "\(video.aid):2",
             "add_media_ids": add.sorted().map(String.init).joined(separator: ","),
             "del_media_ids": remove.sorted().map(String.init).joined(separator: ",")
+        ])
+    }
+
+    func editFavoriteFolder(id: Int, title: String, intro: String, isPrivate: Bool) async throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id > 0, !trimmed.isEmpty else { throw ServiceError.invalidInput }
+        _ = try await api.request("/x/v3/fav/folder/edit", form: [
+            "media_id": String(id),
+            "title": trimmed,
+            "intro": intro.trimmingCharacters(in: .whitespacesAndNewlines),
+            "privacy": isPrivate ? "1" : "0",
+        ])
+    }
+
+    func deleteFavoriteFolder(id: Int) async throws {
+        guard id > 0 else { throw ServiceError.invalidInput }
+        _ = try await api.request("/x/v3/fav/folder/del", form: [
+            "media_ids": String(id),
         ])
     }
 

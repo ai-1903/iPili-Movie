@@ -188,7 +188,8 @@ nonisolated enum ReplyPublisher {
             member: ReplyMember(
                 mid: profile.map { String($0.mid) } ?? "0",
                 uname: profile?.name ?? "我",
-                avatar: profile?.avatarURL?.absoluteString
+                avatar: profile?.avatarURL?.absoluteString,
+                isVIP: profile?.vip.isActive == true
             ),
             content: ReplyContent(
                 message: trimmed.isEmpty ? "分享图片" : trimmed,
@@ -196,5 +197,61 @@ nonisolated enum ReplyPublisher {
                 pictures: pictures.compactMap { BilibiliConstants.normalizedHTTPSURL(from: $0.imgSrc) }
             )
         )
+    }
+
+    /// 评论点赞 / 取消点赞（`/x/v2/reply/action`）。
+    static func setReplyLiked(
+        using services: AppServices,
+        oid: Int,
+        type: Int = 1,
+        rpid: Int,
+        liked: Bool
+    ) async throws {
+        guard oid > 0, rpid > 0,
+              let account = await MainActor.run(body: { services.account as? AccountService }) else {
+            throw ServiceError.unavailable
+        }
+        let api = SignedInAPI(account: account)
+        _ = try await api.request(
+            "/x/v2/reply/action",
+            form: [
+                "oid": String(oid),
+                "type": String(type),
+                "rpid": String(rpid),
+                "action": liked ? "1" : "0",
+            ]
+        )
+    }
+
+    /// 查看楼中楼对话（参照 PiliPlus `/x/v2/reply/dialog/cursor`）。
+    static func fetchDialog(
+        using services: AppServices?,
+        oid: Int,
+        type: Int = 1,
+        root: Int,
+        dialog: Int
+    ) async throws -> [Reply] {
+        guard oid > 0, root > 0, dialog > 0 else { return [] }
+        let query: [String: String] = [
+            "oid": String(oid),
+            "type": String(type),
+            "root": String(root),
+            "dialog": String(dialog),
+            "size": "30",
+        ]
+        if let account = await MainActor.run(body: { services?.account as? AccountService }),
+           await MainActor.run(body: { account.state.isAuthenticated }) {
+            let api = SignedInAPI(account: account)
+            let data = try await api.request("/x/v2/reply/dialog/cursor", query: query)
+            return (data["replies"].items ?? []).compactMap(BilibiliVideoRepository.parseBiliJSONReply)
+        }
+        var components = URLComponents(string: "https://api.bilibili.com/x/v2/reply/dialog/cursor")!
+        components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var req = URLRequest(url: components.url!)
+        req.setValue(BilibiliConstants.pcUserAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(BilibiliConstants.referer, forHTTPHeaderField: "Referer")
+        let (raw, _) = try await URLSession.shared.data(for: req)
+        let data = try BiliAccountTransport.decodeResponse(raw, writes: false)
+        return (data["replies"].items ?? []).compactMap(BilibiliVideoRepository.parseBiliJSONReply)
     }
 }

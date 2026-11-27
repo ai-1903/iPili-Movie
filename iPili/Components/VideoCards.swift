@@ -5,8 +5,10 @@
 
 import SwiftUI
 
-/// 视频长按菜单（支持分享、复制链接、稍后再看、不感兴趣与拉黑）。
+/// 视频长按菜单（支持分享、复制链接、保存封面、稍后再看、不感兴趣与拉黑）。
 struct VideoContextMenu: View {
+    @Environment(AppUIState.self) private var uiState: AppUIState?
+
     let video: Video
     var onWatchLater: (() -> Void)? = nil
     var onNotInterested: (() -> Void)? = nil
@@ -22,6 +24,14 @@ struct VideoContextMenu: View {
         }
         Button("复制视频链接", systemImage: "link") {
             VideoShareHelper.copyToPasteboard(VideoShareHelper.videoURL(bvid: video.bvid).absoluteString)
+            uiState?.showToast("已复制链接")
+        }
+        if video.pic != nil {
+            Button("保存封面", systemImage: "photo.badge.arrow.down") {
+                Task {
+                    await uiState?.saveCoverImage(urlString: video.pic, title: video.title)
+                }
+            }
         }
         Divider()
         if let onWatchLater {

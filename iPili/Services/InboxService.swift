@@ -336,6 +336,7 @@ nonisolated protocol InboxAPI: Sendable {
     func unread() async throws -> InboxUnread
     func conversations(after: ConversationCursor?) async throws -> CursorPage<Conversation, ConversationCursor>
     func messages(in id: Conversation.ID, before: MessageCursor?) async throws -> CursorPage<InboxMessage, MessageCursor>
+    func sendMessage(to talkerMID: Int, text: String) async throws
     func acknowledge(_ id: Conversation.ID, through sequence: Int64) async throws
     func setPinned(_ pinned: Bool, conversation: Conversation.ID) async throws
     func setMuted(_ muted: Bool, talkerMID: Int) async throws
@@ -645,6 +646,43 @@ nonisolated struct InboxService: InboxAPI {
         let next = hasMore && minSeq != nil && minSeq != cursor?.sequence
             ? minSeq.map { MessageCursor(sequence: $0) } : nil
         return CursorPage(items: items, next: next)
+    }
+
+    func sendMessage(to talkerMID: Int, text: String) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard talkerMID > 0, !trimmed.isEmpty else { throw ServiceError.invalidInput }
+        let session = try await api.account.snapshot()
+        let devID = UUID().uuidString.uppercased()
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let contentData = try JSONSerialization.data(withJSONObject: ["content": trimmed])
+        let contentJSON = String(decoding: contentData, as: UTF8.self)
+
+        var form = Self.web
+        form["msg[sender_uid]"] = String(session.mid)
+        form["msg[receiver_id]"] = String(talkerMID)
+        form["msg[receiver_type]"] = "1"
+        form["msg[msg_type]"] = "1"
+        form["msg[msg_status]"] = "0"
+        form["msg[dev_id]"] = devID
+        form["msg[timestamp]"] = String(timestamp)
+        form["msg[new_face_version]"] = "1"
+        form["msg[content]"] = contentJSON
+        form["from_firework"] = "0"
+        form["csrf_token"] = session.cookies.csrf ?? ""
+
+        _ = try await api.request(
+            "/web_im/v1/web_im/send_msg",
+            host: .messages,
+            query: [
+                "w_sender_uid": String(session.mid),
+                "w_receiver_id": String(talkerMID),
+                "w_dev_id": devID,
+            ],
+            form: form,
+            signed: true,
+            expectedGeneration: session.generation,
+            referer: Self.messageReferer
+        )
     }
 
     func acknowledge(_ id: Conversation.ID, through sequence: Int64) async throws {

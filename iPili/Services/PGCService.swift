@@ -366,38 +366,122 @@ nonisolated struct PGCService: PGCAPI {
     }
 
     func playInfo(for episode: PGCEpisode, quality: Int?) async throws -> PlayInfo {
-        var query = [
-            "ep_id": String(episode.id), "cid": String(episode.cid), "qn": String(quality ?? 80),
-            "fnval": "1", "fnver": "0", "platform": "html5", "high_quality": "1", "fourk": "1",
+        let qn = String(quality ?? 80)
+        var baseQuery: [String: String] = [
+            "ep_id": String(episode.id),
+            "cid": String(episode.cid),
+            "qn": qn,
+            "fnval": "1",
+            "fnver": "0",
+            "fourk": "1",
+            "high_quality": "1",
+            "try_look": "1",
         ]
-        query["bvid"] = episode.bvid
-        let primary = query.merging(["biz_type": "ogv", "scene": "normal", "from_client": "BROWSER",
-                                     "drm_tech_type": "0", "app_id": "100"]) { current, _ in current }
+        if let aid = episode.aid, aid > 0 { baseQuery["avid"] = String(aid) }
+        if let bvid = episode.bvid, !bvid.isEmpty { baseQuery["bvid"] = bvid }
+
         let generation = await api.account.generation
+        var lastError: Error = ServiceError.unavailable
+
+        // 1. 优先尝试 /pgc/player/web/playurl（html5 单段 MP4 最兼容 AVPlayer）
+        var v1HTML5 = baseQuery
+        v1HTML5["platform"] = "html5"
         do {
-            let result = try await publicRead("/ogv/player/playview", primary, signed: true,
-                                              generation: generation)
+            let result = try await publicRead("/pgc/player/web/playurl", v1HTML5, signed: false, generation: generation)
             return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
-        } catch ServiceError.unavailable {
-            // 旧接口可能提供原生播放器可读取的单文件流。
-        } catch ServiceError.rejected(let code, _) where code == -404 || code == 404 {
-            // 接口未提供该资源时尝试旧接口。
+        } catch is CancellationError { throw CancellationError() }
+        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+        catch { lastError = error }
+
+        // 2. 尝试 /pgc/player/web/v2/playurl（解析 durls 与 durl）
+        do {
+            let result = try await publicRead("/pgc/player/web/v2/playurl", baseQuery, signed: true, generation: generation)
+            return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
+        } catch is CancellationError { throw CancellationError() }
+        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+        catch { lastError = error }
+
+        // 3. 尝试 /ogv/player/playview（PiliPlus 同款 OGV 主接口）
+        let ogvQuery = baseQuery.merging([
+            "biz_type": "ogv",
+            "scene": "normal",
+            "from_client": "BROWSER",
+            "drm_tech_type": "0",
+            "app_id": "100",
+        ]) { current, _ in current }
+        do {
+            let result = try await publicRead("/ogv/player/playview", ogvQuery, signed: true, generation: generation)
+            return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
+        } catch is CancellationError { throw CancellationError() }
+        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+        catch { lastError = error }
+
+        // 4. 预告/花絮或带 bvid 剧集兜底：走普通稿件 WBI playurl（html5 MP4）
+        if let bvid = episode.bvid, !bvid.isEmpty {
+            let ugcQuery: [String: String] = [
+                "bvid": bvid,
+                "cid": String(episode.cid),
+                "qn": qn,
+                "fnval": "1",
+                "fnver": "0",
+                "fourk": "1",
+                "platform": "html5",
+                "high_quality": "1",
+                "try_look": "1",
+            ]
+            do {
+                let result = try await publicRead("/x/player/wbi/playurl", ugcQuery, signed: true, generation: generation)
+                return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
+            } catch is CancellationError { throw CancellationError() }
+            catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+            catch { lastError = error }
         }
-        let fallback = try await publicRead("/pgc/player/web/v2/playurl", query, signed: true,
-                                            generation: generation)
-        return try Self.decodePlayInfo(fallback, cid: episode.cid, quality: quality)
+
+        throw lastError
     }
 
     static func decodePlayInfo(_ result: BiliJSON, cid: Int, quality: Int?) throws -> PlayInfo {
         let playURL = result["video_info"].object == nil ? result : result["video_info"]
-        guard let segments = playURL["durl"].items, segments.count == 1,
-              let url = segments[0]["url"].mediaURL else { throw ServiceError.unavailable }
-        let segment = segments[0]
-        return PlayInfo(url: url, backupURLs: (segment["backup_url"].items ?? []).compactMap(\.mediaURL),
-                        cid: cid, quality: playURL["quality"].int ?? quality ?? 64,
-                        acceptQuality: (playURL["accept_quality"].items ?? []).compactMap(\.int),
-                        acceptDesc: (playURL["accept_description"].items ?? []).map { $0.text ?? "" },
-                        subtitles: [])
+        let acceptQuality = (playURL["accept_quality"].items ?? []).compactMap(\.int)
+        let acceptDesc = (playURL["accept_description"].items ?? []).map { $0.text ?? "" }
+
+        // 1. 优先解析 `durl`（兼容单段或多段，取首段及备用地址）
+        if let segments = playURL["durl"].items, !segments.isEmpty,
+           let url = segments[0]["url"].mediaURL {
+            let backups = (segments[0]["backup_url"].items ?? []).compactMap(\.mediaURL)
+            return PlayInfo(
+                url: url,
+                backupURLs: backups,
+                cid: cid,
+                quality: playURL["quality"].int ?? quality ?? 64,
+                acceptQuality: acceptQuality,
+                acceptDesc: acceptDesc,
+                subtitles: []
+            )
+        }
+
+        // 2. 兼容 `/pgc/player/web/v2/playurl` 与 `/ogv/player/playview` 返回的 `durls`（按画质分组）
+        if let durlGroups = playURL["durls"].items, !durlGroups.isEmpty {
+            let preferred = quality ?? playURL["quality"].int ?? 80
+            let chosen = durlGroups.first(where: { $0["quality"].int == preferred })
+                ?? durlGroups.max(by: { ($0["quality"].int ?? 0) < ($1["quality"].int ?? 0) })
+                ?? durlGroups[0]
+            if let segs = chosen["durl"].items, !segs.isEmpty,
+               let url = segs[0]["url"].mediaURL {
+                let backups = (segs[0]["backup_url"].items ?? []).compactMap(\.mediaURL)
+                return PlayInfo(
+                    url: url,
+                    backupURLs: backups,
+                    cid: cid,
+                    quality: chosen["quality"].int ?? playURL["quality"].int ?? quality ?? 64,
+                    acceptQuality: acceptQuality,
+                    acceptDesc: acceptDesc,
+                    subtitles: []
+                )
+            }
+        }
+
+        throw ServiceError.unavailable
     }
 
     func following(type: Int, status: PGCFollowStatus?, page: Int) async throws -> CursorPage<PGCSeasonSummary, Int> {

@@ -19,6 +19,7 @@ final class DanmakuController {
         let content: String
         let mode: DanmakuMode
         let colorRGB: UInt32
+        let isVIPColorful: Bool
         let fontSize: CGFloat
         let textWidth: CGFloat
         let track: Int
@@ -27,13 +28,26 @@ final class DanmakuController {
     }
 
     static let segmentDurationSeconds: Double = 360.0
-    static let trackHeight: CGFloat = 28.0
-    static let maxActiveCount = 48
+    static let trackHeight: CGFloat = 25.0
+    static let maxActiveCount = 120
     /// 最长飘屏时间（9s），用于重开弹幕时回溯重建当前画面。
     static let maxLookbackWindowSeconds: Double = 9.0
 
     private(set) var activeSprites: [ActiveSprite] = []
     private(set) var loadedCount: Int = 0
+    var preferences: ContentPreferences = ContentPreferences()
+    var isFullscreen: Bool = false
+    @ObservationIgnored var blockedTextMatcher: ((String) -> Bool)? = nil
+
+    /// 供播放器「弹幕列表」面板按时间顺序浏览已加载的弹幕。
+    var allLoadedItems: [DanmakuItem] {
+        buckets.keys.sorted().flatMap { buckets[$0] ?? [] }
+    }
+
+    var effectiveTrackHeight: CGFloat {
+        let baseFont = isFullscreen ? preferences.danmakuFullscreenFontSize : preferences.danmakuFontSize
+        return max(20, CGFloat(baseFont * preferences.danmakuLineHeight))
+    }
 
     @ObservationIgnored private var currentCID: Int = 0
     @ObservationIgnored private var repository: (any VideoRepository)?
@@ -120,8 +134,10 @@ final class DanmakuController {
         let startTime = max(0, mediaTime - Self.maxLookbackWindowSeconds)
         let startBucket = max(0, Int(floor(startTime * 10.0)))
 
-        let maxScrollTracks = max(3, min(10, Int((canvasSize.height * 0.72) / Self.trackHeight)))
-        let maxFixedTracks = max(2, min(4, Int((canvasSize.height * 0.35) / Self.trackHeight)))
+        let areaRatio = max(0.25, min(1.0, preferences.danmakuShowArea))
+        let rowHeight = effectiveTrackHeight
+        let maxScrollTracks = max(3, min(18, Int((canvasSize.height * areaRatio) / rowHeight)))
+        let maxFixedTracks = max(2, min(5, Int((canvasSize.height * min(0.5, areaRatio)) / rowHeight)))
 
         if startBucket <= currentBucket {
             for bucket in startBucket...currentBucket {
@@ -178,8 +194,10 @@ final class DanmakuController {
         }
         guard currentBucket > lastEmittedBucket else { return }
 
-        let maxScrollTracks = max(3, min(10, Int((canvasSize.height * 0.72) / Self.trackHeight)))
-        let maxFixedTracks = max(2, min(4, Int((canvasSize.height * 0.35) / Self.trackHeight)))
+        let areaRatio = max(0.25, min(1.0, preferences.danmakuShowArea))
+        let rowHeight = effectiveTrackHeight
+        let maxScrollTracks = max(3, min(18, Int((canvasSize.height * areaRatio) / rowHeight)))
+        let maxFixedTracks = max(2, min(5, Int((canvasSize.height * min(0.5, areaRatio)) / rowHeight)))
 
         for bucket in (lastEmittedBucket + 1)...currentBucket {
             guard let items = buckets[bucket] else { continue }
@@ -200,6 +218,30 @@ final class DanmakuController {
 
     // MARK: - 轨道分配与碰撞检测
 
+    private func shouldFilter(_ item: DanmakuItem) -> Bool {
+        if preferences.danmakuSmartFilterLevel > 0, item.weight > 0, item.weight < preferences.danmakuSmartFilterLevel {
+            return true
+        }
+        switch item.mode {
+        case .scroll, .reverse:
+            if preferences.danmakuBlockScroll { return true }
+        case .top:
+            if preferences.danmakuBlockTop { return true }
+        case .bottom:
+            if preferences.danmakuBlockBottom { return true }
+        }
+        if preferences.danmakuBlockColor && item.colorRGB != 0xFFFFFF {
+            return true
+        }
+        if preferences.danmakuBlockSpecial && item.pool != 0 {
+            return true
+        }
+        if let matcher = blockedTextMatcher, matcher(item.content) {
+            return true
+        }
+        return false
+    }
+
     private func spawn(
         item: DanmakuItem,
         at mediaTime: Double,
@@ -207,12 +249,14 @@ final class DanmakuController {
         maxScrollTracks: Int,
         maxFixedTracks: Int
     ) {
-        let fontSize = Self.displayFontSize(for: item.fontSize)
+        guard !shouldFilter(item) else { return }
+        let preferredSize = CGFloat(isFullscreen ? preferences.danmakuFullscreenFontSize : preferences.danmakuFontSize)
+        let fontSize = max(12, preferredSize)
         let textWidth = Self.measureWidth(item.content, fontSize: fontSize)
 
         switch item.mode {
         case .scroll, .reverse:
-            let baseDuration = max(5.5, min(9.0, Double(canvasWidth + textWidth) / 145.0))
+            let baseDuration = max(3.0, min(15.0, preferences.danmakuScrollDuration))
             guard let track = allocateScrollTrack(
                 at: mediaTime,
                 newWidth: textWidth,
@@ -227,6 +271,7 @@ final class DanmakuController {
                 content: item.content,
                 mode: item.mode,
                 colorRGB: item.colorRGB,
+                isVIPColorful: item.isVIPColorful,
                 fontSize: fontSize,
                 textWidth: textWidth,
                 track: track,
@@ -235,7 +280,7 @@ final class DanmakuController {
             ))
 
         case .top:
-            let fixedDuration = 4.0
+            let fixedDuration = max(2.0, min(10.0, preferences.danmakuStaticDuration))
             guard let track = allocateFixedTrack(at: mediaTime, expiryMap: topTrackExpiry, maxTracks: maxFixedTracks) else {
                 return
             }
@@ -245,6 +290,7 @@ final class DanmakuController {
                 content: item.content,
                 mode: .top,
                 colorRGB: item.colorRGB,
+                isVIPColorful: item.isVIPColorful,
                 fontSize: fontSize,
                 textWidth: textWidth,
                 track: track,
@@ -253,7 +299,7 @@ final class DanmakuController {
             ))
 
         case .bottom:
-            let fixedDuration = 4.0
+            let fixedDuration = max(2.0, min(10.0, preferences.danmakuStaticDuration))
             guard let track = allocateFixedTrack(at: mediaTime, expiryMap: bottomTrackExpiry, maxTracks: maxFixedTracks) else {
                 return
             }
@@ -263,6 +309,7 @@ final class DanmakuController {
                 content: item.content,
                 mode: .bottom,
                 colorRGB: item.colorRGB,
+                isVIPColorful: item.isVIPColorful,
                 fontSize: fontSize,
                 textWidth: textWidth,
                 track: track,
@@ -290,10 +337,10 @@ final class DanmakuController {
 
             let prevSpeed = (canvasWidth + prev.width) / CGFloat(prev.duration)
             let prevTailX = canvasWidth + prev.width - prevSpeed * CGFloat(elapsed)
-            guard prevTailX < canvasWidth - 28 else { continue }
+            guard prevTailX < canvasWidth - 10 else { continue }
             let prevRemainingTime = prev.duration - elapsed
             let newHeadAtPrevExit = canvasWidth - newSpeed * CGFloat(prevRemainingTime)
-            if newHeadAtPrevExit >= 12 {
+            if newHeadAtPrevExit >= 0 {
                 return track
             }
         }

@@ -63,6 +63,17 @@ struct VideoPlayerScreen: View {
     @State private var showDownloadSheet = false
     @State private var showLoginSheetInPlayer = false
     @State private var showRootReplySheet = false
+    @State private var lightboxPayload: ImageLightboxPayload? = nil
+    @State private var activeSettingsTab: PlayerSettingsTab? = nil
+    @State private var isLandscapeSnapshot = false
+
+    // 竖屏暂停上滑隐藏视频状态 & 左右滑动快进/快退 HUD 状态
+    @State private var isPortraitVideoDismissed = false
+    @State private var portraitDismissDragOffset: CGFloat = 0
+    @State private var swipeSeekPreviewTime: Double? = nil
+    @State private var swipeSeekStartTime: Double = 0
+    @State private var sleepTimerRemainingSeconds: Int? = nil
+    @State private var sleepTimerTask: Task<Void, Never>? = nil
 
     private var currentBVID: String { router.current?.bvid ?? "" }
 
@@ -200,6 +211,49 @@ struct VideoPlayerScreen: View {
         .sheet(isPresented: $showLoginSheetInPlayer) {
             LoginSheetView()
         }
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            ImageLightboxView(payload: payload)
+        }
+        .sheet(item: $activeSettingsTab) { tab in
+            PlayerSettingsContainerSheet(
+                initialTab: tab,
+                isLandscape: isLandscapeSnapshot,
+                video: video,
+                currentCID: currentCID,
+                playerController: controller,
+                danmakuController: danmakuController,
+                onReloadVideo: {
+                    Task { await loadCurrentVideo() }
+                },
+                onScheduleSleepTimer: { minutes in
+                    scheduleSleepTimer(minutes: minutes)
+                },
+                sleepTimerRemainingSeconds: sleepTimerRemainingSeconds,
+                onToast: { msg in
+                    showToast(msg)
+                }
+            )
+        }
+        .onChange(of: services?.settings.preferences) { _, newPrefs in
+            guard let newPrefs else { return }
+            danmakuController.preferences = newPrefs
+            controller.setVolume(Float(newPrefs.playerVolume))
+        }
+        .onChange(of: controller.isPlaying) { _, playing in
+            if playing && isPortraitVideoDismissed {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    isPortraitVideoDismissed = false
+                    portraitDismissDragOffset = 0
+                }
+            }
+        }
+        .onAppear {
+            if let settings = services?.settings {
+                danmakuController.preferences = settings.preferences
+                danmakuController.blockedTextMatcher = { settings.matchesBlockedDanmaku($0) }
+                controller.setVolume(Float(settings.preferences.playerVolume))
+            }
+        }
         .alert("发送弹幕", isPresented: $showDanmakuComposerHint) {
             Button("好的", role: .cancel) {}
         } message: {
@@ -228,29 +282,116 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 主布局（修复横屏全屏底部黑边 + 竖屏 16pt 不透明区 & 透明按钮组 + 竖屏视频 ≤ 1/3 屏高）
+    // MARK: - 主布局（重构：竖屏 16pt 顶部/底部间距 + ≤50% 屏高 + 暂停上滑隐藏；横屏无遮罩非线性上移）
 
     @ViewBuilder
     private func mainLayout(fullSize: CGSize, safeArea: EdgeInsets, isLandscape: Bool) -> some View {
         let panelOpen = selectedPanel != nil
-        let videoHeight: CGFloat = {
-            if isLandscape || !panelOpen {
-                return fullSize.height
-            }
-            if isVerticalVideo {
-                // 竖屏视频在 iOS 展开简介/相关/评论时，视频高度最大不超过屏幕高度的 1/3
-                return fullSize.height / 3.0
-            }
-            return min(fullSize.width * 9.0 / 16.0 + safeArea.top, fullSize.height * 0.34)
-        }()
+        let topBarPad = max(12, safeArea.top + 6)
+        let leadingPad = max(16, safeArea.leading + 8)
+        let trailingPad = max(16, safeArea.trailing + 8)
 
-        VStack(spacing: 0) {
+        if !isLandscape && panelOpen {
+            // 竖屏展开详情模式：
+            // 1. 顶部操作栏独立位于状态栏下方；
+            // 2. 按钮下方固定 16pt 间距后开始视频区（竖屏/超高视频高度 ≤ 屏幕一半，播放控件严格居中）；
+            // 3. 暂停状态下支持上滑隐藏视频区，仅在状态栏下方置顶保留「简介、相关视频、评论」；
+            // 4. 视频底边与「简介、相关视频、评论」之间固定 16pt 间距。
+            let portraitVideoHeight: CGFloat = {
+                if isVerticalVideo {
+                    return min(fullSize.height * 0.5, fullSize.width * 1.15)
+                }
+                return min(fullSize.width * 9.0 / 16.0, fullSize.height * 0.5)
+            }()
+
+            VStack(spacing: 0) {
+                if !isPortraitVideoDismissed {
+                    topBar(isLandscape: false)
+                        .padding(.leading, leadingPad)
+                        .padding(.trailing, trailingPad)
+                        .padding(.top, topBarPad)
+
+                    Color.black
+                        .frame(height: 16)
+
+                    ZStack {
+                        PlayerSurfaceView(controller: controller)
+                            .contentShape(.rect)
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                    selectedPanel = nil
+                                    isPortraitVideoDismissed = false
+                                    showControls = true
+                                }
+                            }
+                            .accessibilityIdentifier("player.surface")
+
+                        if !controller.isUnavailable {
+                            DanmakuOverlayView(
+                                playerController: controller,
+                                danmakuController: danmakuController,
+                                topInset: 8
+                            )
+                        }
+
+                        if controller.isUnavailable {
+                            unavailableOverlay
+                        } else {
+                            centerPlaybackControls
+                        }
+
+                        swipeSeekHUD
+                    }
+                    .frame(width: fullSize.width, height: max(0, portraitVideoHeight + min(0, portraitDismissDragOffset)))
+                    .clipped()
+                    .gesture(portraitVideoGestures)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+
+                    Color.black
+                        .frame(height: 16)
+                } else {
+                    // 视频已上滑隐藏：状态栏下方置顶保留三按钮，并提供轻点恢复条
+                    HStack(spacing: 10) {
+                        backPathButton
+                        Spacer()
+                        Button {
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
+                                isPortraitVideoDismissed = false
+                                portraitDismissDragOffset = 0
+                            }
+                        } label: {
+                            Label("展开视频", systemImage: "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .frame(height: 36)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.leading, leadingPad)
+                    .padding(.trailing, trailingPad)
+                    .padding(.top, topBarPad)
+                    .padding(.bottom, 8)
+                }
+
+                panelSection(isLandscape: false, containerWidth: fullSize.width)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .onAppear {
+                isLandscapeSnapshot = false
+                danmakuController.isFullscreen = false
+            }
+            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: panelOpen)
+            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: isPortraitVideoDismissed)
+        } else {
+            // 全屏播放态（竖屏收起面板 / 横屏全屏 / 横屏展开面板）
             ZStack {
-                // 1. 稳定存在的全出血视频渲染层
                 PlayerSurfaceView(controller: controller)
                     .contentShape(.rect)
                     .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
                             if panelOpen {
                                 selectedPanel = nil
                                 showControls = true
@@ -259,66 +400,192 @@ struct VideoPlayerScreen: View {
                             }
                         }
                     }
+                    .simultaneousGesture(horizontalSeekGesture)
                     .accessibilityIdentifier("player.surface")
 
-                // 2. 弹幕渲染层
                 if !controller.isUnavailable {
                     DanmakuOverlayView(
                         playerController: controller,
                         danmakuController: danmakuController,
-                        topInset: isLandscape ? max(16, safeArea.top + 8) : (panelOpen ? max(10, safeArea.top) : safeArea.top + 56)
+                        topInset: isLandscape ? max(16, safeArea.top + 8) : safeArea.top + 56
                     )
                 }
 
-                // 3. 字幕叠层
                 if let subtitle = controller.currentSubtitleText, !panelOpen {
-                    VStack {
-                        Spacer()
-                        Text(subtitle)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(.black.opacity(0.65), in: .rect(cornerRadius: 6))
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, (showControls ? 148 : 28) + safeArea.bottom)
-                    }
-                    .allowsHitTesting(false)
+                    subtitleOverlayView(
+                        text: subtitle,
+                        preset: services?.settings.preferences.subtitlePreset ?? .default,
+                        bottomPadding: (showControls ? 148 : 28) + safeArea.bottom
+                    )
                 }
 
-                // 4. 播放不可用状态
                 if controller.isUnavailable {
                     unavailableOverlay
                 }
 
-                // 5. 横屏面板打开时的背景暗化
-                if isLandscape && panelOpen {
-                    Color.black.opacity(0.72)
-                        .allowsHitTesting(false)
-                }
+                swipeSeekHUD
 
-                // 6. 控件叠层（遵循安全区）
+                // 横屏展开面板时不添加视频遮罩（按最新规范）
                 if showControls || panelOpen {
                     controlsOverlay(isLandscape: isLandscape, panelOpen: panelOpen, safeArea: safeArea)
                 }
             }
-            .frame(width: fullSize.width, height: videoHeight)
+            .frame(width: fullSize.width, height: fullSize.height)
             .clipped()
+            .onChange(of: isLandscape, initial: true) { _, landscape in
+                isLandscapeSnapshot = landscape
+                danmakuController.isFullscreen = landscape
+            }
+            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: panelOpen)
+        }
+    }
 
-            // 7. 竖屏展开面板区域：
-            //    - 简介按钮组顶边到视频底边为 16pt 纯黑不透明区
-            //    - 按钮区域本身透明悬浮于滚动面板内容之上（参考图 6）
-            if !isLandscape && panelOpen {
-                Color.black
-                    .frame(height: 16)
+    /// 竖屏展开详情时的视频手势：暂停时支持上滑隐藏视频，水平滑动支持快进/快退。
+    private var portraitVideoGestures: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                if abs(dy) > abs(dx), dy < 0, !controller.isPlaying {
+                    portraitDismissDragOffset = dy
+                } else if abs(dx) > abs(dy), services?.settings.preferences.enableHorizontalSwipeSeek ?? true, !controller.isUnavailable {
+                    if swipeSeekPreviewTime == nil {
+                        swipeSeekStartTime = controller.currentTime
+                    }
+                    let delta = Double(dx) * 0.25
+                    swipeSeekPreviewTime = max(0, min(controller.duration, swipeSeekStartTime + delta))
+                }
+            }
+            .onEnded { value in
+                if portraitDismissDragOffset < -65, !controller.isPlaying {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        isPortraitVideoDismissed = true
+                        portraitDismissDragOffset = 0
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                        portraitDismissDragOffset = 0
+                    }
+                }
+                if let target = swipeSeekPreviewTime {
+                    swipeSeekPreviewTime = nil
+                    controller.seek(to: target)
+                }
+            }
+    }
 
-                panelSection(isLandscape: false, containerWidth: fullSize.width)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+    /// 全屏/横屏左右滑动快进/快退手势。
+    private var horizontalSeekGesture: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onChanged { value in
+                guard selectedPanel == nil,
+                      services?.settings.preferences.enableHorizontalSwipeSeek ?? true,
+                      !controller.isUnavailable,
+                      controller.duration > 0,
+                      abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                if swipeSeekPreviewTime == nil {
+                    swipeSeekStartTime = controller.currentTime
+                }
+                let delta = Double(value.translation.width) * 0.28
+                swipeSeekPreviewTime = max(0, min(controller.duration, swipeSeekStartTime + delta))
+            }
+            .onEnded { _ in
+                if let target = swipeSeekPreviewTime {
+                    swipeSeekPreviewTime = nil
+                    controller.seek(to: target)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var swipeSeekHUD: some View {
+        if let target = swipeSeekPreviewTime {
+            let delta = Int((target - swipeSeekStartTime).rounded())
+            let sign = delta >= 0 ? "+" : ""
+            HStack(spacing: 8) {
+                Image(systemName: delta >= 0 ? "goforward" : "gobackward")
+                Text("\(sign)\(delta)s · \(Format.duration(target)) / \(Format.duration(controller.duration))")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule)
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private func subtitleOverlayView(text: String, preset: SubtitleAppearancePreset, bottomPadding: CGFloat) -> some View {
+        VStack {
+            Spacer()
+            Group {
+                switch preset {
+                case .default:
+                    Text(text)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.black.opacity(0.65), in: .rect(cornerRadius: 6))
+                case .classic:
+                    Text(text)
+                        .font(.callout.monospaced().weight(.semibold))
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.black.opacity(0.82), in: .rect(cornerRadius: 4))
+                case .largeText:
+                    Text(text)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.72), in: .rect(cornerRadius: 8))
+                case .transparent:
+                    Text(text)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.95), radius: 2, x: 1, y: 1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .padding(.bottom, bottomPadding)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func scheduleSleepTimer(minutes: Int) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        guard minutes > 0 else {
+            sleepTimerRemainingSeconds = nil
+            showToast("已取消定时关闭")
+            return
+        }
+        sleepTimerRemainingSeconds = minutes * 60
+        showToast("已设置 \(minutes) 分钟后自动暂停")
+        sleepTimerTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                if let remaining = sleepTimerRemainingSeconds {
+                    if remaining <= 1 {
+                        sleepTimerRemainingSeconds = nil
+                        controller.pause()
+                        showToast("定时关闭已触发，已暂停播放")
+                        break
+                    } else {
+                        sleepTimerRemainingSeconds = remaining - 1
+                    }
+                } else {
+                    break
+                }
             }
         }
-        .animation(.snappy(duration: 0.3), value: panelOpen)
     }
 
     // MARK: - 控件叠层
@@ -337,11 +604,15 @@ struct VideoPlayerScreen: View {
                 .padding(.top, topPad)
 
             if isLandscape && panelOpen {
+                Spacer()
+                    .frame(height: 28)
+
                 panelTabsRow
                     .padding(.leading, leadingPad)
                     .padding(.trailing, trailingPad)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+
                 GeometryReader { geo in
                     panelSection(isLandscape: true, containerWidth: geo.size.width)
                 }
@@ -349,6 +620,7 @@ struct VideoPlayerScreen: View {
                 .padding(.trailing, safeArea.trailing)
                 .padding(.bottom, safeArea.bottom)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 Spacer(minLength: 8)
 
@@ -665,10 +937,30 @@ struct VideoPlayerScreen: View {
                     Label("离线下载", systemImage: "arrow.down.circle")
                 }
             }
+
+            Divider()
+
+            Button {
+                activeSettingsTab = .danmaku
+            } label: {
+                Label("弹幕设置", systemImage: "captions.bubble")
+            }
+
+            Button {
+                activeSettingsTab = .playback
+            } label: {
+                Label("播放设置", systemImage: "slider.horizontal.3")
+            }
+
+            Button {
+                activeSettingsTab = .sponsorSegment
+            } label: {
+                Label("提交片段", systemImage: "scissors")
+            }
         } label: {
             if asIconOnly {
-                Image(systemName: "gear")
-                    .font(.system(size: 19, weight: .medium))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
             } else {
@@ -745,6 +1037,24 @@ struct VideoPlayerScreen: View {
                         HStack {
                             Text(sub.lanDoc)
                             if controller.selectedSubtitleID == sub.id { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+
+            if let settings = services?.settings {
+                Divider()
+                Menu("字幕外观") {
+                    ForEach(SubtitleAppearancePreset.allCases) { preset in
+                        Button {
+                            settings.preferences.subtitlePreset = preset
+                        } label: {
+                            HStack {
+                                Text(preset.label)
+                                if settings.preferences.subtitlePreset == preset {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
                         }
                     }
                 }
@@ -923,6 +1233,7 @@ struct VideoPlayerScreen: View {
                             isLoadingMore: isLoadingReplies,
                             isEnd: replyIsEnd,
                             loadError: replyLoadError,
+                            isLandscape: isLandscape,
                             topContentInset: portraitFloatingTabsHeight,
                             onToggleLike: { Task { await toggleLike() } },
                             onToggleDislike: { Task { await toggleDislike() } },
@@ -949,6 +1260,12 @@ struct VideoPlayerScreen: View {
                             onTapRootReply: {
                                 guard requireSignedIn() != nil else { return }
                                 showRootReplySheet = true
+                            },
+                            onToggleLikeReply: { targetReply in
+                                Task { await toggleLikeComment(targetReply) }
+                            },
+                            onTapReplyImage: { urls, index in
+                                lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
                             },
                             onLoadMore: {
                                 Task { await loadMoreReplies() }
@@ -1001,13 +1318,28 @@ struct VideoPlayerScreen: View {
         ContentUnavailableView {
             Label("视频暂不可用", systemImage: "exclamationmark.triangle")
         } description: {
-            Text("没有可播放的资源")
+            Text(controller.unavailableReason ?? "没有可播放的资源")
         } actions: {
             Button("重试") { controller.retry() }
                 .buttonStyle(.borderedProminent)
         }
         .environment(\.colorScheme, .dark)
         .accessibilityIdentifier("player.unavailable")
+    }
+
+    private func toggleLikeComment(_ reply: Reply) async {
+        guard let video, let services = requireSignedIn(),
+              let idx = replies.firstIndex(where: { $0.rpid == reply.rpid }) else { return }
+        let target = !replies[idx].isLiked
+        replies[idx].isLiked = target
+        replies[idx].like = max(0, replies[idx].like + (target ? 1 : -1))
+        do {
+            try await ReplyPublisher.setReplyLiked(using: services, oid: video.aid, rpid: reply.rpid, liked: target)
+        } catch {
+            replies[idx].isLiked = !target
+            replies[idx].like = max(0, replies[idx].like + (target ? -1 : 1))
+            showToast(AppUIState.errorMessage(for: error, fallback: "点赞失败"))
+        }
     }
 
     // MARK: - 真实互动调用（点赞 / 点踩 / 投币 / 收藏 / 关注 / 下载 / 稍后再看 / 拉黑）

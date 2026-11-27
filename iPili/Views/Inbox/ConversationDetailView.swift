@@ -14,6 +14,11 @@ struct ConversationDetailView: View {
     @State private var isLoadingOlder = false
     @State private var state: LoadState<[InboxMessage]> = .loading
     @State private var safariURL: URL?
+    @State private var draftMessage = ""
+    @State private var isSending = false
+    @State private var showEmoteSheet = false
+    @State private var selectedEmotePackageID: Int?
+    @State private var lightboxPayload: ImageLightboxPayload?
 
     var body: some View {
         LoadableContent(state: state, retry: { Task { await loadLatest() } }) { _ in
@@ -64,6 +69,19 @@ struct ConversationDetailView: View {
                 .ignoresSafeArea()
         }
         #endif
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !conversation.isOfficial {
+                messageComposerBar
+            }
+        }
+        .sheet(isPresented: $showEmoteSheet) {
+            inboxEmoteSheet
+                .presentationDetents([.height(340), .medium])
+                .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            ImageLightboxView(payload: payload)
+        }
         .task(id: conversation.id) {
             await loadLatest()
         }
@@ -126,11 +144,16 @@ struct ConversationDetailView: View {
                     )
 
                 case .image(let url):
-                    BilibiliImage(source: url.absoluteString) {
-                        ProgressView()
+                    Button {
+                        lightboxPayload = ImageLightboxPayload(urls: [url], initialIndex: 0)
+                    } label: {
+                        BilibiliImage(source: url.absoluteString) {
+                            ProgressView()
+                        }
+                        .frame(maxWidth: 220, maxHeight: 220)
+                        .clipShape(.rect(cornerRadius: 14, style: .continuous))
                     }
-                    .frame(maxWidth: 220, maxHeight: 220)
-                    .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                    .buttonStyle(.plain)
 
                 case .shareCard(let card):
                     shareCardView(card, incoming: message.isIncoming)
@@ -404,6 +427,127 @@ struct ConversationDetailView: View {
         #else
         openURL(url)
         #endif
+    }
+
+    // MARK: - 底部发消息 Liquid Glass 输入栏（参考评论回复样式，支持键盘回车换行与表情）
+
+    private var messageComposerBar: some View {
+        let canSend = !isSending && !draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return GlassEffectContainer(spacing: 10) {
+            HStack(alignment: .bottom, spacing: 10) {
+                Button {
+                    showEmoteSheet = true
+                    Task { await EmoteStore.shared.loadIfNeeded(using: services) }
+                } label: {
+                    Image(systemName: "face.smiling")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("插入表情")
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField("发消息给 \(conversation.title)...", text: $draftMessage, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .lineLimit(1...5)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 9)
+
+                    Button {
+                        Task { await sendCurrentMessage() }
+                    } label: {
+                        Group {
+                            if isSending {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 30, height: 30)
+                        .background(canSend ? Color.blue : Color.blue.opacity(0.32), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .padding(.trailing, 5)
+                    .padding(.bottom, 5)
+                    .accessibilityLabel("发送消息")
+                }
+                .frame(minHeight: 40)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    private var inboxEmoteSheet: some View {
+        let store = EmoteStore.shared
+        let activePackage = store.packages.first(where: { $0.id == selectedEmotePackageID }) ?? store.packages.first
+        return NavigationStack {
+            VStack(spacing: 8) {
+                if let activePackage {
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+                            ForEach(activePackage.emotes) { emote in
+                                Button {
+                                    draftMessage += emote.text
+                                } label: {
+                                    BilibiliImage(source: emote.url.absoluteString) {
+                                        Text(emote.text).font(.caption2).lineLimit(1)
+                                    }
+                                    .frame(width: 36, height: 36)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(store.packages) { pkg in
+                                Button(pkg.title) { selectedEmotePackageID = pkg.id }
+                                    .font(.caption)
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
+                    }
+                } else {
+                    ProgressView("加载表情包...")
+                }
+            }
+            .navigationTitle("表情")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showEmoteSheet = false }
+                }
+            }
+        }
+    }
+
+    private func sendCurrentMessage() async {
+        let text = draftMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSending else { return }
+        isSending = true
+        defer { isSending = false }
+        do {
+            try await services.inbox.sendMessage(to: conversation.id.mid, text: text)
+            draftMessage = ""
+            await loadLatest()
+        } catch {
+            // 保留草稿方便重试
+        }
     }
 
     private func loadLatest() async {

@@ -9,6 +9,31 @@
 
 import Foundation
 
+/// 认证类型（黄色闪电=个人认证，蓝色闪电=机构/官方认证）。
+nonisolated enum OfficialVerifyKind: Hashable, Sendable {
+    case none
+    case personalYellow
+    case organizationBlue
+
+    init(role: Int? = nil, type: Int? = nil) {
+        if let role {
+            switch role {
+            case 1, 2, 7: self = .personalYellow; return
+            case 3, 4, 5, 6, 9: self = .organizationBlue; return
+            default: break
+            }
+        }
+        if let type {
+            switch type {
+            case 0: self = .personalYellow; return
+            case 1: self = .organizationBlue; return
+            default: break
+            }
+        }
+        self = .none
+    }
+}
+
 /// 对应 `Owner`（mid / name / face）。`face` 支持网络 URL 或本地 Asset 名。
 nonisolated struct Owner: Hashable, Sendable {
     let mid: Int
@@ -55,6 +80,12 @@ nonisolated struct UGCSeasonEpisode: Identifiable, Hashable, Sendable {
     var id: String { "\(bvid)#\(cid)" }
 }
 
+nonisolated struct UGCSeasonSection: Identifiable, Hashable, Sendable {
+    let id: Int
+    let title: String
+    let episodes: [UGCSeasonEpisode]
+}
+
 /// 对应 `VideoDetailData`（以及推荐 / 相关视频条目）。`pubdate` 为秒级时间戳，`duration` 为秒。
 nonisolated struct Video: Identifiable, Hashable, Sendable {
     let bvid: String
@@ -72,18 +103,20 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     var pages: [VideoPage] = []
     var ugcSeasonTitle: String? = nil
     var ugcSeasonEpisodes: [UGCSeasonEpisode] = []
+    var ugcSeasonSections: [UGCSeasonSection] = []
 
     var id: String { bvid }
     var publishedAt: Date { Date(timeIntervalSince1970: TimeInterval(pubdate)) }
 }
 
-/// 对应 `MemberCardInfoData`（card + follower + archive_count）。
+/// 对应 `MemberCardInfoData`（card + follower + archive_count + officialVerify）。
 nonisolated struct MemberCard: Hashable, Sendable {
     let mid: Int
     let name: String
     let face: String?
     let follower: Int
     let archiveCount: Int
+    var officialVerify: OfficialVerifyKind = .none
 }
 
 /// 对应 `VideoRelation`：当前登录态与视频的互动关系（游客均为 false / 0）。
@@ -154,6 +187,8 @@ nonisolated struct ReplyMember: Hashable, Sendable {
     let mid: String
     let uname: String
     let avatar: String?
+    var isVIP: Bool = false
+    var officialVerify: OfficialVerifyKind = .none
 }
 
 nonisolated struct ReplyContent: Hashable, Sendable {
@@ -165,12 +200,15 @@ nonisolated struct ReplyContent: Hashable, Sendable {
 nonisolated struct Reply: Identifiable, Hashable, Sendable {
     let rpid: Int
     let ctime: Int
-    let like: Int
+    var like: Int
     let member: ReplyMember
     let content: ReplyContent
     var location: String? = nil
     var subReplyCount: Int = 0
     var previewReplies: [Reply] = []
+    var isLiked: Bool = false
+    var dialogID: Int? = nil
+    var parentRPID: Int? = nil
 
     var id: Int { rpid }
     var postedAt: Date { Date(timeIntervalSince1970: TimeInterval(ctime)) }
@@ -203,8 +241,10 @@ nonisolated struct DanmakuItem: Identifiable, Hashable, Sendable {
     let content: String
     let weight: Int
     let pool: Int
+    var colorful: Int = 0
 
     var progressSeconds: Double { Double(progressMs) / 1000.0 }
+    var isVIPColorful: Bool { colorful == 60001 }
 }
 
 /// 游标分页，对应接口的 cursor（next / nextOffset / is_end）。

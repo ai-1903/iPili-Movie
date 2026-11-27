@@ -37,6 +37,8 @@ struct BangumiDetailView: View {
     @State private var isTogglingFollow = false
     @State private var isSynopsisExpanded = false
     @State private var scrolledEpisodeID: String?
+    @State private var isSuppressingScrollSync = false
+    @State private var pendingScrollTargetID: String?
 
     init(seasonID: Int, showCloseButton: Bool = false) {
         self.seasonID = seasonID
@@ -359,7 +361,8 @@ struct BangumiDetailView: View {
                 .scrollTargetBehavior(.viewAligned)
                 .scrollPosition(id: $scrolledEpisodeID)
                 .onChange(of: scrolledEpisodeID) { _, newID in
-                    guard let newID,
+                    guard !isSuppressingScrollSync,
+                          let newID,
                           let match = crossSeasonItems.first(where: { $0.id == newID }),
                           match.seasonID != currentSeasonID else { return }
                     withAnimation(.snappy(duration: 0.2)) {
@@ -367,7 +370,49 @@ struct BangumiDetailView: View {
                     }
                     preloadAdjacentSeasons(around: match.seasonIndex)
                 }
+                .onChange(of: pendingScrollTargetID) { _, targetID in
+                    guard let targetID else { return }
+                    scrollToEpisode(targetID, proxy: proxy, animated: true)
+                    pendingScrollTargetID = nil
+                }
+                .onChange(of: crossSeasonItems.count) { _, _ in
+                    // 当较早的季度异步预加载完成并前插到列表时，保持视口停留在当前季度对应集数，不跳回第一季
+                    if let anchor = scrolledEpisodeID ?? defaultEpisodeID(for: currentSeasonID) {
+                        scrollToEpisode(anchor, proxy: proxy, animated: false)
+                    }
+                }
+                .onAppear {
+                    if let initialID = defaultEpisodeID(for: currentSeasonID) {
+                        scrollToEpisode(initialID, proxy: proxy, animated: false)
+                    }
+                }
             }
+        }
+    }
+
+    private func defaultEpisodeID(for sid: Int) -> String? {
+        guard let loaded = seasonCache[sid] else { return nil }
+        if let progID = loaded.progressEpisodeID,
+           loaded.episodes.contains(where: { $0.id == progID }) {
+            return "\(sid)-\(progID)"
+        }
+        return loaded.episodes.first.map { "\(sid)-\($0.id)" }
+    }
+
+    private func scrollToEpisode(_ targetID: String, proxy: ScrollViewProxy, animated: Bool) {
+        isSuppressingScrollSync = true
+        Task { @MainActor in
+            if animated {
+                withAnimation(.snappy(duration: 0.28)) {
+                    scrolledEpisodeID = targetID
+                    proxy.scrollTo(targetID, anchor: .leading)
+                }
+            } else {
+                scrolledEpisodeID = targetID
+                proxy.scrollTo(targetID, anchor: .leading)
+            }
+            try? await Task.sleep(for: .milliseconds(260))
+            isSuppressingScrollSync = false
         }
     }
 
@@ -580,16 +625,18 @@ struct BangumiDetailView: View {
     }
 
     private func selectSeasonFromMenu(_ targetSeasonID: Int, proxy: ScrollViewProxy) async {
+        isSuppressingScrollSync = true
         currentSeasonID = targetSeasonID
         if seasonCache[targetSeasonID] == nil {
             await loadSeason(targetSeasonID)
         }
         if let firstEp = seasonCache[targetSeasonID]?.episodes.first {
             let targetItemID = "\(targetSeasonID)-\(firstEp.id)"
-            withAnimation(.snappy) {
-                proxy.scrollTo(targetItemID, anchor: .leading)
-                scrolledEpisodeID = targetItemID
-            }
+            // 等待 SwiftUI 渲染新季卡片后再精准定位
+            try? await Task.sleep(for: .milliseconds(60))
+            scrollToEpisode(targetItemID, proxy: proxy, animated: true)
+        } else {
+            isSuppressingScrollSync = false
         }
         if let idx = orderedSeasons.firstIndex(where: { $0.seasonID == targetSeasonID }) {
             preloadAdjacentSeasons(around: idx)

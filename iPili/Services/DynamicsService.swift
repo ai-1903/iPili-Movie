@@ -30,6 +30,7 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
     let authorName: String?
     let authorFaceURL: URL?
     let authorIsVIP: Bool
+    let authorVerify: OfficialVerifyKind
     let pubAction: String?
     let pubTimeText: String?
     let publishedAt: Date?
@@ -69,14 +70,53 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
         authorName = author["name"].text
         authorFaceURL = author["face"].mediaURL
         authorIsVIP = author["vip"]["status"].int == 1
+        authorVerify = OfficialVerifyKind(
+            role: author["official_verify"]["role"].int,
+            type: author["official_verify"]["type"].int
+        )
         pubAction = author["pub_action"].text
         pubTimeText = author["pub_time"].text
         publishedAt = author["pub_ts"].epoch
 
-        text = major["opus"]["summary"]["text"].text ?? dynamic["desc"]["text"].text ?? ""
+        // 优先解析详情接口完整段落（opus.content.paragraphs），再回退摘要与 desc
+        var paragraphTexts: [String] = []
+        var paragraphImages: [URL] = []
+        var parsedEmotes: [String: URL] = [:]
+
+        let opusParagraphs = major["opus"]["content"]["paragraphs"].items
+            ?? modules["module_content"]["paragraphs"].items
+            ?? []
+        for para in opusParagraphs {
+            if let nodes = para["text"]["nodes"].items {
+                var line = ""
+                for node in nodes {
+                    if let word = node["word"]["words"].text {
+                        line += word
+                    } else if let emojiKey = node["emoji"]["text"].text {
+                        line += emojiKey
+                        if let url = node["emoji"]["gif_url"].mediaURL ?? node["emoji"]["icon_url"].mediaURL {
+                            parsedEmotes[emojiKey] = url
+                        }
+                    } else if let raw = node["rich"]["text"].text {
+                        line += raw
+                    }
+                }
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { paragraphTexts.append(trimmed) }
+            }
+            if let picItems = para["pic"]["pics"].items {
+                for pic in picItems {
+                    if let url = pic["url"].mediaURL ?? pic["src"].mediaURL {
+                        paragraphImages.append(url)
+                    }
+                }
+            }
+        }
+
+        let summaryText = major["opus"]["summary"]["text"].text ?? dynamic["desc"]["text"].text ?? ""
+        text = paragraphTexts.isEmpty ? summaryText : paragraphTexts.joined(separator: "\n\n")
 
         // 解析富文本节点中的 B 站表情
-        var parsedEmotes: [String: URL] = [:]
         let richNodes = (major["opus"]["summary"]["rich_text_nodes"].items ?? [])
             + (dynamic["desc"]["rich_text_nodes"].items ?? [])
         for node in richNodes {
@@ -88,8 +128,14 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
         }
         emotes = parsedEmotes
 
-        images = (major["opus"]["pics"].items ?? major["draw"]["items"].items ?? [])
+        var mergedImages: [URL] = []
+        var seenImageURLs = Set<URL>()
+        let basePics = (major["opus"]["pics"].items ?? major["draw"]["items"].items ?? [])
             .compactMap { $0["url"].mediaURL ?? $0["src"].mediaURL }
+        for url in basePics + paragraphImages where seenImageURLs.insert(url).inserted {
+            mergedImages.append(url)
+        }
+        images = mergedImages
 
         let archive = major["archive"]
         let pgc = major["pgc"]

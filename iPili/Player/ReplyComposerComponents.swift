@@ -2,10 +2,11 @@
 //  ReplyComposerComponents.swift
 //  iPili
 //
-//  评论区无背景 Liquid Glass 底部输入栏与 `+` 扩展功能面板（参考图 3～5 及 PiliPlus reply_new）：
-//  - 左侧独立液态玻璃 `+` 按钮，右侧液态玻璃胶囊输入框 + 内部蓝色圆形发布按钮
-//  - 输入态点击 `+` 不收回键盘，展开原生菜单（表情、@、插入内容、转发到动态；根回复额外含 photo 子菜单）
-//  - 展开表情/@/插入内容/相册/提取文本时，在输入框组件组下方顶出内嵌 Detent 抽屉（无框私密访问相册与 Vision OCR）。
+//  评论区无背景 Liquid Glass 底部输入栏与系统小型 Detent 功能面板：
+//  - 键盘回车保持自然换行（不改为「发送」按钮）
+//  - 表情、@、插入内容全部使用系统小型 Detent Sheet（.presentationDetents([.height(340), .medium])），不手绘假 Detent
+//  - 根回复「提取文本」直接调用 VisionKit 官方组件 DataScannerViewController（半屏高相机识别界面）
+//  - 选择图片使用无框内嵌隐私 PHPicker Detent，拍照与文件选择器按系统原生方式弹出。
 //
 
 import SwiftUI
@@ -15,6 +16,7 @@ import Vision
 #if os(iOS)
 import PhotosUI
 import UIKit
+import VisionKit
 #endif
 
 struct DraftReplyAttachment: Identifiable {
@@ -29,16 +31,18 @@ struct DraftReplyAttachment: Identifiable {
     #endif
 }
 
-enum ReplyAccessoryTray: Equatable {
+enum ReplyAccessoryTray: String, Identifiable, Equatable {
     case none
     case emotes
     case mentions
     case insertContent
     case photoDrawer
     case extractText
+
+    var id: String { rawValue }
 }
 
-// MARK: - 无背景 Liquid Glass 评论输入栏（含下方内嵌扩展抽屉）
+// MARK: - 无背景 Liquid Glass 评论输入栏（系统小型 Detent 承载扩展面板）
 
 struct ReplyInputAccessoryBar: View {
     @Environment(\.videoRepository) private var repository
@@ -75,9 +79,15 @@ struct ReplyInputAccessoryBar: View {
         !isSubmitting && (!draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
+    private var presentedToolSheet: Binding<ReplyAccessoryTray?> {
+        Binding(
+            get: { activeTray == .none ? nil : activeTray },
+            set: { newValue in activeTray = newValue ?? .none }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            // 回复目标提示 / 转发到动态标记 / 已选图片缩略条
             if replyTargetLabel != nil || syncToDynamic || !attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     if replyTargetLabel != nil || syncToDynamic {
@@ -163,7 +173,7 @@ struct ReplyInputAccessoryBar: View {
                 .padding(.horizontal, 14)
             }
 
-            // 核心无背景 Liquid Glass 输入栏（参考图 3：左侧 + 圆形玻璃按钮，右侧玻璃胶囊含输入框与蓝色发布按钮）
+            // 无背景 Liquid Glass 输入栏：左侧 + 菜单，右侧液态玻璃胶囊（键盘回车自然换行）+ 蓝色发送按钮
             GlassEffectContainer(spacing: 10) {
                 HStack(alignment: .bottom, spacing: 10) {
                     plusMenuButton
@@ -173,14 +183,10 @@ struct ReplyInputAccessoryBar: View {
                             .textFieldStyle(.plain)
                             .font(.body)
                             .foregroundStyle(.white)
-                            .lineLimit(1...4)
+                            .lineLimit(1...5)
                             .focused($isFieldFocused)
                             .padding(.leading, 14)
                             .padding(.vertical, 9)
-                            .submitLabel(.send)
-                            .onSubmit {
-                                if canSend { onSubmit() }
-                            }
 
                         Button {
                             onSubmit()
@@ -213,23 +219,14 @@ struct ReplyInputAccessoryBar: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, activeTray == .none ? 8 : 2)
-
-            // 在输入框下方顶出展开的小型 / Medium 内嵌抽屉（表情 / @ / 插入内容 / 无框相册 / 提取文本）
-            if activeTray != .none {
-                trayContentView
-                    .frame(height: 290)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            .padding(.bottom, 8)
         }
-        .animation(.snappy(duration: 0.25), value: activeTray)
         .onChange(of: isFieldFocused) { _, focused in
-            if focused && activeTray != .none {
-                activeTray = .none
-            }
             onFocusChanged?(focused)
+        }
+        // 使用系统官方小型 / Medium Detent 展示表情、@、插入内容、无框相册与 VisionKit 相机提取文本
+        .sheet(item: presentedToolSheet) { tray in
+            toolSheetContent(for: tray)
         }
         #if os(iOS)
         .sheet(isPresented: $showCameraPicker) {
@@ -250,26 +247,26 @@ struct ReplyInputAccessoryBar: View {
         }
     }
 
-    // MARK: - 左侧 `+` 液态玻璃菜单按钮（保持键盘不收起）
+    // MARK: - 左侧 `+` 液态玻璃菜单按钮
 
     private var plusMenuButton: some View {
         Menu {
             Button {
-                toggleTray(.emotes)
+                activeTray = .emotes
                 Task { await EmoteStore.shared.loadIfNeeded(using: services) }
             } label: {
                 Label("表情", systemImage: "face.smiling")
             }
 
             Button {
-                toggleTray(.mentions)
+                activeTray = .mentions
                 Task { await loadMentionsIfNeeded() }
             } label: {
                 Label("@", systemImage: "at")
             }
 
             Button {
-                toggleTray(.insertContent)
+                activeTray = .insertContent
             } label: {
                 Label("插入内容", systemImage: "link.badge.plus")
             }
@@ -285,7 +282,7 @@ struct ReplyInputAccessoryBar: View {
                 Divider()
                 Menu {
                     Button {
-                        toggleTray(.photoDrawer)
+                        activeTray = .photoDrawer
                     } label: {
                         Label("选择图片", systemImage: "photo.on.rectangle")
                     }
@@ -294,7 +291,6 @@ struct ReplyInputAccessoryBar: View {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button {
                             isFieldFocused = false
-                            activeTray = .none
                             showCameraPicker = true
                         } label: {
                             Label("拍照", systemImage: "camera")
@@ -304,7 +300,6 @@ struct ReplyInputAccessoryBar: View {
 
                     Button {
                         isFieldFocused = false
-                        activeTray = .none
                         showFileImporter = true
                     } label: {
                         Label("选择文件", systemImage: "folder")
@@ -312,7 +307,7 @@ struct ReplyInputAccessoryBar: View {
 
                     Button {
                         ocrStatusMessage = nil
-                        toggleTray(.extractText)
+                        activeTray = .extractText
                     } label: {
                         Label("提取文本", systemImage: "text.viewfinder")
                     }
@@ -321,7 +316,7 @@ struct ReplyInputAccessoryBar: View {
                 }
             }
         } label: {
-            Image(systemName: activeTray == .none ? "plus" : "keyboard")
+            Image(systemName: "plus")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
@@ -330,271 +325,205 @@ struct ReplyInputAccessoryBar: View {
         .accessibilityLabel("更多评论功能")
     }
 
-    private func toggleTray(_ target: ReplyAccessoryTray) {
-        if activeTray == target {
-            activeTray = .none
-            isFieldFocused = true
-        } else {
-            isFieldFocused = false
-            KeyboardHelper.dismiss()
-            activeTray = target
-        }
-    }
-
-    // MARK: - 下方顶出的功能抽屉
+    // MARK: - 系统原生小型 Detent 面板
 
     @ViewBuilder
-    private var trayContentView: some View {
-        switch activeTray {
+    private func toolSheetContent(for tray: ReplyAccessoryTray) -> some View {
+        switch tray {
         case .emotes:
-            emoteTrayView
+            emoteSheetView
+                .presentationDetents([.height(340), .medium])
+                .presentationDragIndicator(.visible)
         case .mentions:
-            mentionTrayView
+            mentionSheetView
+                .presentationDetents([.height(360), .medium, .large])
+                .presentationDragIndicator(.visible)
         case .insertContent:
-            insertContentTrayView
+            insertContentSheetView
+                .presentationDetents([.height(360), .medium, .large])
+                .presentationDragIndicator(.visible)
         case .photoDrawer:
-            photoDrawerTrayView(forOCR: false)
+            photoPickerDetentView
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         case .extractText:
-            photoDrawerTrayView(forOCR: true)
+            liveTextScannerDetentView
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         case .none:
             EmptyView()
         }
     }
 
-    private var emoteTrayView: some View {
+    private var emoteSheetView: some View {
         let store = EmoteStore.shared
         let activePackage = store.packages.first(where: { $0.id == selectedEmotePackageID }) ?? store.packages.first
 
-        return VStack(spacing: 8) {
-            HStack {
-                Text("BiliBili 表情")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                Spacer()
-                Button("收起") { activeTray = .none }
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.7))
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            if store.isLoading && store.packages.isEmpty {
-                Spacer()
-                ProgressView("加载表情包...")
-                    .tint(.white)
-                Spacer()
-            } else if let activePackage {
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 10) {
-                        ForEach(activePackage.emotes) { emote in
-                            Button {
-                                draftText += emote.text
-                            } label: {
-                                BilibiliImage(source: emote.url.absoluteString) {
-                                    Text(emote.text)
-                                        .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.7))
-                                        .lineLimit(1)
-                                }
-                                .frame(width: 36, height: 36)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                }
-
-                // 底部表情分组切换条
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(store.packages) { pkg in
-                            let selected = pkg.id == activePackage.id
-                            Button {
-                                selectedEmotePackageID = pkg.id
-                            } label: {
-                                HStack(spacing: 4) {
-                                    if let icon = pkg.iconURL {
-                                        BilibiliImage(source: icon.absoluteString) {
-                                            Image(systemName: "face.smiling")
-                                        }
-                                        .frame(width: 20, height: 20)
+        return NavigationStack {
+            VStack(spacing: 8) {
+                if store.isLoading && store.packages.isEmpty {
+                    Spacer()
+                    ProgressView("加载表情包...")
+                    Spacer()
+                } else if let activePackage {
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
+                            ForEach(activePackage.emotes) { emote in
+                                Button {
+                                    draftText += emote.text
+                                } label: {
+                                    BilibiliImage(source: emote.url.absoluteString) {
+                                        Text(emote.text)
+                                            .font(.caption2)
+                                            .lineLimit(1)
                                     }
-                                    Text(pkg.title)
-                                        .font(.caption2.weight(selected ? .semibold : .regular))
-                                        .lineLimit(1)
+                                    .frame(width: 38, height: 38)
                                 }
-                                .foregroundStyle(selected ? .black : .white.opacity(0.8))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    selected ? Color.white : Color.white.opacity(0.1),
-                                    in: .capsule
-                                )
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 8)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(store.packages) { pkg in
+                                let selected = pkg.id == activePackage.id
+                                Button {
+                                    selectedEmotePackageID = pkg.id
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if let icon = pkg.iconURL {
+                                            BilibiliImage(source: icon.absoluteString) {
+                                                Image(systemName: "face.smiling")
+                                            }
+                                            .frame(width: 20, height: 20)
+                                        }
+                                        Text(pkg.title)
+                                            .font(.caption2.weight(selected ? .semibold : .regular))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        selected ? Color.accentColor : Color(.tertiarySystemFill),
+                                        in: .capsule
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                    }
+                } else {
+                    Spacer()
+                    Button("重新加载表情包") {
+                        Task { await store.reload(using: services) }
+                    }
+                    .buttonStyle(.bordered)
+                    Spacer()
                 }
-            } else {
-                Spacer()
-                Button("重新加载表情包") {
-                    Task { await store.reload(using: services) }
+            }
+            .navigationTitle("表情")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { activeTray = .none }
                 }
-                .buttonStyle(.bordered)
-                Spacer()
             }
         }
-        .background(Color(.secondarySystemBackground).opacity(0.96), in: .rect(cornerRadius: 22, style: .continuous))
     }
 
-    private var mentionTrayView: some View {
+    private var mentionSheetView: some View {
         let filtered = mentionContacts.filter {
             mentionSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || $0.name.localizedCaseInsensitiveContains(mentionSearch)
         }
-        return VStack(spacing: 8) {
-            HStack {
-                TextField("搜索已关注的 UP 主", text: $mentionSearch)
-                    .textFieldStyle(.plain)
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.1), in: .capsule)
-
-                Button("收起") { activeTray = .none }
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            if isLoadingMentions && mentionContacts.isEmpty {
-                Spacer()
-                ProgressView("加载关注列表...")
-                    .tint(.white)
-                Spacer()
-            } else if filtered.isEmpty {
-                Spacer()
-                Text(services?.account.state.isAuthenticated == true ? "未找到匹配的关注用户" : "登录后可快速 @ 已关注用户")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.6))
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(filtered) { user in
-                            Button {
-                                draftText += "@\(user.name) "
-                                atNameToMid[user.name] = user.mid
-                                activeTray = .none
-                                isFieldFocused = true
-                            } label: {
-                                HStack(spacing: 10) {
-                                    AvatarView(assetName: user.avatarURL?.absoluteString, size: 34)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(user.name)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.white)
-                                        if !user.sign.isEmpty {
-                                            Text(user.sign)
-                                                .font(.caption2)
-                                                .foregroundStyle(.white.opacity(0.55))
-                                                .lineLimit(1)
-                                        }
+        return NavigationStack {
+            Group {
+                if isLoadingMentions && mentionContacts.isEmpty {
+                    ProgressView("加载关注列表...")
+                } else if filtered.isEmpty {
+                    ContentUnavailableView(
+                        services?.account.state.isAuthenticated == true ? "未找到匹配的关注用户" : "请先登录",
+                        systemImage: "at"
+                    )
+                } else {
+                    List(filtered) { user in
+                        Button {
+                            draftText += "@\(user.name) "
+                            atNameToMid[user.name] = user.mid
+                            activeTray = .none
+                        } label: {
+                            HStack(spacing: 12) {
+                                AvatarView(assetName: user.avatarURL?.absoluteString, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(user.name)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                    if !user.sign.isEmpty {
+                                        Text(user.sign)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
-                                    Spacer()
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .contentShape(.rect)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("@ 提及用户")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $mentionSearch, prompt: "搜索已关注的 UP 主")
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { activeTray = .none }
                 }
             }
         }
-        .background(Color(.secondarySystemBackground).opacity(0.96), in: .rect(cornerRadius: 22, style: .continuous))
     }
 
-    private var insertContentTrayView: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                TextField("搜索视频插入引用", text: $insertSearch)
-                    .textFieldStyle(.plain)
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.1), in: .capsule)
-                    .submitLabel(.search)
-                    .onSubmit { Task { await searchVideosToInsert() } }
-
-                Button("搜索") {
-                    Task { await searchVideosToInsert() }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-
-                Button("收起") { activeTray = .none }
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            if let ctx = currentVideoContext {
-                HStack(spacing: 8) {
-                    Button {
-                        draftText += " \(Format.duration(ctx.timestamp)) "
-                        activeTray = .none
-                        isFieldFocused = true
-                    } label: {
-                        Label("插入当前时间点 \(Format.duration(ctx.timestamp))", systemImage: "clock")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.12), in: .capsule)
+    private var insertContentSheetView: some View {
+        NavigationStack {
+            List {
+                if let ctx = currentVideoContext {
+                    Section("快捷插入") {
+                        Button {
+                            draftText += " \(Format.duration(ctx.timestamp)) "
+                            activeTray = .none
+                        } label: {
+                            Label("插入当前时间点（\(Format.duration(ctx.timestamp))）", systemImage: "clock")
+                        }
+                        Button {
+                            draftText += " \(ctx.bvid) "
+                            activeTray = .none
+                        } label: {
+                            Label("插入本视频 BV 号（\(ctx.bvid)）", systemImage: "link")
+                        }
                     }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        draftText += " \(ctx.bvid) "
-                        activeTray = .none
-                        isFieldFocused = true
-                    } label: {
-                        Label("插入本视频 BV", systemImage: "link")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.12), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12)
-            }
 
-            if isSearchingVideos {
-                Spacer()
-                ProgressView("搜索视频中...")
-                    .tint(.white)
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
+                Section("搜索视频引用") {
+                    if isSearchingVideos {
+                        ProgressView("搜索视频中...")
+                    } else if insertResults.isEmpty {
+                        Text("在搜索框输入关键词并提交即可查找视频")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
                         ForEach(insertResults) { item in
                             Button {
                                 draftText += " 《\(item.title)》 https://www.bilibili.com/video/\(item.bvid)/ "
                                 activeTray = .none
-                                isFieldFocused = true
                             } label: {
                                 HStack(spacing: 10) {
                                     CoverView(assetName: item.pic)
@@ -602,68 +531,109 @@ struct ReplyInputAccessoryBar: View {
                                         .clipShape(.rect(cornerRadius: 6, style: .continuous))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.title)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.white)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
                                             .lineLimit(2)
                                         Text(item.owner.name)
-                                            .font(.caption2)
-                                            .foregroundStyle(.white.opacity(0.6))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
-                                    Spacer()
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
-                                .contentShape(.rect)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
+            .navigationTitle("插入内容")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $insertSearch, prompt: "搜索视频标题或 BV 号")
+            .onSubmit(of: .search) { Task { await searchVideosToInsert() } }
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { activeTray = .none }
+                }
+            }
         }
-        .background(Color(.secondarySystemBackground).opacity(0.96), in: .rect(cornerRadius: 22, style: .continuous))
     }
 
-    // 参考图 4：Detent 内无框嵌入系统隐私 PHPicker（选择照片或选择图片执行 Vision OCR 提取文本）
     @ViewBuilder
-    private func photoDrawerTrayView(forOCR: Bool) -> some View {
+    private var photoPickerDetentView: some View {
         #if os(iOS)
-        ZStack(alignment: .top) {
-            InlinePHPickerView(selectionLimit: forOCR ? 1 : max(1, 3 - attachments.count)) { images in
-                if forOCR {
+        InlinePHPickerView(selectionLimit: max(1, 3 - attachments.count)) { images in
+            for (idx, img) in images.enumerated() {
+                appendPhoto(image: img, filename: "photo_\(Int(Date().timeIntervalSince1970))_\(idx).jpg")
+            }
+            activeTray = .none
+        }
+        .ignoresSafeArea()
+        #else
+        ContentUnavailableView("仅在 iOS 上支持选择图片", systemImage: "photo")
+        #endif
+    }
+
+    /// 半屏高 VisionKit DataScannerViewController 实时相机提取文本（不支持的设备自动回退相册 Vision OCR）。
+    @ViewBuilder
+    private var liveTextScannerDetentView: some View {
+        #if os(iOS)
+        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+            ZStack(alignment: .top) {
+                VisionKitTextScannerView { recognizedText in
+                    let trimmed = recognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    if !draftText.isEmpty && !draftText.hasSuffix("\n") { draftText += " " }
+                    draftText += trimmed
+                    activeTray = .none
+                }
+                .ignoresSafeArea()
+
+                HStack {
+                    Text("轻点镜头中识别到的文字即可插入")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: .capsule)
+                    Spacer()
+                    Button {
+                        activeTray = .none
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+            }
+        } else {
+            ZStack(alignment: .top) {
+                InlinePHPickerView(selectionLimit: 1) { images in
                     if let first = images.first {
                         Task { await runOCR(on: first) }
                     } else {
                         activeTray = .none
                     }
-                } else {
-                    for (idx, img) in images.enumerated() {
-                        appendPhoto(image: img, filename: "photo_\(Int(Date().timeIntervalSince1970))_\(idx).jpg")
-                    }
-                    activeTray = .none
                 }
-            }
-            .clipShape(.rect(cornerRadius: 22, style: .continuous))
+                .ignoresSafeArea()
 
-            if forOCR && (isRunningOCR || ocrStatusMessage != nil) {
-                HStack(spacing: 8) {
-                    if isRunningOCR {
-                        ProgressView().controlSize(.small).tint(.white)
-                        Text("正在本地识别图片文字...")
-                    } else if let msg = ocrStatusMessage {
-                        Text(msg)
-                    }
+                if isRunningOCR || ocrStatusMessage != nil {
+                    Text(isRunningOCR ? "正在识别图片文字..." : (ocrStatusMessage ?? ""))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: .capsule)
+                        .padding(.top, 12)
                 }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: .capsule)
-                .padding(.top, 10)
             }
         }
         #else
-        ContentUnavailableView("仅在 iOS 上支持内嵌相册抽屉", systemImage: "photo")
+        ContentUnavailableView("仅在 iOS 上支持提取文本", systemImage: "text.viewfinder")
         #endif
     }
 
@@ -724,7 +694,6 @@ struct ReplyInputAccessoryBar: View {
             if !draftText.isEmpty && !draftText.hasSuffix("\n") { draftText += "\n" }
             draftText += recognized
             activeTray = .none
-            isFieldFocused = true
         }
     }
     #endif
@@ -751,6 +720,7 @@ struct RootReplyComposerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let aid: Int
+    var commentType: Int = 1
     let videoTitle: String
     let currentVideoContext: (bvid: String, title: String, timestamp: Double)?
     let services: AppServices
@@ -770,7 +740,7 @@ struct RootReplyComposerSheet: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("评论视频：\(videoTitle)")
+                        Text("评论：\(videoTitle)")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(2)
@@ -788,7 +758,7 @@ struct RootReplyComposerSheet: View {
                             .padding(12)
                             .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 14, style: .continuous))
                         } else {
-                            Text("点击下方输入框撰写评论，或点左侧 + 插入表情、@好友、视频引用、图片与文字识别。")
+                            Text("点击下方输入框撰写评论，或点左侧 + 插入表情、@好友、视频引用、图片与相机提取文本。")
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.45))
                                 .padding(.top, 8)
@@ -831,9 +801,6 @@ struct RootReplyComposerSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
-        .onChange(of: activeTray) { _, tray in
-            if tray != .none { detent = .large }
-        }
         .task {
             await EmoteStore.shared.loadIfNeeded(using: services)
         }
@@ -859,6 +826,7 @@ struct RootReplyComposerSheet: View {
             let reply = try await ReplyPublisher.postReply(
                 using: services,
                 oid: aid,
+                type: commentType,
                 message: draftText,
                 pictures: uploaded,
                 syncToDynamic: syncToDynamic,
@@ -872,9 +840,52 @@ struct RootReplyComposerSheet: View {
     }
 }
 
-// MARK: - iOS 无框内嵌隐私 PHPicker 与系统相机封装
+// MARK: - iOS VisionKit DataScannerViewController、PHPicker 与系统相机封装
 
 #if os(iOS)
+struct VisionKitTextScannerView: UIViewControllerRepresentable {
+    let onRecognized: (String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onRecognized: onRecognized)
+    }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.text()],
+            qualityLevel: .balanced,
+            recognizesMultipleItems: true,
+            isHighFrameRateTrackingEnabled: true,
+            isPinchToZoomEnabled: true,
+            isGuidanceEnabled: true,
+            isHighlightingEnabled: true
+        )
+        scanner.delegate = context.coordinator
+        try? scanner.startScanning()
+        return scanner
+    }
+
+    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
+        uiViewController.stopScanning()
+    }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let onRecognized: (String) -> Void
+
+        init(onRecognized: @escaping (String) -> Void) {
+            self.onRecognized = onRecognized
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            if case .text(let text) = item {
+                onRecognized(text.transcript)
+            }
+        }
+    }
+}
+
 struct InlinePHPickerView: UIViewControllerRepresentable {
     let selectionLimit: Int
     let onPicked: ([UIImage]) -> Void

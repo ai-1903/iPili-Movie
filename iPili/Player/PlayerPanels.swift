@@ -90,9 +90,9 @@ struct PlayerInfoPanel: View {
             if isPGCMode && !pgcEpisodes.isEmpty {
                 pgcEpisodesSection
             } else if video.pages.count > 1 {
-                collapsiblePagesSection
-            } else if video.ugcSeasonEpisodes.count > 1 {
-                collapsibleUGCSeasonSection
+                unifiedPagesSection
+            } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                unifiedUGCSeasonSection
             }
         }
     }
@@ -109,10 +109,10 @@ struct PlayerInfoPanel: View {
                     pgcEpisodesSection
                         .padding(.top, 4)
                 } else if video.pages.count > 1 {
-                    collapsiblePagesSection
+                    unifiedPagesSection
                         .padding(.top, 4)
-                } else if video.ugcSeasonEpisodes.count > 1 {
-                    collapsibleUGCSeasonSection
+                } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                    unifiedUGCSeasonSection
                         .padding(.top, 4)
                 }
             }
@@ -128,212 +128,96 @@ struct PlayerInfoPanel: View {
         }
     }
 
-    /// 分 P 视频可折叠小标题区域：带封面缩略图与自动换行完整标题。
-    private var collapsiblePagesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy(duration: 0.25)) {
-                    isSeriesExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("分 P 选集（共 \(video.pages.count) P）")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Image(systemName: isSeriesExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .padding(.vertical, 6)
-                .contentShape(.rect)
+    /// 统一横向 Season 选集：普通多 P 视频（对齐番剧详情页样式）
+    private var unifiedPagesSection: some View {
+        let group = CarouselSeasonGroup(
+            id: "pages",
+            title: "分 P 选集（共 \(video.pages.count) P）",
+            items: video.pages.map { page in
+                CarouselSeasonGroup.Item(
+                    id: "p-\(page.cid)",
+                    indexLabel: "P\(page.page)",
+                    title: page.part,
+                    coverURL: page.firstFrame ?? video.pic,
+                    durationSeconds: page.duration > 0 ? page.duration : nil,
+                    badge: nil,
+                    isCurrent: page.cid == currentCID
+                )
             }
-            .buttonStyle(.plain)
-
-            if isSeriesExpanded {
-                LazyVStack(spacing: 10) {
-                    ForEach(video.pages) { page in
-                        let isCurrent = page.cid == currentCID
-                        Button {
-                            onSelectPage(page)
-                        } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                CoverView(
-                                    assetName: page.firstFrame ?? video.pic,
-                                    duration: page.duration > 0 ? TimeInterval(page.duration) : nil
-                                )
-                                .frame(width: 112)
-                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
-                                .overlay {
-                                    if isCurrent {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("P\(page.page) \(page.part)")
-                                        .font(.subheadline.weight(isCurrent ? .semibold : .medium))
-                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    if isCurrent {
-                                        Text("正在播放")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(8)
-                            .background(
-                                isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
-                                in: .rect(cornerRadius: 12, style: .continuous)
-                            )
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+        )
+        return EpisodeCarouselSection(seasons: [group], initialSeasonID: "pages") { _, item in
+            if let page = video.pages.first(where: { "p-\($0.cid)" == item.id }) {
+                onSelectPage(page)
             }
         }
     }
 
-    private var collapsibleUGCSeasonSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy(duration: 0.25)) {
-                    isSeriesExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("\(video.ugcSeasonTitle ?? "系列合集")（共 \(video.ugcSeasonEpisodes.count) 集）")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer()
-                    Image(systemName: isSeriesExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .padding(.vertical, 6)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-
-            if isSeriesExpanded {
-                LazyVStack(spacing: 10) {
-                    ForEach(video.ugcSeasonEpisodes) { ep in
-                        let isCurrent = ep.bvid == video.bvid
-                        Button {
-                            onSelectUGCEpisode?(ep)
-                        } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                CoverView(
-                                    assetName: ep.cover ?? video.pic,
-                                    duration: ep.duration > 0 ? TimeInterval(ep.duration) : nil
-                                )
-                                .frame(width: 112)
-                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
-                                .overlay {
-                                    if isCurrent {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(ep.title)
-                                        .font(.subheadline.weight(isCurrent ? .semibold : .medium))
-                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    if isCurrent {
-                                        Text("正在播放")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(8)
-                            .background(
-                                isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
-                                in: .rect(cornerRadius: 12, style: .continuous)
+    /// 统一横向 Season 选集：UP 主合集（每个 section 作为一个可切换 Season）
+    private var unifiedUGCSeasonSection: some View {
+        let sections: [CarouselSeasonGroup] = {
+            if !video.ugcSeasonSections.isEmpty {
+                return video.ugcSeasonSections.map { sec in
+                    CarouselSeasonGroup(
+                        id: "sec-\(sec.id)",
+                        title: sec.title,
+                        items: sec.episodes.enumerated().map { idx, ep in
+                            CarouselSeasonGroup.Item(
+                                id: ep.id,
+                                indexLabel: "第 \(idx + 1) 集",
+                                title: ep.title,
+                                coverURL: ep.cover ?? video.pic,
+                                durationSeconds: ep.duration > 0 ? ep.duration : nil,
+                                badge: nil,
+                                isCurrent: ep.bvid == video.bvid
                             )
-                            .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
-                    }
+                    )
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            return [CarouselSeasonGroup(
+                id: "ugc-all",
+                title: video.ugcSeasonTitle ?? "视频合集",
+                items: video.ugcSeasonEpisodes.enumerated().map { idx, ep in
+                    CarouselSeasonGroup.Item(
+                        id: ep.id,
+                        indexLabel: "第 \(idx + 1) 集",
+                        title: ep.title,
+                        coverURL: ep.cover ?? video.pic,
+                        durationSeconds: ep.duration > 0 ? ep.duration : nil,
+                        badge: nil,
+                        isCurrent: ep.bvid == video.bvid
+                    )
+                }
+            )]
+        }()
+        let currentSecID = sections.first(where: { $0.items.contains(where: \.isCurrent) })?.id ?? sections.first?.id
+        return EpisodeCarouselSection(seasons: sections, initialSeasonID: currentSecID) { _, item in
+            if let ep = video.ugcSeasonEpisodes.first(where: { $0.id == item.id }) {
+                onSelectUGCEpisode?(ep)
             }
         }
     }
 
+    /// 统一横向 Season 选集：番剧当前季度全集（与外部番剧详情页一致）
     private var pgcEpisodesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("本季剧集（共 \(pgcEpisodes.count) 集）")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-
-            LazyVStack(spacing: 10) {
-                ForEach(pgcEpisodes) { ep in
-                    let isCurrent = ep.id == currentPGCEpisodeID
-                    Button {
-                        onSelectPGCEpisode?(ep)
-                    } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            CoverView(
-                                assetName: ep.coverURL?.absoluteString ?? video.pic,
-                                duration: ep.durationSeconds.map { TimeInterval($0) }
-                            )
-                            .frame(width: 112)
-                            .clipShape(.rect(cornerRadius: 8, style: .continuous))
-                            .overlay {
-                                if isCurrent {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                                }
-                            }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(ep.displayTitle)
-                                    .font(.subheadline.weight(isCurrent ? .semibold : .medium))
-                                    .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                HStack(spacing: 6) {
-                                    if let badge = ep.badge, !badge.isEmpty {
-                                        Text(badge)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.pink.opacity(0.85), in: .capsule)
-                                    }
-                                    if isCurrent {
-                                        Text("正在播放")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(8)
-                        .background(
-                            isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
-                            in: .rect(cornerRadius: 12, style: .continuous)
-                        )
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                }
+        let group = CarouselSeasonGroup(
+            id: "pgc-current",
+            title: "本季剧集（共 \(pgcEpisodes.count) 集）",
+            items: pgcEpisodes.map { ep in
+                CarouselSeasonGroup.Item(
+                    id: "ep-\(ep.id)",
+                    indexLabel: Int(ep.shortTitle) != nil ? "第\(ep.shortTitle)集" : ep.shortTitle,
+                    title: ep.longTitle ?? ep.displayTitle,
+                    coverURL: ep.coverURL?.absoluteString ?? video.pic,
+                    durationSeconds: ep.durationSeconds,
+                    badge: ep.badge,
+                    isCurrent: ep.id == currentPGCEpisodeID
+                )
+            }
+        )
+        return EpisodeCarouselSection(seasons: [group], initialSeasonID: "pgc-current") { _, item in
+            if let ep = pgcEpisodes.first(where: { "ep-\($0.id)" == item.id }) {
+                onSelectPGCEpisode?(ep)
             }
         }
     }
@@ -420,10 +304,13 @@ struct PlayerInfoPanel: View {
         HStack(spacing: 12) {
             AvatarView(assetName: card.face, size: 42)
             VStack(alignment: .leading, spacing: 3) {
-                Text(card.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(card.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    OfficialVerifyBadge(kind: card.officialVerify, font: .caption)
+                }
                 Text("\(Format.count(card.follower)) 粉丝 · \(card.archiveCount) 视频")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
@@ -621,10 +508,12 @@ struct PlayerRelatedPanel: View {
                 .frame(width: 210, alignment: .leading)
             Text(item.owner.name)
                 .font(.caption2)
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1)
                 .frame(width: 210, alignment: .leading)
         }
+        .padding(10)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16, style: .continuous))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title)，\(item.owner.name)")
@@ -645,6 +534,7 @@ struct PlayerCommentsPanel: View {
     let isLoadingMore: Bool
     let isEnd: Bool
     let loadError: Bool
+    var isLandscape: Bool = false
     let topContentInset: CGFloat
     let onToggleLike: () -> Void
     let onToggleDislike: () -> Void
@@ -656,6 +546,8 @@ struct PlayerCommentsPanel: View {
     let onRetry: () -> Void
     let onSelectReply: (Reply) -> Void
     let onTapRootReply: () -> Void
+    var onToggleLikeReply: ((Reply) -> Void)? = nil
+    var onTapReplyImage: (([URL], Int) -> Void)? = nil
     let onLoadMore: () -> Void
 
     private var visibleReplies: [Reply] {
@@ -676,30 +568,37 @@ struct PlayerCommentsPanel: View {
 
                 Divider().overlay(Color.white.opacity(0.14))
 
-                // 2. 评论数与排序切换栏
-                HStack {
+                // 2. 评论数（Medium 标题）与右侧 44pt 液态玻璃排序菜单按钮
+                HStack(alignment: .center) {
                     Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(.white)
                     Spacer()
-                    HStack(spacing: 4) {
+                    Menu {
                         ForEach(ReplySortMode.allCases) { mode in
                             Button {
                                 onChangeSort(mode)
                             } label: {
-                                Text(mode.title)
-                                    .font(.caption.weight(sortMode == mode ? .semibold : .regular))
-                                    .foregroundStyle(sortMode == mode ? .white : .white.opacity(0.5))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        sortMode == mode ? Color.white.opacity(0.16) : Color.clear,
-                                        in: .capsule
-                                    )
+                                if sortMode == mode {
+                                    Label(mode.title, systemImage: "checkmark")
+                                } else {
+                                    Text(mode.title)
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(sortMode.title)
+                                .font(.subheadline.weight(.medium))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 44)
+                        .glassEffect(.regular.interactive(), in: .capsule)
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -738,11 +637,20 @@ struct PlayerCommentsPanel: View {
                         Button {
                             onSelectReply(reply)
                         } label: {
-                            replyRow(reply)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .background(Color.black.opacity(0.001))
-                                .contentShape(.rect)
+                            if isLandscape {
+                                replyRow(reply)
+                                    .padding(14)
+                                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18, style: .continuous))
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                                    .contentShape(.rect)
+                            } else {
+                                replyRow(reply)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                    .background(Color.black.opacity(0.001))
+                                    .contentShape(.rect)
+                            }
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -759,7 +667,9 @@ struct PlayerCommentsPanel: View {
                         .onAppear {
                             if reply.id == visibleReplies.last?.id && !isEnd { onLoadMore() }
                         }
-                        Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
+                        if !isLandscape {
+                            Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
+                        }
                     }
 
                     if isLoadingMore {
@@ -886,94 +796,122 @@ struct PlayerCommentsPanel: View {
             guard let mid = Int(sub.member.mid) else { return true }
             return !blockedMIDs.contains(mid)
         }
-        return HStack(alignment: .top, spacing: 12) {
-            AvatarView(assetName: reply.member.avatar, size: 36)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(reply.member.uname)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(reply.postedAt, format: .relative(presentation: .named))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
+        return VStack(alignment: .leading, spacing: 8) {
+            // 头像 + 用户名/大会员粉色/认证徽章 + IP 属地（放用户名下方）
+            HStack(alignment: .top, spacing: 12) {
+                AvatarView(assetName: reply.member.avatar, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 5) {
+                        Text(reply.member.uname)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(reply.member.isVIP ? Color.pink : Color.white)
+                            .lineLimit(1)
+                        OfficialVerifyBadge(kind: reply.member.officialVerify, font: .caption)
+                        Spacer(minLength: 8)
+                        Text(reply.postedAt, format: .relative(presentation: .named))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                    if let location = reply.location, !location.isEmpty {
+                        Text(location)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.48))
+                    }
                 }
+            }
+
+            // 正文、图片、放大的点赞/回复组件与楼中楼（从头像行下方起始，左对齐更宽敞）
+            VStack(alignment: .leading, spacing: 8) {
                 BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 19)
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.leading)
 
                 if !reply.content.pictures.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(reply.content.pictures, id: \.self) { url in
-                                BilibiliImage(source: url.absoluteString) {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(Color.white.opacity(0.08))
+                            ForEach(Array(reply.content.pictures.enumerated()), id: \.offset) { idx, url in
+                                Button {
+                                    onTapReplyImage?(reply.content.pictures, idx)
+                                } label: {
+                                    BilibiliImage(source: url.absoluteString) {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(Color.white.opacity(0.08))
+                                    }
+                                    .frame(width: 92, height: 92)
+                                    .clipped()
+                                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
                                 }
-                                .frame(width: 84, height: 84)
-                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                    .padding(.top, 4)
                 }
 
-                HStack(spacing: 12) {
-                    if reply.like > 0 {
-                        HStack(spacing: 3) {
-                            Image(systemName: "heart")
-                            Text(Format.count(reply.like))
+                // 放大的点赞与回复操作区
+                HStack(spacing: 22) {
+                    Button {
+                        onToggleLikeReply?(reply)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: reply.isLiked ? "heart.fill" : "heart")
+                                .font(.subheadline)
+                            Text(reply.like > 0 ? Format.count(reply.like) : "赞")
+                                .font(.footnote.monospacedDigit())
                         }
+                        .foregroundStyle(reply.isLiked ? Color.pink : Color.white.opacity(0.68))
+                        .padding(.vertical, 4)
                     }
-                    if reply.subReplyCount > 0 {
-                        HStack(spacing: 3) {
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onSelectReply(reply)
+                    } label: {
+                        HStack(spacing: 5) {
                             Image(systemName: "bubble.right")
-                            Text("\(reply.subReplyCount) 条回复")
+                                .font(.subheadline)
+                            Text(reply.subReplyCount > 0 ? "\(reply.subReplyCount) 条回复" : "回复")
+                                .font(.footnote)
                         }
-                        .foregroundStyle(Color.accentColor.opacity(0.9))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .padding(.vertical, 4)
                     }
-                    if let location = reply.location, !location.isEmpty {
-                        Text(location)
-                    }
+                    .buttonStyle(.plain)
                 }
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.5))
-                .padding(.top, 2)
 
+                // 层叠预览回复（「共 X 条回复」保持中性灰白，不再变蓝色）
                 if !visiblePreviews.isEmpty || reply.subReplyCount > 0 {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(visiblePreviews.prefix(2)) { sub in
                             HStack(alignment: .top, spacing: 0) {
                                 Text("\(sub.member.uname)：")
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.75))
+                                    .foregroundStyle(sub.member.isVIP ? Color.pink.opacity(0.9) : Color.white.opacity(0.8))
                                 BiliRichTextView(text: sub.content.message, emotes: sub.content.emotes, emoteSize: 15)
                                     .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.65))
+                                    .foregroundStyle(.white.opacity(0.68))
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
                             }
                         }
                         if reply.subReplyCount > 0 {
-                            HStack(spacing: 2) {
+                            HStack(spacing: 3) {
                                 Text("共 \(reply.subReplyCount) 条回复")
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                             }
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.top, 1)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .padding(.top, 2)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 8))
-                    .padding(.top, 4)
+                    .background(Color.white.opacity(0.07), in: .rect(cornerRadius: 10))
                 }
             }
+            .padding(.leading, 4)
         }
         .accessibilityElement(children: .combine)
     }

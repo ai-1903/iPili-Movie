@@ -97,23 +97,31 @@ struct WatchLaterListView: View {
                 Task { await loadInitial(keyword: "") }
             }
         }
-        .refreshable { await loadInitial(keyword: searchText) }
+        .refreshable {
+            await Task { await loadInitial(keyword: searchText, isRefresh: true) }.value
+        }
         .task(id: services.accountGeneration) {
-            await loadInitial()
+            await loadInitial(isRefresh: false)
         }
     }
 
-    private func loadInitial(keyword: String = "") async {
+    private func loadInitial(keyword: String = "", isRefresh: Bool = false) async {
         guard services.account.state.isAuthenticated else { return }
-        state = .loading
-        nextCursor = nil
+        if !isRefresh || entries.isEmpty {
+            state = .loading
+        }
         do {
             let page = try await services.later.page(keyword: keyword.trimmingCharacters(in: .whitespacesAndNewlines), after: nil)
             entries = page.items
             nextCursor = page.next
             state = .loaded(entries)
         } catch {
-            state = .failed
+            if isCancellationError(error) { return }
+            if entries.isEmpty {
+                state = .failed
+            } else {
+                uiState.showToast(AppUIState.errorMessage(for: error, fallback: "刷新失败"))
+            }
         }
     }
 

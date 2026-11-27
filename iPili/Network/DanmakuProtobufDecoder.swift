@@ -49,6 +49,7 @@ nonisolated enum DanmakuProtobufDecoder {
         var content = ""
         var weight = 0
         var pool = 0
+        var colorful = 0
 
         while !reader.isAtEnd {
             guard let tag = reader.readVarint() else { break }
@@ -74,6 +75,8 @@ nonisolated enum DanmakuProtobufDecoder {
                 weight = Int(Int32(truncatingIfNeeded: reader.readVarint() ?? 0))
             case (11, 0):
                 pool = Int(Int32(truncatingIfNeeded: reader.readVarint() ?? 0))
+            case (24, 0):
+                colorful = Int(Int32(truncatingIfNeeded: reader.readVarint() ?? 0))
             default:
                 if !reader.skip(wireType: wireType) { break }
             }
@@ -91,7 +94,8 @@ nonisolated enum DanmakuProtobufDecoder {
             colorRGB: color,
             content: content,
             weight: weight,
-            pool: pool
+            pool: pool,
+            colorful: colorful
         )
     }
 

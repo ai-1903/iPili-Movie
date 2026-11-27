@@ -2,14 +2,20 @@
 //  ReplyDetailSheet.swift
 //  iPili
 //
-//  楼中楼嵌套评论 Detent 弹窗：
-//  - 默认 Medium Detent，上拉或输入时展开至 Large Detent
-//  - 点击任意根评论或楼中楼回复即可直接回复给该评论/作者
-//  - 底部为无背景 Liquid Glass 输入栏（左侧 + 菜单不收键盘展开表情/@/插入内容/转发到动态，右侧蓝色发布按钮）
-//  - 完整渲染 B 站评论表情与图片，支持长按复制与拉黑。
+//  楼中楼嵌套评论 Detent 弹窗（通用于视频评论与动态评论）：
+//  - 默认 Medium Detent，可上拉至 Large Detent
+//  - 大会员粉色用户名 + 黄/蓝认证徽章 + IP 属地位于用户名下方
+//  - 支持「查看对话」（进一步层级可展开 Detent 并自动定位到点击查看的评论）
+//  - 底部无背景 Liquid Glass 输入栏，点击图片打开图片灯箱。
 //
 
 import SwiftUI
+
+private struct ReplyDialogRequest: Identifiable, Hashable {
+    let dialogID: Int
+    let focusRPID: Int
+    var id: String { "\(dialogID)-\(focusRPID)" }
+}
 
 struct ReplyDetailSheet: View {
     @Environment(\.videoRepository) private var repository
@@ -18,6 +24,7 @@ struct ReplyDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let aid: Int
+    var commentType: Int = 1
     let rootReply: Reply
     var currentVideoContext: (bvid: String, title: String, timestamp: Double)? = nil
     var onRequireLogin: (() -> Void)? = nil
@@ -39,6 +46,8 @@ struct ReplyDetailSheet: View {
     @State private var atNameToMid: [String: Int] = [:]
     @State private var isSubmitting = false
     @State private var errorToast: String?
+    @State private var dialogRequest: ReplyDialogRequest?
+    @State private var lightboxPayload: ImageLightboxPayload?
 
     private var blockedMIDs: Set<Int> {
         uiState?.blockedMIDs ?? []
@@ -61,7 +70,6 @@ struct ReplyDetailSheet: View {
             ZStack(alignment: .top) {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        // 1. 根评论区域（点击即可回复给根评论，长按复制/拉黑）
                         if services?.settings.blocks(rootReply.member.uname, in: .comments) != true {
                             Button {
                                 selectTarget(rootReply)
@@ -82,7 +90,6 @@ struct ReplyDetailSheet: View {
                             .fill(Color.white.opacity(0.08))
                             .frame(height: 6)
 
-                        // 2. 子回复标题栏
                         HStack {
                             Text(totalCount > 0 ? "全部回复（\(totalCount)）" : "全部回复")
                                 .font(.subheadline.weight(.semibold))
@@ -96,7 +103,6 @@ struct ReplyDetailSheet: View {
                         .padding(.top, 14)
                         .padding(.bottom, 10)
 
-                        // 3. 嵌套子回复列表（点击任意一条即可回复给对应作者）
                         if loadError && visibleSubReplies.isEmpty {
                             VStack(spacing: 10) {
                                 Text("加载回复失败")
@@ -148,7 +154,7 @@ struct ReplyDetailSheet: View {
                                 }
                                 Divider()
                                     .overlay(Color.white.opacity(0.08))
-                                    .padding(.leading, 68)
+                                    .padding(.leading, 56)
                             }
 
                             if isLoading {
@@ -193,7 +199,6 @@ struct ReplyDetailSheet: View {
                     }
                 }
             }
-            // 无背景 Liquid Glass 底部输入栏（支持在输入态展开 + 菜单与下方抽屉）
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ReplyInputAccessoryBar(
                     services: services,
@@ -215,13 +220,26 @@ struct ReplyDetailSheet: View {
                 )
             }
             .animation(.snappy(duration: 0.25), value: detent)
-            .onChange(of: activeTray) { _, tray in
-                if tray != .none { detent = .large }
-            }
         }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
+        .sheet(item: $dialogRequest) { req in
+            ReplyDialogSheet(
+                oid: aid,
+                commentType: commentType,
+                rootRPID: rootReply.rpid,
+                dialogID: req.dialogID,
+                focusRPID: req.focusRPID,
+                onTapReply: { target in
+                    dialogRequest = nil
+                    selectTarget(target)
+                }
+            )
+        }
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            ImageLightboxView(payload: payload)
+        }
         .task(id: rootReply.rpid) {
             async let loadTask: Void = loadFirstPage()
             async let emoteTask: Void = EmoteStore.shared.loadIfNeeded(using: services)
@@ -241,6 +259,11 @@ struct ReplyDetailSheet: View {
         Button("回复 @\(reply.member.uname)", systemImage: "arrowshape.turn.up.left") {
             selectTarget(reply)
         }
+        if let dialogID = reply.dialogID, dialogID > 0, reply.rpid != rootReply.rpid {
+            Button("查看对话", systemImage: "bubble.left.and.bubble.right") {
+                dialogRequest = ReplyDialogRequest(dialogID: dialogID, focusRPID: reply.rpid)
+            }
+        }
         Button("复制评论", systemImage: "doc.on.doc") {
             VideoShareHelper.copyToPasteboard(reply.content.message)
             showLocalToast("已复制评论")
@@ -259,109 +282,153 @@ struct ReplyDetailSheet: View {
     }
 
     private var rootReplyCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AvatarView(assetName: rootReply.member.avatar, size: 40)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(rootReply.member.uname)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(rootReply.postedAt, format: .relative(presentation: .named))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-
-                BiliRichTextView(text: rootReply.content.message, emotes: rootReply.content.emotes, emoteSize: 20)
-                    .font(.body)
-                    .foregroundStyle(.white.opacity(0.95))
-                    .multilineTextAlignment(.leading)
-
-                if !rootReply.content.pictures.isEmpty {
-                    replyPicturesStrip(rootReply.content.pictures)
-                }
-
-                HStack(spacing: 12) {
-                    if rootReply.like > 0 {
-                        HStack(spacing: 4) {
-                            Image(systemName: "heart")
-                            Text(Format.count(rootReply.like))
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                AvatarView(assetName: rootReply.member.avatar, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 5) {
+                        Text(rootReply.member.uname)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(rootReply.member.isVIP ? Color.pink : Color.white)
+                            .lineLimit(1)
+                        OfficialVerifyBadge(kind: rootReply.member.officialVerify, font: .caption)
+                        Spacer(minLength: 8)
+                        Text(rootReply.postedAt, format: .relative(presentation: .named))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
                     }
                     if let location = rootReply.location, !location.isEmpty {
                         Text(location)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.48))
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.5))
+            }
+
+            BiliRichTextView(text: rootReply.content.message, emotes: rootReply.content.emotes, emoteSize: 20)
+                .font(.body)
+                .foregroundStyle(.white.opacity(0.95))
+                .multilineTextAlignment(.leading)
+
+            if !rootReply.content.pictures.isEmpty {
+                replyPicturesStrip(rootReply.content.pictures)
+            }
+
+            if rootReply.like > 0 {
+                HStack(spacing: 5) {
+                    Image(systemName: rootReply.isLiked ? "heart.fill" : "heart")
+                    Text(Format.count(rootReply.like))
+                }
+                .font(.footnote)
+                .foregroundStyle(rootReply.isLiked ? Color.pink : Color.white.opacity(0.6))
             }
         }
     }
 
     private func nestedReplyRow(_ item: Reply) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(Color.white.opacity(0.18))
-                .frame(width: 2)
-                .padding(.leading, 8)
-                .padding(.vertical, 2)
-
-            AvatarView(assetName: item.member.avatar, size: 30)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.member.uname)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(item.postedAt, format: .relative(presentation: .named))
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-
-                BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.88))
-                    .multilineTextAlignment(.leading)
-
-                if !item.content.pictures.isEmpty {
-                    replyPicturesStrip(item.content.pictures)
-                }
-
-                HStack(spacing: 12) {
-                    if item.like > 0 {
-                        HStack(spacing: 3) {
-                            Image(systemName: "heart")
-                            Text(Format.count(item.like))
-                        }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                AvatarView(assetName: item.member.avatar, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 5) {
+                        Text(item.member.uname)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(item.member.isVIP ? Color.pink : Color.white.opacity(0.92))
+                            .lineLimit(1)
+                        OfficialVerifyBadge(kind: item.member.officialVerify, font: .caption2)
+                        Spacer(minLength: 8)
+                        Text(item.postedAt, format: .relative(presentation: .named))
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.5))
                     }
                     if let location = item.location, !location.isEmpty {
                         Text(location)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.45))
                     }
                 }
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.45))
-                .padding(.top, 2)
             }
+
+            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.88))
+                .multilineTextAlignment(.leading)
+
+            if !item.content.pictures.isEmpty {
+                replyPicturesStrip(item.content.pictures)
+            }
+
+            HStack(spacing: 18) {
+                Button {
+                    Task { await toggleLikeSubReply(item) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: item.isLiked ? "heart.fill" : "heart")
+                            .font(.subheadline)
+                        Text(item.like > 0 ? Format.count(item.like) : "赞")
+                            .font(.footnote.monospacedDigit())
+                    }
+                    .foregroundStyle(item.isLiked ? Color.pink : Color.white.opacity(0.62))
+                }
+                .buttonStyle(.plain)
+
+                if let dialogID = item.dialogID, dialogID > 0 {
+                    Button {
+                        dialogRequest = ReplyDialogRequest(dialogID: dialogID, focusRPID: item.rpid)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bubble.left.and.bubble.right")
+                                .font(.caption)
+                            Text("查看回复")
+                                .font(.footnote.weight(.medium))
+                        }
+                        .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 2)
         }
     }
 
     private func replyPicturesStrip(_ urls: [URL]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(urls, id: \.self) { url in
-                    BilibiliImage(source: url.absoluteString) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.white.opacity(0.08))
+                ForEach(Array(urls.enumerated()), id: \.offset) { idx, url in
+                    Button {
+                        lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: idx)
+                    } label: {
+                        BilibiliImage(source: url.absoluteString) {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.white.opacity(0.08))
+                        }
+                        .frame(width: 88, height: 88)
+                        .clipped()
+                        .clipShape(.rect(cornerRadius: 8, style: .continuous))
                     }
-                    .frame(width: 84, height: 84)
-                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                    .buttonStyle(.plain)
                 }
             }
         }
         .padding(.top, 4)
+    }
+
+    private func toggleLikeSubReply(_ item: Reply) async {
+        guard let services, services.account.state.isAuthenticated else {
+            dismiss()
+            onRequireLogin?()
+            return
+        }
+        guard let idx = subReplies.firstIndex(where: { $0.rpid == item.rpid }) else { return }
+        let target = !subReplies[idx].isLiked
+        subReplies[idx].isLiked = target
+        subReplies[idx].like = max(0, subReplies[idx].like + (target ? 1 : -1))
+        do {
+            try await ReplyPublisher.setReplyLiked(using: services, oid: aid, type: commentType, rpid: item.rpid, liked: target)
+        } catch {
+            subReplies[idx].isLiked = !target
+            subReplies[idx].like = max(0, subReplies[idx].like + (target ? -1 : 1))
+        }
     }
 
     private func submitDraft() async {
@@ -386,6 +453,7 @@ struct ReplyDetailSheet: View {
             let posted = try await ReplyPublisher.postReply(
                 using: services,
                 oid: aid,
+                type: commentType,
                 message: finalMessage,
                 root: rootReply.rpid,
                 parent: target.rpid,
@@ -430,7 +498,7 @@ struct ReplyDetailSheet: View {
         defer { isLoading = false }
 
         do {
-            let page = try await repository.subReplies(aid: aid, rootRPID: rootReply.rpid, page: 1)
+            let page = try await fetchSubRepliesPage(page: 1)
             subReplies = page.items
             nextPage = page.next
             isEnd = page.isEnd
@@ -448,7 +516,7 @@ struct ReplyDetailSheet: View {
         guard !isLoading, !isEnd else { return }
         isLoading = true
         defer { isLoading = false }
-        if let page = try? await repository.subReplies(aid: aid, rootRPID: rootReply.rpid, page: nextPage) {
+        if let page = try? await fetchSubRepliesPage(page: nextPage) {
             let existingIDs = Set(subReplies.map(\.id))
             let fresh = page.items.filter { !existingIDs.contains($0.id) }
             subReplies.append(contentsOf: fresh)
@@ -457,6 +525,148 @@ struct ReplyDetailSheet: View {
             if let count = page.allCount {
                 totalCount = count
             }
+        }
+    }
+
+    private func fetchSubRepliesPage(page: Int) async throws -> Page<Reply> {
+        if commentType == 1 {
+            return try await repository.subReplies(aid: aid, rootRPID: rootReply.rpid, page: page)
+        }
+        guard let account = services?.account as? AccountService else {
+            throw ServiceError.unavailable
+        }
+        let api = SignedInAPI(account: account)
+        let data = try await api.request("/x/v2/reply/reply", query: [
+            "oid": String(aid),
+            "type": String(commentType),
+            "root": String(rootReply.rpid),
+            "pn": String(max(1, page)),
+            "ps": "20",
+            "sort": "1",
+        ])
+        return BilibiliVideoRepository.parseSignedInReplyPage(data, pageNum: max(1, page))
+    }
+}
+
+// MARK: - 进一步层级的「查看回复 / 对话链」可展开 Detent（自动定位到点击查看的评论）
+
+private struct ReplyDialogSheet: View {
+    @Environment(AppServices.self) private var services: AppServices?
+    @Environment(\.dismiss) private var dismiss
+
+    let oid: Int
+    let commentType: Int
+    let rootRPID: Int
+    let dialogID: Int
+    let focusRPID: Int
+    let onTapReply: (Reply) -> Void
+
+    @State private var items: [Reply] = []
+    @State private var isLoading = true
+    @State private var loadError = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading && items.isEmpty {
+                    ProgressView("加载对话中...")
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if loadError && items.isEmpty {
+                    ContentUnavailableView("加载对话失败", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                } else if items.isEmpty {
+                    ContentUnavailableView("暂无对话记录", systemImage: "bubble.left.and.bubble.right")
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(items) { item in
+                                    let isFocused = item.rpid == focusRPID
+                                    Button {
+                                        onTapReply(item)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(alignment: .top, spacing: 10) {
+                                                AvatarView(assetName: item.member.avatar, size: 32)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    HStack(spacing: 5) {
+                                                        Text(item.member.uname)
+                                                            .font(.subheadline.weight(.semibold))
+                                                            .foregroundStyle(item.member.isVIP ? Color.pink : Color.white)
+                                                        OfficialVerifyBadge(kind: item.member.officialVerify, font: .caption2)
+                                                        Spacer()
+                                                        Text(item.postedAt, format: .relative(presentation: .named))
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.white.opacity(0.5))
+                                                    }
+                                                    if let loc = item.location, !loc.isEmpty {
+                                                        Text(loc)
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.white.opacity(0.45))
+                                                    }
+                                                }
+                                            }
+                                            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.white.opacity(0.92))
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 12)
+                                        .background(isFocused ? Color.accentColor.opacity(0.16) : Color.clear)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .id(item.rpid)
+
+                                    Divider().overlay(Color.white.opacity(0.08))
+                                }
+                            }
+                        }
+                        .onAppear {
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(80))
+                                withAnimation(.snappy) {
+                                    proxy.scrollTo(focusRPID, anchor: .center)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .background(Color(.systemBackground))
+            .navigationTitle("查看对话")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task {
+            await loadDialog()
+        }
+    }
+
+    private func loadDialog() async {
+        isLoading = true
+        loadError = false
+        defer { isLoading = false }
+        do {
+            items = try await ReplyPublisher.fetchDialog(
+                using: services,
+                oid: oid,
+                type: commentType,
+                root: rootRPID,
+                dialog: dialogID
+            )
+        } catch {
+            loadError = true
         }
     }
 }

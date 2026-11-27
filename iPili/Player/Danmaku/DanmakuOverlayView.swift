@@ -34,7 +34,9 @@ struct DanmakuOverlayView: View {
 
             Canvas { context, size in
                 guard canRender else { return }
-                let trackHeight = DanmakuController.trackHeight
+                let trackHeight = danmakuController.effectiveTrackHeight
+                let opacity = max(0.1, min(1.0, danmakuController.preferences.danmakuOpacity))
+                let showVIPColorful = danmakuController.preferences.danmakuShowVIPColorful
 
                 for sprite in danmakuController.activeSprites {
                     let elapsed = mediaTime - sprite.spawnMediaTime
@@ -58,14 +60,27 @@ struct DanmakuOverlayView: View {
                         y = size.height - 24 - CGFloat(sprite.track) * trackHeight - trackHeight / 2
                     }
 
-                    let color = Self.swiftUIColor(fromRGB: sprite.colorRGB)
                     let font = Font.system(size: sprite.fontSize, weight: .semibold)
-
-                    let shadowText = Text(sprite.content).font(font).foregroundStyle(Color.black.opacity(0.72))
-                    let mainText = Text(sprite.content).font(font).foregroundStyle(color.opacity(0.92))
-
+                    let shadowText = Text(sprite.content).font(font).foregroundStyle(Color.black.opacity(0.72 * opacity))
                     context.draw(shadowText, at: CGPoint(x: x + 1, y: y + 1), anchor: .center)
-                    context.draw(mainText, at: CGPoint(x: x, y: y), anchor: .center)
+
+                    if sprite.isVIPColorful && showVIPColorful {
+                        let vipGradient = LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.45, blue: 0.72).opacity(opacity),
+                                Color(red: 1.0, green: 0.78, blue: 0.30).opacity(opacity),
+                                Color(red: 0.56, green: 0.85, blue: 1.0).opacity(opacity),
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        let vipText = Text(sprite.content).font(font).foregroundStyle(vipGradient)
+                        context.draw(vipText, at: CGPoint(x: x, y: y), anchor: .center)
+                    } else {
+                        let color = Self.swiftUIColor(fromRGB: sprite.colorRGB)
+                        let mainText = Text(sprite.content).font(font).foregroundStyle(color.opacity(opacity))
+                        context.draw(mainText, at: CGPoint(x: x, y: y), anchor: .center)
+                    }
                 }
             }
             .onChange(of: timeline.date) { _, newDate in

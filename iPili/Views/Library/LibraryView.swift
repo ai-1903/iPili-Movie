@@ -19,6 +19,7 @@ struct LibraryView: View {
 
     @State private var recentCollections: [RecentCollectionCard] = []
     @State private var isLoadingRecent = false
+    @State private var editingFolder: FavoriteFolder?
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 14, alignment: .top),
@@ -95,6 +96,21 @@ struct LibraryView: View {
                                         recentCardView(card)
                                     }
                                     .buttonStyle(.plain)
+                                    .contextMenu {
+                                        switch card.source {
+                                        case .favoriteFolder(let folder):
+                                            Button("编辑", systemImage: "pencil") {
+                                                editingFolder = folder
+                                            }
+                                            Button("删除", systemImage: "trash", role: .destructive) {
+                                                Task { await deleteRecentCard(card) }
+                                            }
+                                        case .subscription:
+                                            Button("删除", systemImage: "trash", role: .destructive) {
+                                                Task { await deleteRecentCard(card) }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -129,10 +145,15 @@ struct LibraryView: View {
                 }
             }
             .refreshable {
-                await loadRecent()
+                await Task { await loadRecent() }.value
             }
             .task(id: services.accountGeneration) {
                 await loadRecent()
+            }
+            .sheet(item: $editingFolder) { folder in
+                FavoriteFolderEditorSheet(folder: folder) {
+                    Task { await loadRecent() }
+                }
             }
         }
     }
@@ -209,6 +230,30 @@ struct LibraryView: View {
             recentCollections = cards
         }
     }
+
+    private func deleteRecentCard(_ card: RecentCollectionCard) async {
+        do {
+            switch card.source {
+            case .favoriteFolder(let folder):
+                try await services.interactions.deleteFavoriteFolder(id: folder.id)
+                uiState.showToast("已删除收藏夹")
+            case .subscription(let sub):
+                try await services.subscriptions.cancelSubscription(sub)
+                uiState.showToast("已取消订阅")
+            }
+            recentCollections.removeAll { $0.id == card.id }
+        } catch {
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "操作失败"))
+        }
+    }
+}
+
+/// 判断是否为 SwiftUI / URLSession 取消错误（如 `.refreshable` 手势结束时的任务取消）。
+func isCancellationError(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+    let nsError = error as NSError
+    return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 }
 
 /// 资料库二级页通用「隐藏 TabBar + 底部展开搜索框」修饰器（采用 Apple iOS 26/27 原生 DefaultToolbarItem(kind: .search, placement: .bottomBar)）。
@@ -238,6 +283,7 @@ struct LibraryMediaRow: View {
     let coverURL: URL?
     let duration: Int?
     let isPlayable: Bool
+    var isPinned: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -249,11 +295,19 @@ struct LibraryMediaRow: View {
             .opacity(isPlayable ? 1 : 0.5)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isPlayable ? .primary : .secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                HStack(alignment: .top, spacing: 4) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.indigo)
+                            .padding(.top, 3)
+                    }
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isPlayable ? .primary : .secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
 
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)

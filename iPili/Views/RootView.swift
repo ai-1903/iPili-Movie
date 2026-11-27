@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RootView: View {
     @Environment(AppServices.self) private var services
@@ -104,6 +105,20 @@ struct RootView: View {
                 BangumiDetailView(seasonID: wrapped.id, showCloseButton: true)
             }
             .environment(playerRouter)
+        }
+        .fileExporter(
+            isPresented: Binding(
+                get: { uiState.pendingImageExport != nil },
+                set: { if !$0 { uiState.pendingImageExport = nil } }
+            ),
+            document: uiState.pendingImageExport.map { ExportableImageDocument(data: $0.data) },
+            contentType: .jpeg,
+            defaultFilename: uiState.pendingImageExport?.filename ?? "iPili_cover.jpg"
+        ) { result in
+            if case .success = result {
+                uiState.showToast("封面已保存到文件")
+            }
+            uiState.pendingImageExport = nil
         }
     }
 }
