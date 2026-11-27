@@ -12,6 +12,7 @@ struct RootView: View {
     @State private var searchText = ""
     @State private var submittedQuery = ""
     @State private var playerRouter = PlayerRouter()
+    @State private var searchHistory = SearchHistoryStore()
 
     var body: some View {
         TabView {
@@ -29,15 +30,31 @@ struct RootView: View {
             }
             Tab("搜索", systemImage: "magnifyingglass", role: .search) {
                 NavigationStack {
-                    SearchView(query: submittedQuery)
-                        .navigationTitle("搜索")
+                    SearchView(
+                        draftQuery: searchText,
+                        submittedQuery: submittedQuery,
+                        historyStore: searchHistory,
+                        onSelectHistory: { keyword in
+                            searchText = keyword
+                            submittedQuery = keyword
+                            searchHistory.record(keyword)
+                        }
+                    )
+                    .navigationTitle("搜索")
                 }
                 .searchable(text: $searchText, prompt: "搜索视频或 UP 主")
                 .onSubmit(of: .search) {
-                    submittedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    submittedQuery = trimmed
+                    if !trimmed.isEmpty {
+                        searchHistory.record(trimmed)
+                    }
                 }
                 .onChange(of: searchText) { _, newValue in
-                    if newValue.isEmpty { submittedQuery = "" }
+                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty || trimmed != submittedQuery {
+                        submittedQuery = ""
+                    }
                 }
             }
         }

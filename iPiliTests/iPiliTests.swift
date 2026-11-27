@@ -94,6 +94,27 @@ struct iPiliTests {
         #expect(BilibiliConstants.normalizedHTTPSURL(from: nil) == nil)
     }
 
+    @Test @MainActor func searchHistoryPinFilterDelete() {
+        let suiteName = "ipili.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SearchHistoryStore(defaults: defaults, storageKey: "history")
+        store.record("原神")
+        store.record("手冲咖啡")
+        store.record("SwiftUI")
+
+        #expect(store.filteredItems(matching: "").map(\.query) == ["SwiftUI", "手冲咖啡", "原神"])
+        #expect(store.filteredItems(matching: "原").map(\.query) == ["原神"])
+
+        let genshin = store.items.first(where: { $0.query == "原神" })!
+        store.togglePin(genshin)
+        #expect(store.filteredItems(matching: "").first?.query == "原神")
+
+        store.delete(genshin)
+        #expect(!store.items.contains(where: { $0.query == "原神" }))
+    }
+
     // MARK: - Protobuf Wire Test Helpers
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

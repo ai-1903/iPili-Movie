@@ -69,15 +69,22 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         return (data.result ?? []).compactMap { $0.toVideo() }
     }
 
-    // MARK: - 视频详情
+    // MARK: - 视频详情（WBI 优先，失败自动回退标准接口）
 
     func videoDetail(bvid: String) async throws -> Video {
-        let data: VideoDetailDTO = try await client.getData(
+        if let data: VideoDetailDTO = try? await client.getData(
             path: "/x/web-interface/wbi/view",
             params: ["bvid": bvid],
             signWBI: true
+        ) {
+            return data.toVideo()
+        }
+        let fallback: VideoDetailDTO = try await client.getData(
+            path: "/x/web-interface/view",
+            params: ["bvid": bvid],
+            signWBI: false
         )
-        return data.toVideo()
+        return fallback.toVideo()
     }
 
     // MARK: - UP 主名片
@@ -226,7 +233,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         return Page(items: videos, next: videos.count, isEnd: true)
     }
 
-    // MARK: - 评论区（`/x/v2/reply/main` 游标分页）
+    // MARK: - 评论区（WBI 主接口 -> 标准 main -> 分页接口多级兜底）
 
     func replies(
         aid: Int,
@@ -240,7 +247,27 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         let paginationData = try JSONSerialization.data(withJSONObject: paginationDict)
         let paginationStr = String(decoding: paginationData, as: UTF8.self)
 
-        let data: ReplyMainDTO = try await client.getData(
+        let mainParams: [String: String] = [
+            "oid": String(aid),
+            "type": "1",
+            "mode": String(sort.rawValue),
+            "pagination_str": paginationStr,
+            "plat": "1",
+            "web_location": "1315875",
+        ]
+
+        // 1. 优先尝试 WBI 签名接口
+        if let data: ReplyMainDTO = try? await client.getData(
+            path: "/x/v2/reply/wbi/main",
+            params: mainParams,
+            signWBI: true,
+            includeCookie: true
+        ) {
+            return mapReplyMain(data, offsetValue: offsetValue, cursor: cursor)
+        }
+
+        // 2. 回退到非 WBI /x/v2/reply/main
+        if let data: ReplyMainDTO = try? await client.getData(
             path: "/x/v2/reply/main",
             params: [
                 "oid": String(aid),
@@ -250,8 +277,66 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             ],
             signWBI: false,
             includeCookie: false
-        )
+        ) {
+            return mapReplyMain(data, offsetValue: offsetValue, cursor: cursor)
+        }
 
+        // 3. 最终兜底：经典分页接口 /x/v2/reply
+        let pageNum = max(1, cursor + 1)
+        let legacy: ReplyLegacyDTO = try await client.getData(
+            path: "/x/v2/reply",
+            params: [
+                "oid": String(aid),
+                "type": "1",
+                "sort": sort == .hot ? "2" : "0",
+                "pn": String(pageNum),
+                "ps": "20",
+            ],
+            signWBI: false,
+            includeCookie: true
+        )
+        let items = (legacy.replies ?? []).map { $0.toReply() }
+        let total = legacy.page?.count ?? items.count
+        let isEnd = items.isEmpty || (pageNum * 20 >= total)
+        return Page(items: items, next: pageNum, isEnd: isEnd, nextOffset: nil, allCount: total)
+    }
+
+    // MARK: - 楼中楼嵌套评论（`/x/v2/reply/reply`）
+
+    func subReplies(aid: Int, rootRPID: Int, page: Int) async throws -> Page<Reply> {
+        let safePage = max(1, page)
+        let params: [String: String] = [
+            "oid": String(aid),
+            "type": "1",
+            "root": String(rootRPID),
+            "pn": String(safePage),
+            "ps": "20",
+            "sort": "1",
+        ]
+        let data: SubReplyDTO
+        if let first: SubReplyDTO = try? await client.getData(
+            path: "/x/v2/reply/reply",
+            params: params,
+            signWBI: false,
+            includeCookie: true
+        ) {
+            data = first
+        } else {
+            data = try await client.getData(
+                path: "/x/v2/reply/reply",
+                params: params,
+                signWBI: false,
+                includeCookie: false
+            )
+        }
+        let items = (data.replies ?? []).map { $0.toReply() }
+        let total = data.page?.count ?? items.count
+        let size = data.page?.size ?? 20
+        let isEnd = items.isEmpty || (safePage * size >= total)
+        return Page(items: items, next: safePage + 1, isEnd: isEnd, allCount: total)
+    }
+
+    private func mapReplyMain(_ data: ReplyMainDTO, offsetValue: String, cursor: Int) -> Page<Reply> {
         var list: [Reply] = []
         var seen = Set<Int>()
         if offsetValue.isEmpty, let tops = data.topReplies {
@@ -616,6 +701,22 @@ private nonisolated struct ReplyPaginationDTO: Decodable, Sendable {
     }
 }
 
+private nonisolated struct ReplyLegacyDTO: Decodable, Sendable {
+    let page: ReplyPageDTO?
+    let replies: [ReplyItemDTO]?
+}
+
+private nonisolated struct SubReplyDTO: Decodable, Sendable {
+    let page: ReplyPageDTO?
+    let replies: [ReplyItemDTO]?
+}
+
+private nonisolated struct ReplyPageDTO: Decodable, Sendable {
+    let num: Int?
+    let size: Int?
+    let count: Int?
+}
+
 private nonisolated struct ReplyItemDTO: Decodable, Sendable {
     let rpid: Int
     let ctime: Int?
@@ -624,6 +725,7 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
     let member: ReplyMemberDTO?
     let content: ReplyContentDTO?
     let replyControl: ReplyControlDTO?
+    let replies: [ReplyItemDTO]?
 
     enum CodingKeys: String, CodingKey {
         case rpid
@@ -633,6 +735,7 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
         case member
         case content
         case replyControl = "reply_control"
+        case replies
     }
 
     func toReply() -> Reply {
@@ -641,21 +744,41 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
             ctime: ctime ?? 0,
             like: like ?? 0,
             member: ReplyMember(
-                mid: member?.mid ?? "0",
+                mid: member?.midString ?? "0",
                 uname: member?.uname ?? "匿名用户",
                 avatar: BilibiliConstants.normalizedHTTPSURL(from: member?.avatar)?.absoluteString
             ),
             content: ReplyContent(message: content?.message ?? ""),
             location: replyControl?.location,
-            subReplyCount: rcount ?? 0
+            subReplyCount: rcount ?? (replies?.count ?? 0),
+            previewReplies: (replies ?? []).map { $0.toReply() }
         )
     }
 }
 
 private nonisolated struct ReplyMemberDTO: Decodable, Sendable {
-    let mid: String?
+    let midString: String?
     let uname: String?
     let avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case mid
+        case uname
+        case avatar
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let str = try? container.decode(String.self, forKey: .mid) {
+            self.midString = str
+        } else if let num = try? container.decode(Int.self, forKey: .mid) {
+            self.midString = String(num)
+        } else {
+            self.midString = nil
+        }
+        self.uname = try? container.decode(String.self, forKey: .uname)
+        self.avatar = try? container.decode(String.self, forKey: .avatar)
+    }
 }
 
 private nonisolated struct ReplyContentDTO: Decodable, Sendable {

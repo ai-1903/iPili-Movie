@@ -3,11 +3,11 @@
 //  iPili
 //
 //  视频详情 / 播放器页面：
-//  - 点击视频立即进入播放器；支持竖屏与横屏全屏播放。
-//  - 左上角：返回（短按返回上一层级，长按显示路径返回菜单）、画中画、AirPlay、分享（系统分享/复制链接/复制时间点）。
-//  - 右上角：竖屏为弹幕开关；横屏展开为发送弹幕、弹幕开关、更多菜单。
-//  - 底部：小字 UP 名 + 超长渐隐滚动标题、更多（横屏展开为分辨率/倍速/字幕）、进度条、简介/相关视频/评论三按钮。
-//  - 展开面板时视频仅上移/让位，不暂停或重置播放进度，并同步自适应弹幕与字幕叠层。
+//  - 更大标准规格按钮（顶部 44pt 胶囊/圆形、面板 Tab 标准大胶囊）、分享图标视觉居中。
+//  - 展开面板时按钮紧贴视频底端（间距减半、无行背景色）；三面板保活以保留各自滚动位置，
+//    切换时按左右顺序做非线性滑动过渡（不渲染中间页）。
+//  - 加载失败页面保留左上角返回按钮，且播放流失败不阻断详情与评论区。
+//  - 点击评论弹出 Medium -> Large Detent 嵌套评论 Sheet。
 //
 
 import SwiftUI
@@ -37,8 +37,14 @@ struct VideoPlayerScreen: View {
     @State private var replyIsEnd = false
     @State private var replyTotalCount = 0
     @State private var isLoadingReplies = false
+    @State private var replyLoadError = false
 
     @State private var selectedPanel: PlayerPanelTab? = nil
+    @State private var outgoingPanel: PlayerPanelTab? = nil
+    @State private var slideDirection: CGFloat = 1
+    @State private var slideProgress: CGFloat = 1
+
+    @State private var selectedRootReply: Reply? = nil
     @State private var showControls = true
     @State private var loadError = false
     @State private var scrubbingTime: Double? = nil
@@ -55,15 +61,7 @@ struct VideoPlayerScreen: View {
                 Color.black.ignoresSafeArea()
 
                 if loadError {
-                    ContentUnavailableView {
-                        Label("加载视频失败", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text("请稍后重试")
-                    } actions: {
-                        Button("重试") { Task { await loadCurrentVideo() } }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .environment(\.colorScheme, .dark)
+                    errorView(isLandscape: isLandscape)
                 } else {
                     mainLayout(size: proxy.size, safeArea: proxy.safeAreaInsets, isLandscape: isLandscape)
                 }
@@ -86,16 +84,42 @@ struct VideoPlayerScreen: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(selectedPanel == nil)
-        .task(id: currentBVID) {
+        .task(id: router.current?.id) {
             await loadCurrentVideo()
         }
         .onDisappear {
             controller.pause()
         }
+        .sheet(item: $selectedRootReply) { root in
+            if let video {
+                ReplyDetailSheet(aid: video.aid, rootReply: root)
+            }
+        }
         .alert("发送弹幕", isPresented: $showDanmakuComposerHint) {
             Button("好的", role: .cancel) {}
         } message: {
             Text("登录后即可发送弹幕，该功能将在后续阶段接入。")
+        }
+    }
+
+    // MARK: - 加载失败页（保留左上角返回按钮）
+
+    private func errorView(isLandscape: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            ContentUnavailableView {
+                Label("加载视频失败", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("请稍后重试，或返回上一页")
+            } actions: {
+                Button("重试") { Task { await loadCurrentVideo() } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .environment(\.colorScheme, .dark)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            backPathButton
+                .padding(.horizontal, 16)
+                .padding(.top, isLandscape ? 12 : 8)
         }
     }
 
@@ -108,8 +132,8 @@ struct VideoPlayerScreen: View {
             if isLandscape || !panelOpen {
                 return size.height
             }
-            // 竖屏展开面板时，视频平滑上移到顶部区域
-            return min(size.width * 9.0 / 16.0 + 72, size.height * 0.40)
+            // 竖屏展开面板时，视频上移并收紧底端间距（使三按钮距视频底端距离减半）
+            return min(size.width * 9.0 / 16.0 + 28, size.height * 0.34)
         }()
 
         VStack(spacing: 0) {
@@ -129,12 +153,12 @@ struct VideoPlayerScreen: View {
                     }
                     .accessibilityIdentifier("player.surface")
 
-                // 2. 弹幕渲染层（位于画面之上、字幕和控件之下）
+                // 2. 弹幕渲染层
                 if !controller.isUnavailable {
                     DanmakuOverlayView(
                         playerController: controller,
                         danmakuController: danmakuController,
-                        topInset: isLandscape ? 16 : (panelOpen ? 12 : 60)
+                        topInset: isLandscape ? 16 : (panelOpen ? 10 : 64)
                     )
                 }
 
@@ -150,7 +174,7 @@ struct VideoPlayerScreen: View {
                             .padding(.vertical, 5)
                             .background(.black.opacity(0.65), in: .rect(cornerRadius: 6))
                             .padding(.horizontal, 24)
-                            .padding(.bottom, showControls ? 140 : 28)
+                            .padding(.bottom, showControls ? 148 : 28)
                     }
                     .allowsHitTesting(false)
                 }
@@ -175,15 +199,14 @@ struct VideoPlayerScreen: View {
             .frame(width: size.width, height: videoHeight)
             .clipped()
 
-            // 7. 竖屏展开面板区域（固定在视频下方）
+            // 7. 竖屏展开面板区域（无额外行背景色，按钮紧贴视频底端）
             if !isLandscape && panelOpen {
-                panelSection(isLandscape: false)
+                panelSection(isLandscape: false, containerWidth: size.width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.3), value: selectedPanel)
+        .animation(.snappy(duration: 0.3), value: panelOpen)
     }
 
     // MARK: - 控件叠层
@@ -196,12 +219,14 @@ struct VideoPlayerScreen: View {
                 .padding(.top, isLandscape ? 12 : 8)
 
             if isLandscape && panelOpen {
-                // 横屏展开面板：顶部栏下方直接固定三按钮 + 面板内容
                 panelTabsRow
                     .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                panelSection(isLandscape: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+                GeometryReader { geo in
+                    panelSection(isLandscape: true, containerWidth: geo.size.width)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer(minLength: 8)
 
@@ -220,58 +245,62 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 顶部栏
+    // MARK: - 顶部栏（标准 44pt 规格，分享图标视觉居中）
 
     private func topBar(isLandscape: Bool) -> some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                // 左上角：返回（短按返回上一层，长按显示路径返回菜单）
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
                 backPathButton
 
-                // 画中画 + AirPlay + 分享 连体胶囊
-                HStack(spacing: 14) {
+                // 画中画 + AirPlay + 分享 连体胶囊（44pt 标准高度）
+                HStack(spacing: 16) {
                     Button {
                         controller.togglePiP()
                     } label: {
                         Image(systemName: controller.isPiPActive ? "pip.exit" : "pip.enter")
-                            .font(.body.weight(.medium))
+                            .font(.system(size: 19, weight: .medium))
                             .foregroundStyle(.white.opacity(controller.isPiPPossible ? 1 : 0.5))
+                            .frame(width: 28, height: 28)
                     }
                     .accessibilityLabel("画中画")
                     .accessibilityIdentifier("player.pip")
 
                     AirPlayButton()
-                        .frame(width: 24, height: 24)
+                        .frame(width: 28, height: 28)
                         .accessibilityLabel("隔空播放")
 
                     if let video {
                         shareMenu(for: video) {
                             Image(systemName: "square.and.arrow.up")
-                                .font(.body.weight(.medium))
+                                .font(.system(size: 19, weight: .medium))
                                 .foregroundStyle(.white)
+                                .offset(y: -1.5)
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel("分享")
                     } else {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.body.weight(.medium))
+                            .font(.system(size: 19, weight: .medium))
                             .foregroundStyle(.white.opacity(0.4))
+                            .offset(y: -1.5)
+                            .frame(width: 28, height: 28)
                     }
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 40)
+                .padding(.horizontal, 16)
+                .frame(height: 44)
                 .glassEffect(.regular.interactive(), in: .capsule)
 
                 Spacer()
 
-                // 右上角：竖屏弹幕开关；横屏展开为 发送弹幕 / 弹幕开关 / 更多菜单
                 if isLandscape {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 16) {
                         Button {
                             showDanmakuComposerHint = true
                         } label: {
                             Image(systemName: "text.bubble")
-                                .font(.body.weight(.medium))
+                                .font(.system(size: 19, weight: .medium))
                                 .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel("发送弹幕")
                         .accessibilityIdentifier("player.sendDanmaku")
@@ -280,12 +309,12 @@ struct VideoPlayerScreen: View {
 
                         moreMenuButton(asIconOnly: true)
                     }
-                    .padding(.horizontal, 14)
-                    .frame(height: 40)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
                     .glassEffect(.regular.interactive(), in: .capsule)
                 } else {
                     danmakuToggleButton
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
             }
@@ -338,9 +367,9 @@ struct VideoPlayerScreen: View {
             }
         } label: {
             Image(systemName: router.previousEntries.isEmpty ? "xmark" : "chevron.backward")
-                .font(.body.weight(.semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
         } primaryAction: {
             router.pop()
@@ -354,8 +383,9 @@ struct VideoPlayerScreen: View {
             controller.isDanmakuEnabled.toggle()
         } label: {
             Image(systemName: "quote.bubble")
-                .font(.body.weight(.medium))
+                .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(controller.isDanmakuEnabled ? Color.white : Color.white.opacity(0.38))
+                .frame(width: 28, height: 28)
         }
         .accessibilityLabel(controller.isDanmakuEnabled ? "关闭弹幕" : "打开弹幕")
         .accessibilityIdentifier("player.danmakuToggle")
@@ -372,7 +402,7 @@ struct VideoPlayerScreen: View {
                     Image(systemName: "gobackward.10")
                         .font(.title2.weight(.medium))
                         .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
+                        .frame(width: 54, height: 54)
                 }
                 .glassEffect(.regular.interactive(), in: .circle)
                 .accessibilityLabel("快退 10 秒")
@@ -383,12 +413,12 @@ struct VideoPlayerScreen: View {
                     if controller.isSwitchingQuality {
                         ProgressView()
                             .tint(.white)
-                            .frame(width: 72, height: 72)
+                            .frame(width: 74, height: 74)
                     } else {
                         Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                             .font(.largeTitle)
                             .foregroundStyle(.white)
-                            .frame(width: 72, height: 72)
+                            .frame(width: 74, height: 74)
                     }
                 }
                 .glassEffect(.regular.interactive(), in: .circle)
@@ -401,7 +431,7 @@ struct VideoPlayerScreen: View {
                     Image(systemName: "goforward.10")
                         .font(.title2.weight(.medium))
                         .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
+                        .frame(width: 54, height: 54)
                 }
                 .glassEffect(.regular.interactive(), in: .circle)
                 .accessibilityLabel("快进 10 秒")
@@ -438,39 +468,40 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    /// 横屏右下角：分辨率、倍速、字幕三枚按钮胶囊。
     private var landscapeBottomTrailingControls: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             qualityMenu {
                 Image(systemName: "sparkles.tv")
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
             }
             .accessibilityLabel("清晰度")
             .accessibilityIdentifier("player.quality")
 
             speedMenu {
                 Image(systemName: "gauge.with.needle")
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
             }
             .accessibilityLabel("倍速")
             .accessibilityIdentifier("player.speed")
 
             subtitleMenu {
                 Image(systemName: "captions.bubble")
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(controller.selectedSubtitleID != nil ? Color.white : Color.white.opacity(0.5))
+                    .frame(width: 28, height: 28)
             }
             .accessibilityLabel("字幕")
             .accessibilityIdentifier("player.subtitle")
         }
-        .padding(.horizontal, 14)
-        .frame(height: 40)
+        .padding(.horizontal, 16)
+        .frame(height: 44)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    /// 竖屏右下角 / 横屏右上角更多菜单：包含分辨率、倍速、字幕。
     @ViewBuilder
     private func moreMenuButton(asIconOnly: Bool) -> some View {
         Menu {
@@ -480,13 +511,14 @@ struct VideoPlayerScreen: View {
         } label: {
             if asIconOnly {
                 Image(systemName: "gear")
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
             } else {
                 Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
         }
@@ -601,22 +633,20 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 固定三按钮（简介 / 相关视频 / 评论）
+    // MARK: - 固定三按钮（更大标准规格、无行背景色、支持左右非线性滑动切换）
 
     private var panelTabsRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             ForEach(PlayerPanelTab.allCases) { tab in
                 let isSelected = selectedPanel == tab
                 Button {
-                    withAnimation(.snappy(duration: 0.28)) {
-                        selectedPanel = isSelected ? nil : tab
-                    }
+                    selectPanelTab(tab)
                 } label: {
                     Text(tab.rawValue)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(isSelected ? .black : .white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
                         .background {
                             if isSelected {
                                 Capsule().fill(.white)
@@ -631,70 +661,141 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 展开面板内容
+    private func selectPanelTab(_ tab: PlayerPanelTab) {
+        if selectedPanel == tab {
+            withAnimation(.snappy(duration: 0.28)) {
+                selectedPanel = nil
+                outgoingPanel = nil
+                slideProgress = 1
+            }
+            return
+        }
+
+        if let old = selectedPanel {
+            // 仅判定左右关系（不渲染中间页）
+            outgoingPanel = old
+            slideDirection = tab.orderIndex > old.orderIndex ? 1 : -1
+            slideProgress = 0
+            selectedPanel = tab
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.34)) {
+                slideProgress = 1
+            }
+        } else {
+            outgoingPanel = nil
+            slideProgress = 1
+            withAnimation(.snappy(duration: 0.28)) {
+                selectedPanel = tab
+            }
+        }
+    }
+
+    // MARK: - 展开面板内容（三面板同时挂载以保留各自滚动位置，切换时仅左右滑动当前与离场面板）
 
     @ViewBuilder
-    private func panelSection(isLandscape: Bool) -> some View {
+    private func panelSection(isLandscape: Bool, containerWidth: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isLandscape {
                 panelTabsRow
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
             }
 
-            if let video, let panel = selectedPanel {
-                switch panel {
-                case .info:
-                    PlayerInfoPanel(
-                        video: video,
-                        memberCard: memberCard,
-                        relation: $relation,
-                        currentCID: currentCID,
-                        isLandscape: isLandscape,
-                        onRestart: { controller.restartFromBeginning() },
-                        onSelectPage: { page in
-                            Task { await switchPage(page) }
-                        }
-                    )
-                case .related:
-                    PlayerRelatedPanel(
-                        videos: relatedVideos,
-                        isLoadingMore: isLoadingRelated,
-                        isEnd: relatedIsEnd,
-                        isLandscape: isLandscape,
-                        onSelect: { nextVideo in
-                            router.push(nextVideo)
-                        },
-                        onLoadMore: {
-                            Task { await loadMoreRelated() }
-                        }
-                    )
-                case .comments:
-                    PlayerCommentsPanel(
-                        video: video,
-                        currentPage: currentPageNumber,
-                        currentTime: controller.currentTime,
-                        relation: $relation,
-                        replies: replies,
-                        totalCount: replyTotalCount,
-                        sortMode: replySort,
-                        isLoadingMore: isLoadingReplies,
-                        isEnd: replyIsEnd,
-                        onChangeSort: { newSort in
-                            guard newSort != replySort else { return }
-                            replySort = newSort
-                            Task { await reloadReplies() }
-                        },
-                        onCopyLink: { urlString in
-                            copyAndToast(urlString, message: "已复制链接")
-                        },
-                        onLoadMore: {
-                            Task { await loadMoreReplies() }
-                        }
-                    )
+            if let video {
+                ZStack {
+                    panelPage(tab: .info, width: containerWidth) {
+                        PlayerInfoPanel(
+                            video: video,
+                            memberCard: memberCard,
+                            relation: $relation,
+                            currentCID: currentCID,
+                            isLandscape: isLandscape,
+                            onRestart: { controller.restartFromBeginning() },
+                            onSelectPage: { page in
+                                Task { await switchPage(page) }
+                            }
+                        )
+                    }
+
+                    panelPage(tab: .related, width: containerWidth) {
+                        PlayerRelatedPanel(
+                            videos: relatedVideos,
+                            isLoadingMore: isLoadingRelated,
+                            isEnd: relatedIsEnd,
+                            isLandscape: isLandscape,
+                            onSelect: { nextVideo in
+                                router.push(nextVideo)
+                            },
+                            onLoadMore: {
+                                Task { await loadMoreRelated() }
+                            }
+                        )
+                    }
+
+                    panelPage(tab: .comments, width: containerWidth) {
+                        PlayerCommentsPanel(
+                            video: video,
+                            currentPage: currentPageNumber,
+                            currentTime: controller.currentTime,
+                            relation: $relation,
+                            replies: replies,
+                            totalCount: replyTotalCount,
+                            sortMode: replySort,
+                            isLoadingMore: isLoadingReplies,
+                            isEnd: replyIsEnd,
+                            loadError: replyLoadError,
+                            onChangeSort: { newSort in
+                                guard newSort != replySort else { return }
+                                replySort = newSort
+                                Task { await reloadReplies() }
+                            },
+                            onCopyLink: { urlString in
+                                copyAndToast(urlString, message: "已复制链接")
+                            },
+                            onRetry: {
+                                Task { await reloadReplies() }
+                            },
+                            onSelectReply: { reply in
+                                selectedRootReply = reply
+                            },
+                            onLoadMore: {
+                                Task { await loadMoreReplies() }
+                            }
+                        )
+                    }
                 }
+                .id(video.bvid)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
         }
+    }
+
+    @ViewBuilder
+    private func panelPage<Content: View>(tab: PlayerPanelTab, width: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        let isIncoming = selectedPanel == tab
+        let isOutgoing = outgoingPanel == tab && slideProgress < 0.999 && selectedPanel != tab
+        let xOffset: CGFloat = {
+            if isIncoming {
+                return slideDirection * (1 - slideProgress) * width
+            }
+            if isOutgoing {
+                return -slideDirection * slideProgress * width
+            }
+            return 0
+        }()
+        let opacity: Double = {
+            if isIncoming { return Double(0.15 + 0.85 * slideProgress) }
+            if isOutgoing { return Double(1 - slideProgress) }
+            return 0
+        }()
+
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(x: xOffset)
+            .opacity(opacity)
+            .allowsHitTesting(isIncoming)
+            .accessibilityHidden(!isIncoming)
     }
 
     private var unavailableOverlay: some View {
@@ -710,10 +811,12 @@ struct VideoPlayerScreen: View {
         .accessibilityIdentifier("player.unavailable")
     }
 
-    // MARK: - 数据加载（切换视频时重置列表游标，展开面板不触发重新加载）
+    // MARK: - 数据加载（切换视频时重置列表游标，播放流与评论错误彼此隔离）
 
     private func loadCurrentVideo() async {
-        guard !currentBVID.isEmpty else { return }
+        let targetBVID = currentBVID
+        guard !targetBVID.isEmpty else { return }
+
         loadError = false
         relatedVideos = []
         relatedCursor = 0
@@ -723,48 +826,81 @@ struct VideoPlayerScreen: View {
         replyNextOffset = nil
         replyIsEnd = false
         replyTotalCount = 0
+        replyLoadError = false
+        isLoadingReplies = true
+        selectedRootReply = nil
 
         do {
-            let loadedVideo = try await repository.videoDetail(bvid: currentBVID)
+            let loadedVideo = try await repository.videoDetail(bvid: targetBVID)
+            guard currentBVID == targetBVID else { return }
             video = loadedVideo
             let initialCID = loadedVideo.pages.first?.cid ?? loadedVideo.cid
             currentCID = initialCID
             currentPageNumber = loadedVideo.pages.count > 1 ? (loadedVideo.pages.first?.page ?? 1) : nil
 
-            // 启动弹幕分片拉取
             danmakuController.configure(cid: initialCID, repository: repository)
 
-            async let info = repository.playInfo(bvid: currentBVID, cid: initialCID, quality: nil)
+            async let infoResult: Result<PlayInfo, Error> = {
+                do { return .success(try await repository.playInfo(bvid: targetBVID, cid: initialCID, quality: nil)) }
+                catch { return .failure(error) }
+            }()
             async let card = repository.memberCard(mid: loadedVideo.owner.mid)
-            async let rel = repository.videoRelation(bvid: currentBVID)
-            async let firstRelated = repository.relatedVideos(bvid: currentBVID, cursor: 0)
-            async let firstReplies = repository.replies(
-                aid: loadedVideo.aid,
-                bvid: currentBVID,
-                sort: replySort,
-                cursor: 0,
-                nextOffset: nil
-            )
+            async let rel = repository.videoRelation(bvid: targetBVID)
+            async let firstRelated = repository.relatedVideos(bvid: targetBVID, cursor: 0)
+            async let firstRepliesResult: Result<Page<Reply>, Error> = {
+                do {
+                    return .success(try await repository.replies(
+                        aid: loadedVideo.aid,
+                        bvid: targetBVID,
+                        sort: replySort,
+                        cursor: 0,
+                        nextOffset: nil
+                    ))
+                } catch {
+                    return .failure(error)
+                }
+            }()
 
-            let playInfo = try await info
-            controller.load(bvid: currentBVID, cid: initialCID, info: playInfo)
+            switch await infoResult {
+            case .success(let playInfo):
+                guard currentBVID == targetBVID else { return }
+                controller.load(bvid: targetBVID, cid: initialCID, info: playInfo)
+            case .failure:
+                guard currentBVID == targetBVID else { return }
+                // 播放流获取失败时不阻断整页，仅在播放区展示不可用状态
+                controller.load(
+                    bvid: targetBVID,
+                    cid: initialCID,
+                    info: PlayInfo(url: nil, cid: initialCID, quality: 80, acceptQuality: [], acceptDesc: [], subtitles: [])
+                )
+            }
 
             memberCard = try? await card
             relation = (try? await rel) ?? VideoRelation()
 
-            if let relPage = try? await firstRelated {
+            if let relPage = try? await firstRelated, currentBVID == targetBVID {
                 relatedVideos = relPage.items
                 relatedCursor = relPage.next
                 relatedIsEnd = relPage.isEnd
             }
-            if let repPage = try? await firstReplies {
+
+            switch await firstRepliesResult {
+            case .success(let repPage):
+                guard currentBVID == targetBVID else { return }
                 replies = repPage.items
                 replyCursor = repPage.next
                 replyNextOffset = repPage.nextOffset
                 replyIsEnd = repPage.isEnd
                 replyTotalCount = repPage.allCount ?? repPage.items.count
+                replyLoadError = false
+            case .failure:
+                guard currentBVID == targetBVID else { return }
+                replyLoadError = true
             }
+            isLoadingReplies = false
         } catch {
+            guard currentBVID == targetBVID else { return }
+            isLoadingReplies = false
             loadError = true
         }
     }
@@ -781,24 +917,31 @@ struct VideoPlayerScreen: View {
 
     private func reloadReplies() async {
         guard let video else { return }
+        let targetBVID = currentBVID
         isLoadingReplies = true
+        replyLoadError = false
         defer { isLoadingReplies = false }
         replies = []
         replyCursor = 0
         replyNextOffset = nil
         replyIsEnd = false
-        if let page = try? await repository.replies(
-            aid: video.aid,
-            bvid: currentBVID,
-            sort: replySort,
-            cursor: 0,
-            nextOffset: nil
-        ) {
+        do {
+            let page = try await repository.replies(
+                aid: video.aid,
+                bvid: targetBVID,
+                sort: replySort,
+                cursor: 0,
+                nextOffset: nil
+            )
+            guard currentBVID == targetBVID else { return }
             replies = page.items
             replyCursor = page.next
             replyNextOffset = page.nextOffset
             replyIsEnd = page.isEnd
             if let total = page.allCount { replyTotalCount = total }
+        } catch {
+            guard currentBVID == targetBVID else { return }
+            replyLoadError = true
         }
     }
 
@@ -815,15 +958,16 @@ struct VideoPlayerScreen: View {
 
     private func loadMoreReplies() async {
         guard !isLoadingReplies, !replyIsEnd, let video else { return }
+        let targetBVID = currentBVID
         isLoadingReplies = true
         defer { isLoadingReplies = false }
         if let page = try? await repository.replies(
             aid: video.aid,
-            bvid: currentBVID,
+            bvid: targetBVID,
             sort: replySort,
             cursor: replyCursor,
             nextOffset: replyNextOffset
-        ) {
+        ), currentBVID == targetBVID {
             let existingIDs = Set(replies.map(\.id))
             let fresh = page.items.filter { !existingIDs.contains($0.id) }
             replies.append(contentsOf: fresh)

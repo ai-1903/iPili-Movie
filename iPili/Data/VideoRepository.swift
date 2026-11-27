@@ -23,6 +23,7 @@ nonisolated protocol VideoRepository: Sendable {
     func danmakuSegment(cid: Int, segmentIndex: Int) async throws -> [DanmakuItem]
     func relatedVideos(bvid: String, cursor: Int) async throws -> Page<Video>
     func replies(aid: Int, bvid: String, sort: ReplySortMode, cursor: Int, nextOffset: String?) async throws -> Page<Reply>
+    func subReplies(aid: Int, rootRPID: Int, page: Int) async throws -> Page<Reply>
 }
 
 /// 本地示例数据实现，Preview 与 UI 测试（`-useSampleData`）共用。
@@ -93,6 +94,27 @@ nonisolated struct SampleVideoRepository: VideoRepository {
         let slice = Array(sorted.dropFirst(cursor).prefix(Self.replyPageSize))
         let next = cursor + slice.count
         return Page(items: slice, next: next, isEnd: next >= sorted.count, allCount: sorted.count)
+    }
+
+    func subReplies(aid: Int, rootRPID: Int, page: Int) async throws -> Page<Reply> {
+        guard page == 1 else { return Page(items: [], next: page, isEnd: true) }
+        let sample = [
+            Reply(
+                rpid: rootRPID * 10 + 1,
+                ctime: Int(Date().timeIntervalSince1970 - 1800),
+                like: 5,
+                member: ReplyMember(mid: "101", uname: "阿月", avatar: "avatar_01"),
+                content: ReplyContent(message: "同感，这段氛围感拉满了！")
+            ),
+            Reply(
+                rpid: rootRPID * 10 + 2,
+                ctime: Int(Date().timeIntervalSince1970 - 900),
+                like: 2,
+                member: ReplyMember(mid: "106", uname: "代码与咖啡", avatar: "avatar_05"),
+                content: ReplyContent(message: "谢谢支持，后面会继续更新的。")
+            ),
+        ]
+        return Page(items: sample, next: 2, isEnd: true, allCount: sample.count)
     }
 }
 

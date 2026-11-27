@@ -153,6 +153,7 @@ nonisolated struct Reply: Identifiable, Hashable, Sendable {
     let content: ReplyContent
     var location: String? = nil
     var subReplyCount: Int = 0
+    var previewReplies: [Reply] = []
 
     var id: Int { rpid }
     var postedAt: Date { Date(timeIntervalSince1970: TimeInterval(ctime)) }

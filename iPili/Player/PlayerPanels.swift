@@ -2,7 +2,8 @@
 //  PlayerPanels.swift
 //  iPili
 //
-//  播放器底部展开面板：简介（含多 P 选集）、相关视频（流加载）、评论（含五连按钮、排序切换与流加载）。
+//  播放器底部展开面板：简介（含多 P 选集）、相关视频（流加载）、
+//  评论（点赞投币收藏随内容滚动不置顶、排序切换、错误重试、点击展开嵌套楼中楼）。
 //
 
 import SwiftUI
@@ -13,6 +14,14 @@ enum PlayerPanelTab: String, CaseIterable, Identifiable {
     case comments = "评论"
 
     var id: String { rawValue }
+
+    var orderIndex: Int {
+        switch self {
+        case .info: return 0
+        case .related: return 1
+        case .comments: return 2
+        }
+    }
 }
 
 // MARK: - 简介面板
@@ -48,12 +57,10 @@ struct PlayerInfoPanel: View {
 
             metadataLine
 
-            // 多 P 选集条（仅当视频包含多个分 P 时展示）
             if video.pages.count > 1 {
                 pagesSection
             }
 
-            // 竖屏显示 UP 信息区域
             if let card = memberCard {
                 upInfoRow(card: card)
             } else {
@@ -61,7 +68,6 @@ struct PlayerInfoPanel: View {
                                            face: video.owner.face, follower: 0, archiveCount: 0))
             }
 
-            // 「从头开始」靠左，右侧预留一个按钮位
             HStack(spacing: 12) {
                 restartButton
                     .frame(maxWidth: .infinity)
@@ -73,7 +79,6 @@ struct PlayerInfoPanel: View {
         }
     }
 
-    /// 横屏状态下：左侧额外显示封面，中间为标题+可展开详情+元信息+分P，右侧为「从头开始」按钮（下方预留槽位）；不显示 UP 信息区域。
     private var landscapeLayout: some View {
         HStack(alignment: .top, spacing: 18) {
             CoverView(assetName: video.pic)
@@ -171,11 +176,20 @@ struct PlayerInfoPanel: View {
             HStack(spacing: 12) { metadataItems }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 12) {
-                    Label(Format.duration(TimeInterval(video.duration)), systemImage: "clock")
-                    Label(Format.count(video.stat.view), systemImage: "play.circle")
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock")
+                        Text(Format.duration(TimeInterval(video.duration)))
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.circle")
+                        Text(Format.count(video.stat.view))
+                    }
                 }
                 HStack(spacing: 12) {
-                    Label(Format.count(video.stat.danmaku), systemImage: "quote.bubble")
+                    HStack(spacing: 4) {
+                        Image(systemName: "quote.bubble")
+                        Text(Format.count(video.stat.danmaku))
+                    }
                     Text(video.publishedAt, format: .relative(presentation: .named))
                 }
             }
@@ -186,9 +200,18 @@ struct PlayerInfoPanel: View {
 
     @ViewBuilder
     private var metadataItems: some View {
-        Label(Format.duration(TimeInterval(video.duration)), systemImage: "clock").fixedSize()
-        Label(Format.count(video.stat.view), systemImage: "play.circle").fixedSize()
-        Label(Format.count(video.stat.danmaku), systemImage: "quote.bubble").fixedSize()
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+            Text(Format.duration(TimeInterval(video.duration)))
+        }.fixedSize()
+        HStack(spacing: 4) {
+            Image(systemName: "play.circle")
+            Text(Format.count(video.stat.view))
+        }.fixedSize()
+        HStack(spacing: 4) {
+            Image(systemName: "quote.bubble")
+            Text(Format.count(video.stat.danmaku))
+        }.fixedSize()
         Text(video.publishedAt, format: .relative(presentation: .named)).fixedSize()
     }
 
@@ -361,7 +384,7 @@ struct PlayerRelatedPanel: View {
     }
 }
 
-// MARK: - 评论面板（含五个互动按钮、排序切换与流加载）
+// MARK: - 评论面板（互动栏随滚动不置顶、排序切换、重试、点击展开嵌套楼中楼）
 
 struct PlayerCommentsPanel: View {
     let video: Video
@@ -373,82 +396,111 @@ struct PlayerCommentsPanel: View {
     let sortMode: ReplySortMode
     let isLoadingMore: Bool
     let isEnd: Bool
+    let loadError: Bool
     let onChangeSort: (ReplySortMode) -> Void
     let onCopyLink: (String) -> Void
+    let onRetry: () -> Void
+    let onSelectReply: (Reply) -> Void
     let onLoadMore: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            interactionBar
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-            Divider().overlay(Color.white.opacity(0.14))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                // 1. 互动按钮行放入 ScrollView 内，随内容自然滚动（不置顶）
+                interactionBar
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
 
-            // 评论数与排序切换栏
-            HStack {
-                Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                Spacer()
-                HStack(spacing: 4) {
-                    ForEach(ReplySortMode.allCases) { mode in
-                        Button {
-                            onChangeSort(mode)
-                        } label: {
-                            Text(mode.title)
-                                .font(.caption.weight(sortMode == mode ? .semibold : .regular))
-                                .foregroundStyle(sortMode == mode ? .white : .white.opacity(0.5))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(
-                                    sortMode == mode ? Color.white.opacity(0.16) : Color.clear,
-                                    in: .capsule
-                                )
+                Divider().overlay(Color.white.opacity(0.14))
+
+                // 2. 评论数与排序切换栏
+                HStack {
+                    Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach(ReplySortMode.allCases) { mode in
+                            Button {
+                                onChangeSort(mode)
+                            } label: {
+                                Text(mode.title)
+                                    .font(.caption.weight(sortMode == mode ? .semibold : .regular))
+                                    .foregroundStyle(sortMode == mode ? .white : .white.opacity(0.5))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        sortMode == mode ? Color.white.opacity(0.16) : Color.clear,
+                                        in: .capsule
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
 
-            if replies.isEmpty && !isLoadingMore {
-                ContentUnavailableView("暂无评论", systemImage: "text.bubble",
-                                       description: Text("这个视频还没有评论"))
-                    .environment(\.colorScheme, .dark)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(replies) { reply in
-                            replyRow(reply)
-                                .onAppear {
-                                    if reply.id == replies.last?.id && !isEnd { onLoadMore() }
-                                }
-                            Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 48)
-                        }
-                        if isLoadingMore {
-                            ProgressView("加载更多评论...")
-                                .tint(.white)
-                                .foregroundStyle(.white.opacity(0.7))
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                        } else if isEnd && !replies.isEmpty {
-                            Text("已显示全部 \(max(totalCount, replies.count)) 条评论")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.45))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                        }
+                // 3. 评论列表内容
+                if loadError && replies.isEmpty {
+                    ContentUnavailableView {
+                        Label("加载评论失败", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text("请检查网络后重试")
+                    } actions: {
+                        Button("重试", action: onRetry)
+                            .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .environment(\.colorScheme, .dark)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                } else if isLoadingMore && replies.isEmpty {
+                    ProgressView("加载评论中...")
+                        .tint(.white)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
+                } else if replies.isEmpty {
+                    ContentUnavailableView("暂无评论", systemImage: "text.bubble",
+                                           description: Text("这个视频还没有评论"))
+                        .environment(\.colorScheme, .dark)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                } else {
+                    ForEach(replies) { reply in
+                        Button {
+                            onSelectReply(reply)
+                        } label: {
+                            replyRow(reply)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .onAppear {
+                            if reply.id == replies.last?.id && !isEnd { onLoadMore() }
+                        }
+                        Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
+                    }
+
+                    if isLoadingMore {
+                        ProgressView("加载更多评论...")
+                            .tint(.white)
+                            .foregroundStyle(.white.opacity(0.7))
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    } else if isEnd && !replies.isEmpty {
+                        Text("已显示全部 \(max(totalCount, replies.count)) 条评论")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.45))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
                 }
             }
         }
     }
 
-    /// 评论区域上方五个按钮：点赞、点踩、投币、收藏、分享。
     private var interactionBar: some View {
         HStack(spacing: 0) {
             actionButton(
@@ -560,10 +612,17 @@ struct PlayerCommentsPanel: View {
 
                 HStack(spacing: 12) {
                     if reply.like > 0 {
-                        Label(Format.count(reply.like), systemImage: "heart")
+                        HStack(spacing: 3) {
+                            Image(systemName: "heart")
+                            Text(Format.count(reply.like))
+                        }
                     }
                     if reply.subReplyCount > 0 {
-                        Label("\(reply.subReplyCount) 条回复", systemImage: "bubble.right")
+                        HStack(spacing: 3) {
+                            Image(systemName: "bubble.right")
+                            Text("\(reply.subReplyCount) 条回复")
+                        }
+                        .foregroundStyle(Color.accentColor.opacity(0.9))
                     }
                     if let location = reply.location, !location.isEmpty {
                         Text(location)
@@ -572,6 +631,34 @@ struct PlayerCommentsPanel: View {
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
                 .padding(.top, 2)
+
+                // 若接口返回了楼中楼预览，展示紧凑预览卡片，点击整条评论即可展开 Sheet
+                if !reply.previewReplies.isEmpty || reply.subReplyCount > 0 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(reply.previewReplies.prefix(2)) { sub in
+                            (Text("\(sub.member.uname)：").fontWeight(.medium).foregroundStyle(.white.opacity(0.75))
+                             + Text(sub.content.message).foregroundStyle(.white.opacity(0.65)))
+                                .font(.caption)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        if reply.subReplyCount > 0 {
+                            HStack(spacing: 2) {
+                                Text("共 \(reply.subReplyCount) 条回复")
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.top, 1)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 8))
+                    .padding(.top, 4)
+                }
             }
         }
         .accessibilityElement(children: .combine)

@@ -61,8 +61,16 @@ struct VideoStatsView: View {
     let danmakuCount: Int
 
     @ViewBuilder private var items: some View {
-        Label(Format.count(playCount), systemImage: "play.circle").fixedSize()
-        Label(Format.count(danmakuCount), systemImage: "quote.bubble").fixedSize()
+        HStack(spacing: 4) {
+            Image(systemName: "play.circle")
+            Text(Format.count(playCount))
+        }
+        .fixedSize()
+        HStack(spacing: 4) {
+            Image(systemName: "quote.bubble")
+            Text(Format.count(danmakuCount))
+        }
+        .fixedSize()
     }
 
     var body: some View {
