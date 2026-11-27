@@ -25,20 +25,20 @@ struct VideoCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CoverView(assetName: video.coverAsset, duration: video.duration)
+            CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
             HStack(alignment: .top, spacing: 10) {
-                AvatarView(assetName: video.uploader.avatarAsset, size: 36)
+                AvatarView(assetName: video.owner.face, size: 36)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(video.title)
                         .font(.headline)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
-                    Text(video.uploader.name)
+                    Text(video.owner.name)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     HStack(spacing: 12) {
-                        VideoStatsView(playCount: video.playCount, danmakuCount: video.danmakuCount)
+                        VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
                         Text(video.publishedAt, format: .relative(presentation: .named))
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -47,32 +47,32 @@ struct VideoCard: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(video.title)，\(video.uploader.name)，时长 \(Format.duration(video.duration))")
+        .accessibilityLabel("\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
     }
 }
 
-/// 搜索结果 / 相关视频横向行。
+/// 搜索结果横向行。
 struct VideoRow: View {
     let video: Video
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            CoverView(assetName: video.coverAsset, duration: video.duration)
+            CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
                 .frame(width: 148)
             VStack(alignment: .leading, spacing: 4) {
                 Text(video.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                Text(video.uploader.name)
+                Text(video.owner.name)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                VideoStatsView(playCount: video.playCount, danmakuCount: video.danmakuCount)
+                VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
             }
             Spacer(minLength: 0)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(video.title)，\(video.uploader.name)，时长 \(Format.duration(video.duration))")
+        .accessibilityLabel("\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
     }
 }
 

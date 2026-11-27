@@ -11,6 +11,7 @@ struct SearchView: View {
     /// 已提交的关键词；空串表示尚未搜索。
     let query: String
     @Environment(\.videoRepository) private var repository
+    @Environment(PlayerRouter.self) private var playerRouter
     @State private var state: LoadState<[Video]> = .loaded([])
 
     var body: some View {
@@ -24,9 +25,12 @@ struct SearchView: View {
                         ContentUnavailableView.search(text: query)
                     } else {
                         List(videos) { video in
-                            NavigationLink(value: AppRoute.video(video.id)) {
+                            Button {
+                                playerRouter.open(video)
+                            } label: {
                                 VideoRow(video: video)
                             }
+                            .buttonStyle(.plain)
                         }
                         .listStyle(.plain)
                     }
@@ -44,5 +48,5 @@ struct SearchView: View {
     }
 }
 
-#Preview("结果") { NavigationStack { SearchView(query: "咖啡") } }
-#Preview("无结果") { NavigationStack { SearchView(query: "不存在的词") } }
+#Preview("结果") { NavigationStack { SearchView(query: "咖啡") }.environment(PlayerRouter()) }
+#Preview("无结果") { NavigationStack { SearchView(query: "不存在的词") }.environment(PlayerRouter()) }

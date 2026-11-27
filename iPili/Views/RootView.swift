@@ -3,6 +3,7 @@
 //  iPili
 //
 //  主导航：系统 TabView；搜索使用 Tab(role: .search) 与其余入口隔离，并挂载 searchable。
+//  点击任意视频通过 PlayerRouter 立即进入全屏播放器（支持多层级路径返回）。
 //
 
 import SwiftUI
@@ -10,6 +11,7 @@ import SwiftUI
 struct RootView: View {
     @State private var searchText = ""
     @State private var submittedQuery = ""
+    @State private var playerRouter = PlayerRouter()
 
     var body: some View {
         TabView {
@@ -29,7 +31,6 @@ struct RootView: View {
                 NavigationStack {
                     SearchView(query: submittedQuery)
                         .navigationTitle("搜索")
-                        .appDestinations()
                 }
                 .searchable(text: $searchText, prompt: "搜索视频或 UP 主")
                 .onSubmit(of: .search) {
@@ -42,6 +43,10 @@ struct RootView: View {
         }
         // 选中搜索 Tab 即激活搜索，搜索在底部栏区域交互。
         .tabViewSearchActivation(.searchTabSelection)
+        .environment(playerRouter)
+        .fullScreenCover(isPresented: $playerRouter.isPresented) {
+            VideoPlayerScreen(router: playerRouter)
+        }
     }
 }
 
@@ -58,19 +63,6 @@ private struct PlaceholderTab: View {
                 Text("该功能将在后续阶段提供")
             }
             .navigationTitle(title)
-        }
-    }
-}
-
-extension View {
-    /// 所有 Tab 共用的目的地，保证任意入口都能进入同一套详情 / 评论 / 相关页面。
-    func appDestinations() -> some View {
-        navigationDestination(for: AppRoute.self) { route in
-            switch route {
-            case .video(let id): VideoDetailView(videoID: id)
-            case .comments(let id): CommentsView(videoID: id)
-            case .related(let id): RelatedVideosView(videoID: id)
-            }
         }
     }
 }

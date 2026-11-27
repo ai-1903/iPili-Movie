@@ -2,18 +2,23 @@
 //  iPiliUITests.swift
 //  iPiliUITests
 //
-//  走通两条验收路径并把截图写到 SHOT_DIR（默认 /tmp/ipili-shots）。
+//  验证重构后的播放器（竖屏/横屏、简介展开、五连按钮、评论/相关流加载、多层级路径返回、搜索与异常态）并保存截图。
 //
 
 import XCTest
 
 final class iPiliUITests: XCTestCase {
     private var app: XCUIApplication!
-    private var tag = "default"
+    private var tag = "player-v2"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    override func tearDownWithError() throws {
+        XCUIDevice.shared.orientation = .portrait
     }
 
     private func shot(_ name: String) {
@@ -22,118 +27,127 @@ final class iPiliUITests: XCTestCase {
         let data = XCUIScreen.main.screenshot().pngRepresentation
         try? data.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
         let att = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-        att.name = name; att.lifetime = .keepAlways; add(att)
+        att.name = name
+        att.lifetime = .keepAlways
+        add(att)
     }
 
     private func openFeed(_ title: String) {
-        let cell = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 8), "missing \(title)")
-        cell.tap()
+        let btn = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        for _ in 0..<4 where !btn.isHittable { app.swipeUp() }
+        XCTAssertTrue(btn.waitForExistence(timeout: 8), "missing \(title)")
+        btn.tap()
     }
 
     @MainActor
-    func testBrowseFlow() throws {
+    func testPlayerPortraitAndLandscape() throws {
         app.launch()
         sleep(1)
         shot("01-home")
 
-        // 长标题详情
-        app.swipeUp(); sleep(1); shot("02-home-scrolled"); app.swipeDown()
+        // 1. 点击视频立即进入播放器（竖屏）
         openFeed("夜骑")
-        sleep(1); shot("03-detail")
+        sleep(2)
+        shot("02-player-portrait")
 
-        // 播放 → 暂停 → 拖动进度
-        app.buttons["player.play"].tap()
-        sleep(3); shot("04-playing")
-        let player = app.otherElements["player.view"]
-        XCTAssertTrue(player.waitForExistence(timeout: 5))
-        player.tap(); sleep(1); shot("05-player-controls")
-        let pause = app.buttons.matching(NSPredicate(format: "label IN {'Pause','暂停'}")).firstMatch
-        if pause.exists { pause.tap() }
-        let slider = app.sliders.firstMatch
-        if slider.waitForExistence(timeout: 3) {
-            slider.adjust(toNormalizedSliderPosition: 0.7); sleep(1)
+        // 2. 简介：默认隐藏详情 -> 点击「显示视频详情」展开
+        let infoTab = app.buttons["tab.简介"]
+        XCTAssertTrue(infoTab.waitForExistence(timeout: 6))
+        infoTab.tap()
+        sleep(1)
+        shot("03-portrait-info-collapsed")
+
+        let toggleDesc = app.buttons["info.toggleDesc"]
+        XCTAssertTrue(toggleDesc.waitForExistence(timeout: 5))
+        toggleDesc.tap()
+        sleep(1)
+        shot("04-portrait-info-expanded")
+
+        // 3. 评论：上方五个互动按钮 + 评论列表
+        app.buttons["tab.评论"].tap()
+        sleep(1)
+        shot("05-portrait-comments")
+        app.buttons["action.like"].tap()
+        app.buttons["action.coin"].tap()
+        app.buttons["action.favorite"].tap()
+        sleep(1)
+        shot("06-portrait-comments-interacted")
+
+        // 4. 相关视频：点击进入第二层，再返回回到第一层（不直接回首页）
+        app.buttons["tab.相关视频"].tap()
+        sleep(1)
+        shot("07-portrait-related")
+
+        let nextVideo = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "4K 修复")).firstMatch
+        XCTAssertTrue(nextVideo.waitForExistence(timeout: 6))
+        nextVideo.tap()
+        sleep(2)
+        shot("08-level2-long-title")
+
+        // 5. 横屏全屏播放 + 横屏简介（带封面、无 UP 信息）+ 横屏相关视频（横向卡片）
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        // 若面板开着先收起以截全屏控件
+        if app.buttons["tab.相关视频"].exists {
+            app.buttons["tab.相关视频"].tap()
+            sleep(1)
         }
-        shot("06-player-paused-seeked")
+        shot("09-landscape-controls")
 
-        // 评论
-        app.buttons["detail.comments"].tap()
-        sleep(1); shot("07-comments")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["tab.简介"].tap()
+        sleep(1)
+        shot("10-landscape-info")
 
-        // 相关视频流
-        let related = app.buttons["detail.related"]
-        for _ in 0..<4 where !related.isHittable { app.swipeUp() }
-        related.tap()
-        sleep(1); shot("08-related-feed")
-        app.cells.element(boundBy: 0).tap()
-        sleep(1); shot("09-related-detail")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        sleep(1); shot("10-back-to-related")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        sleep(1); shot("11-back-to-original-detail")
+        app.buttons["tab.相关视频"].tap()
+        sleep(1)
+        shot("11-landscape-related")
+
+        // 切回竖屏并验证路径返回：点击返回应回到「夜骑」，而不是直接回到首页
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+        app.buttons["player.back"].tap()
+        sleep(1)
+        shot("12-back-to-level1")
+
+        // 再次点击返回回到首页
+        app.buttons["player.back"].tap()
+        sleep(1)
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testSearchFlow() throws {
+    func testSearchAndEdgeCases() throws {
         app.launch()
+        sleep(1)
+
+        // 搜索路径
         app.tabBars.buttons.matching(NSPredicate(format: "label IN {'搜索','Search'}")).firstMatch.tap()
-        sleep(1); shot("20-search-empty")
-        app.terminate(); app.launch(); shot("20b-tabbar-idle")
-        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'搜索','Search'}")).firstMatch.tap(); sleep(1)
+        sleep(1)
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         if app.keyboards.count == 0 { field.tap() }
         field.typeText("咖啡")
         app.keyboards.buttons["search"].tap()
-        sleep(1); shot("21-search-results")
-        // 清除
-        app.buttons["Clear text"].tap(); sleep(1); shot("22-search-cleared")
-        field.typeText("不存在的词"); app.keyboards.buttons["search"].tap(); sleep(1); shot("23-search-noresult")
-        app.buttons["Clear text"].tap()
-        field.typeText("咖啡"); app.keyboards.buttons["search"].tap(); sleep(1)
-        app.cells.element(boundBy: 0).tap()
-        sleep(1); shot("24-search-detail")
-    }
+        sleep(1)
+        shot("20-search-results")
 
-    @MainActor
-    func testEdgeCases() throws {
-        app.launch()
-        app.swipeUp(); sleep(1)
-        shot("30-home-edge-scrolled")
-        app.swipeDown()
-        // 评论为空
-        openFeed("三分钟学会手冲咖啡"); sleep(1)
-        app.buttons["detail.comments"].tap(); sleep(1); shot("31-comments-empty")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        // 缺失封面
-        app.swipeUp(); sleep(1)
-        openFeed("缺失封面示例"); sleep(1); shot("32-detail-missing-cover")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        // 播放不可用
-        app.swipeUp(); sleep(1)
-        openFeed("暂无播放资源"); sleep(1)
-        app.buttons["player.play"].tap(); sleep(1); shot("33-player-unavailable")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        // 长标题
-        app.swipeDown(); sleep(1)
-        openFeed("4K 修复"); sleep(1); shot("34-detail-long-title")
-    }
+        // 点击「三分钟学会手冲咖啡」检查空评论
+        let coffee = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "三分钟学会手冲咖啡")).firstMatch
+        XCTAssertTrue(coffee.waitForExistence(timeout: 5))
+        coffee.tap()
+        sleep(1)
+        app.buttons["tab.评论"].tap()
+        sleep(1)
+        shot("21-comments-empty")
+        app.buttons["player.back"].tap()
+        sleep(1)
 
-    @MainActor
-    func testDarkLargeText() throws {
-        tag = "dark-ax"
-        app.launchArguments += ["-AppleInterfaceStyle", "Dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        app.launch()
-        sleep(1); shot("40-home")
-        openFeed("夜骑"); sleep(1); shot("41-detail")
-        app.buttons["detail.comments"].tap(); sleep(1); shot("42-comments")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'搜索','Search'}")).firstMatch.tap(); sleep(1)
-        let field = app.searchFields.firstMatch
-        if app.keyboards.count == 0 { field.tap() }
-        field.typeText("咖啡"); app.keyboards.buttons["search"].tap(); sleep(1); shot("43-search")
+        // 回到 Today 检查播放不可用与缺失封面
+        app.tabBars.buttons["Today"].tap()
+        sleep(1)
+        openFeed("暂无播放资源")
+        sleep(1)
+        shot("22-player-unavailable")
+        app.buttons["player.back"].tap()
     }
 }

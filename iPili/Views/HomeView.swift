@@ -7,6 +7,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.videoRepository) private var repository
+    @Environment(PlayerRouter.self) private var playerRouter
     @State private var state: LoadState<[Video]> = .loading
     @State private var hiddenIDs: Set<Video.ID> = []
 
@@ -21,7 +22,9 @@ struct HomeView: View {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)], spacing: 24) {
                             ForEach(visible) { video in
-                                NavigationLink(value: AppRoute.video(video.id)) {
+                                Button {
+                                    playerRouter.open(video)
+                                } label: {
                                     VideoCard(video: video)
                                 }
                                 .buttonStyle(.plain)
@@ -47,7 +50,6 @@ struct HomeView: View {
                         .accessibilityLabel("个人中心")
                 }
             }
-            .appDestinations()
             .refreshable { await load() }
         }
         .task { await load() }
@@ -76,4 +78,7 @@ struct AvatarToolbarView: View {
     }
 }
 
-#Preview { HomeView() }
+#Preview {
+    HomeView()
+        .environment(PlayerRouter())
+}
