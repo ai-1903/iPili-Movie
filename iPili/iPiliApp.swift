@@ -9,6 +9,10 @@ private final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
                      completionHandler: @escaping () -> Void) {
         DownloadBackgroundEvents.register(identifier, handler: completionHandler)
     }
+
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationManager.orientationLock
+    }
 }
 #endif
 
@@ -19,6 +23,7 @@ struct iPiliApp: App {
     #endif
 
     @State private var services: AppServices
+    @State private var uiState = AppUIState()
     private let repository: any VideoRepository
 
     init() {
@@ -38,8 +43,12 @@ struct iPiliApp: App {
             RootView()
                 .environment(\.videoRepository, repository)
                 .environment(services)
+                .environment(uiState)
                 .task { try? await services.account.restore() }
-                .task(id: services.accountGeneration) { await services.synchronizeDownloads() }
+                .task(id: services.accountGeneration) {
+                    await services.synchronizeDownloads()
+                    await uiState.syncAccountSideEffects(using: services)
+                }
         }
     }
 }

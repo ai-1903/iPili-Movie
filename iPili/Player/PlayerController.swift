@@ -35,6 +35,7 @@ final class PlayerController: NSObject {
 
     var isPiPPossible = false
     var isPiPActive = false
+    var presentationSize: CGSize = .zero
 
     let historyRecorder = PlaybackHistoryRecorder()
     @ObservationIgnored private var endCancellable: AnyCancellable?
@@ -184,6 +185,10 @@ final class PlayerController: NSObject {
                     let seconds = item.duration.seconds
                     if seconds.isFinite && seconds > 0 {
                         self.duration = seconds
+                    }
+                    let naturalSize = item.presentationSize
+                    if naturalSize.width > 0 && naturalSize.height > 0 {
+                        self.presentationSize = naturalSize
                     }
                     if let target = self.pendingSeekTime {
                         self.pendingSeekTime = nil

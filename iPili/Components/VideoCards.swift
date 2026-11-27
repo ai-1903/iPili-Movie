@@ -5,10 +5,12 @@
 
 import SwiftUI
 
-/// 视频长按菜单（取代右下角操作按钮）。未提供回调的动作显示为禁用。
+/// 视频长按菜单（支持分享、复制链接、稍后再看、不感兴趣与拉黑）。
 struct VideoContextMenu: View {
     let video: Video
+    var onWatchLater: (() -> Void)? = nil
     var onNotInterested: (() -> Void)? = nil
+    var onBlock: (() -> Void)? = nil
 
     var body: some View {
         ShareLink(
@@ -22,43 +24,69 @@ struct VideoContextMenu: View {
             VideoShareHelper.copyToPasteboard(VideoShareHelper.videoURL(bvid: video.bvid).absoluteString)
         }
         Divider()
-        Button("稍后再看", systemImage: "clock.badge") {}.disabled(true)
-        Button("访问 UP 主", systemImage: "person.circle") {}.disabled(true)
-        Button("不感兴趣", systemImage: "hand.thumbsdown") { onNotInterested?() }
-            .disabled(onNotInterested == nil)
-        Button("拉黑", systemImage: "nosign", role: .destructive) {}.disabled(true)
+        if let onWatchLater {
+            Button("稍后再看", systemImage: "clock.badge", action: onWatchLater)
+        }
+        if let onNotInterested {
+            Button("不感兴趣", systemImage: "hand.thumbsdown", action: onNotInterested)
+        }
+        if let onBlock {
+            Button("拉黑 UP 主", systemImage: "nosign", role: .destructive, action: onBlock)
+        }
     }
 }
 
 /// 首页推荐卡片：大封面 + 头像 + 标题 + 元信息。
-struct VideoCard: View {
+/// 长按菜单仅挂载在封面图片区域，确保长按时只有封面悬浮，不让下方文字区域整卡浮起。
+struct VideoCard<MenuContent: View>: View {
     let video: Video
+    let onTap: () -> Void
+    @ViewBuilder let coverContextMenu: () -> MenuContent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
-            HStack(alignment: .top, spacing: 10) {
-                AvatarView(assetName: video.owner.face, size: 36)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(video.title)
-                        .font(.headline)
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                    Text(video.owner.name)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    HStack(spacing: 12) {
-                        VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
-                        Text(video.publishedAt, format: .relative(presentation: .named))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contextMenu {
+                    coverContextMenu()
                 }
+                .onTapGesture(perform: onTap)
+
+            Button(action: onTap) {
+                HStack(alignment: .top, spacing: 10) {
+                    AvatarView(assetName: video.owner.face, size: 36)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(video.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                        Text(video.owner.name)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        HStack(spacing: 12) {
+                            VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
+                            Text(video.publishedAt, format: .relative(presentation: .named))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain)
         }
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
+    }
+}
+
+extension VideoCard where MenuContent == EmptyView {
+    init(video: Video, onTap: @escaping () -> Void = {}) {
+        self.video = video
+        self.onTap = onTap
+        self.coverContextMenu = { EmptyView() }
     }
 }
 

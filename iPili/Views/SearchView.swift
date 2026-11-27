@@ -2,8 +2,8 @@
 //  SearchView.swift
 //  iPili
 //
-//  未进入搜索结果时以无框列表展示搜索历史（clock 图标、无副标题、左滑删除/置顶，
-//  并按当前输入实时筛选）；提交关键词后展示搜索结果列表。
+//  未进入搜索结果时以无框列表展示搜索历史（点击即收起输入法、左滑删除/置顶，
+//  滚动自动收起键盘）；搜索结果支持长按稍后再看与拉黑（带安全内边距背景避免阴影异常）。
 //
 
 import SwiftUI
@@ -18,6 +18,8 @@ struct SearchView: View {
 
     @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
     @State private var state: LoadState<[Video]> = .loaded([])
 
     var body: some View {
@@ -26,18 +28,42 @@ struct SearchView: View {
                 historyView
             } else {
                 LoadableContent(state: state, retry: { Task { await search() } }) { videos in
-                    if videos.isEmpty {
+                    let visible = videos.filter { !uiState.blockedMIDs.contains($0.owner.mid) }
+                    if visible.isEmpty {
                         ContentUnavailableView.search(text: submittedQuery)
                     } else {
-                        List(videos) { video in
+                        List(visible) { video in
                             Button {
+                                KeyboardHelper.dismiss()
                                 playerRouter.open(video)
                             } label: {
                                 VideoRow(video: video)
+                                    .padding(8)
+                                    .background(Color(.systemBackground), in: .rect(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contextMenu {
+                                VideoContextMenu(
+                                    video: video,
+                                    onWatchLater: {
+                                        Task { await uiState.addWatchLater(video: video, using: services) }
+                                    },
+                                    onBlock: {
+                                        Task {
+                                            await uiState.blockUser(
+                                                mid: video.owner.mid,
+                                                name: video.owner.name,
+                                                using: services
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
                         }
                         .listStyle(.plain)
+                        .scrollDismissesKeyboard(.immediately)
                     }
                 }
             }
@@ -61,6 +87,7 @@ struct SearchView: View {
                 Section {
                     ForEach(filtered) { item in
                         Button {
+                            KeyboardHelper.dismiss()
                             onSelectHistory(item.query)
                         } label: {
                             HStack(spacing: 12) {
@@ -118,6 +145,7 @@ struct SearchView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 
@@ -138,11 +166,6 @@ struct SearchView: View {
             .navigationTitle("搜索")
     }
     .environment(PlayerRouter())
-}
-
-#Preview("结果") {
-    NavigationStack {
-        SearchView(draftQuery: "咖啡", submittedQuery: "咖啡", historyStore: SearchHistoryStore(storageKey: "preview.res"), onSelectHistory: { _ in })
-    }
-    .environment(PlayerRouter())
+    .environment(AppServices.live(persistent: false))
+    .environment(AppUIState())
 }

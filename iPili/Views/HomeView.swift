@@ -2,7 +2,7 @@
 //  HomeView.swift
 //  iPili
 //
-//  首页 Today：推荐视频流，支持下拉刷新与底部滚动加载更多。
+//  首页 Today：推荐视频流，支持下拉刷新、底部滚动加载更多、收件箱入口、长按仅封面悬浮。
 //
 
 import SwiftUI
@@ -10,16 +10,26 @@ import SwiftUI
 struct HomeView: View {
     @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
+
     @State private var state: LoadState<[Video]> = .loading
     @State private var hiddenIDs: Set<Video.ID> = []
     @State private var currentPage = 1
     @State private var isLoadingMore = false
     @State private var hasMore = true
+    @State private var isInboxPresented = false
+
+    private var unreadCount: Int {
+        uiState.inboxUnread?.totalBadgeCount ?? 0
+    }
 
     var body: some View {
         NavigationStack {
             LoadableContent(state: state, retry: { Task { await loadInitial() } }) { videos in
-                let visible = videos.filter { !hiddenIDs.contains($0.id) }
+                let visible = videos.filter {
+                    !hiddenIDs.contains($0.id) && !uiState.blockedMIDs.contains($0.owner.mid)
+                }
                 if visible.isEmpty {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle",
                                            description: Text("下拉刷新试试"))
@@ -27,15 +37,28 @@ struct HomeView: View {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)], spacing: 24) {
                             ForEach(visible) { video in
-                                Button {
-                                    playerRouter.open(video)
-                                } label: {
-                                    VideoCard(video: video)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    VideoContextMenu(video: video) { hiddenIDs.insert(video.id) }
-                                }
+                                VideoCard(
+                                    video: video,
+                                    onTap: { playerRouter.open(video) },
+                                    coverContextMenu: {
+                                        VideoContextMenu(
+                                            video: video,
+                                            onWatchLater: {
+                                                Task { await uiState.addWatchLater(video: video, using: services) }
+                                            },
+                                            onNotInterested: { hiddenIDs.insert(video.id) },
+                                            onBlock: {
+                                                Task {
+                                                    await uiState.blockUser(
+                                                        mid: video.owner.mid,
+                                                        name: video.owner.name,
+                                                        using: services
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                )
                                 .onAppear {
                                     if video.id == visible.last?.id {
                                         Task { await loadMore() }
@@ -56,14 +79,24 @@ struct HomeView: View {
             .navigationTitle("Today")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("消息", systemImage: "envelope.badge") {}
-                    Button("更多", systemImage: "ellipsis") {}
+                    Button {
+                        uiState.requireLogin(services: services) {
+                            isInboxPresented = true
+                        }
+                    } label: {
+                        Image(systemName: unreadCount > 0 ? "envelope.badge" : "envelope")
+                    }
+                    .badge(unreadCount)
+                    .accessibilityLabel("收件箱")
+                    .accessibilityIdentifier("toolbar.inbox")
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { } label: { AvatarToolbarView(imageAsset: nil) }
-                        .accessibilityLabel("个人中心")
+                    AccountToolbarButton()
                 }
+            }
+            .navigationDestination(isPresented: $isInboxPresented) {
+                InboxView()
             }
             .refreshable { await loadInitial(showLoading: false) }
         }
@@ -115,20 +148,9 @@ struct HomeView: View {
     }
 }
 
-/// 导航栏头像位：有图片时裁成 32pt 圆形，无图片时回退到系统图标。
-struct AvatarToolbarView: View {
-    let imageAsset: String?
-
-    var body: some View {
-        BilibiliImage(source: imageAsset) {
-            Image(systemName: "person.crop.circle").resizable().scaledToFit()
-        }
-        .frame(width: 32, height: 32)
-        .clipShape(Circle())
-    }
-}
-
 #Preview {
     HomeView()
         .environment(PlayerRouter())
+        .environment(AppServices.live(persistent: false))
+        .environment(AppUIState())
 }

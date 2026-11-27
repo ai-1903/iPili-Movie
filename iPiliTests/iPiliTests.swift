@@ -26,6 +26,69 @@ struct iPiliTests {
         #expect(profile.vip.isActive == nil)
     }
 
+    @Test func accountProfileParsesCoinsExpAndVipAprilFoolsHighlight() throws {
+        let json = #"{"isLogin":true,"mid":1001,"uname":"大会员测试","money":128.5,"vipStatus":1,"vipType":2,"level_info":{"current_level":5,"current_exp":12345,"next_exp":28800}}"#
+        let value = try JSONDecoder().decode(BiliJSON.self, from: Data(json.utf8))
+        let profile = try AccountProfile(value)
+        #expect(profile.coins == 128.5)
+        #expect(profile.currentExp == 12345)
+        #expect(profile.level == 5)
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let normalDate = cal.date(from: DateComponents(year: 2026, month: 11, day: 27))!
+        let aprilFools = cal.date(from: DateComponents(year: 2026, month: 4, day: 1))!
+        #expect(profile.nameHighlight(on: normalDate, calendar: cal) == .pink)
+        #expect(profile.nameHighlight(on: aprilFools, calendar: cal) == .aprilFoolsGreen)
+    }
+
+    @Test func recentCollectionsMergeAndCapAtTwenty() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let folders = (1...15).map { idx in
+            FavoriteFolder(
+                id: idx,
+                title: "收藏夹 \(idx)",
+                containsVideo: false,
+                mediaCount: idx,
+                mtime: base.addingTimeInterval(Double(idx * 100))
+            )
+        }
+        let subs = (1...10).map { idx in
+            SubscriptionItem(
+                id: 100 + idx,
+                title: "订阅 \(idx)",
+                coverURL: nil,
+                upperName: "UP",
+                mediaCount: idx * 2,
+                kind: .season,
+                mtime: base.addingTimeInterval(Double(idx * 250)),
+                ctime: nil
+            )
+        }
+        let merged = LibraryService.mergeRecentCollections(folders: folders, subscriptions: subs, limit: 20)
+        #expect(merged.count == 20)
+        #expect(merged.first?.title == "订阅 10")
+    }
+
+    @Test func inboxOfficialAccountFilterRecognizesSystemHelpers() {
+        #expect(InboxService.isOfficialAccount(mid: 844424930131966, sessionType: 1, systemMsgType: 0, title: "创作助手", officialVerifyType: nil))
+        #expect(InboxService.isOfficialAccount(mid: 999, sessionType: 1, systemMsgType: 0, title: "社区中心", officialVerifyType: nil))
+        #expect(InboxService.isOfficialAccount(mid: 999, sessionType: 1, systemMsgType: 0, title: "直播助手", officialVerifyType: nil))
+        #expect(!InboxService.isOfficialAccount(mid: 123456, sessionType: 1, systemMsgType: 0, title: "普通好友", officialVerifyType: -1))
+    }
+
+    @Test func biliAppSignProducesDeterministicSignature() {
+        let signed = BiliAppSign.signed(
+            ["local_id": "0", "platform": "android"],
+            appKey: "dfca71928277209b",
+            appSec: "b5475a8825547a4fc26c7d518eaaa02e",
+            timestamp: 1_700_000_000
+        )
+        #expect(signed["appkey"] == "dfca71928277209b")
+        #expect(signed["ts"] == "1700000000")
+        #expect(signed["sign"]?.count == 32)
+    }
+
     @Test func inboxSequencePreservesIntegerPrecision() throws {
         let value = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"seqno":1705288500000000001}"#.utf8))
         #expect(value["seqno"].integer == 1_705_288_500_000_000_001)

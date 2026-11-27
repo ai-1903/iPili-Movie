@@ -22,11 +22,17 @@ nonisolated struct DownloadItem: Identifiable, Codable, Sendable {
 nonisolated protocol DownloadsAPI: Sendable {
     func updates() async -> AsyncStream<[DownloadItem]>
     func options(for key: PlaybackKey) async throws -> [DownloadOption]
-    func enqueue(_ key: PlaybackKey, option: DownloadOption) async throws -> DownloadItem.ID
+    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String?) async throws -> DownloadItem.ID
     func pause(_ id: DownloadItem.ID) async throws
     func resume(_ id: DownloadItem.ID) async throws
     func remove(_ id: DownloadItem.ID) async throws
     func localPlaybackURL(_ id: DownloadItem.ID) async throws -> URL
+}
+
+extension DownloadsAPI {
+    nonisolated func enqueue(_ key: PlaybackKey, option: DownloadOption) async throws -> DownloadItem.ID {
+        try await enqueue(key, option: option, title: nil)
+    }
 }
 
 private nonisolated final class MediaDownloadDelegate: NSObject, URLSessionDownloadDelegate {
@@ -236,7 +242,7 @@ actor DownloadService: DownloadsAPI {
         return options
     }
 
-    func enqueue(_ key: PlaybackKey, option: DownloadOption) async throws -> UUID {
+    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String? = nil) async throws -> UUID {
         let account = try await api.account.snapshot()
         await activate(mid: account.mid, generation: account.generation)
         try await api.account.check(account.generation)
@@ -244,7 +250,8 @@ actor DownloadService: DownloadsAPI {
             $0.owner == account.mid && $0.item.key == key && $0.item.quality == option.quality
         }) { return existing.item.id }
         let id = UUID()
-        let item = DownloadItem(id: id, key: key, title: key.video.bvid, option: option, phase: .queued, progress: nil)
+        let displayTitle = (title?.isEmpty == false ? title! : key.video.bvid)
+        let item = DownloadItem(id: id, key: key, title: displayTitle, option: option, phase: .queued, progress: nil)
         records[id] = Record(owner: account.mid, item: item)
         do { try persist() }
         catch { records.removeValue(forKey: id); throw error }

@@ -8,13 +8,14 @@ nonisolated enum ServiceError: Error, Sendable {
 }
 
 nonisolated enum BiliJSON: Decodable, Sendable {
-    case object([String: Self]), array([Self]), string(String), int(Int64), bool(Bool), null
+    case object([String: Self]), array([Self]), string(String), int(Int64), double(Double), bool(Bool), null
 
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
         if let object = try? value.decode([String: Self].self) { self = .object(object) }
         else if let array = try? value.decode([Self].self) { self = .array(array) }
         else if let int = try? value.decode(Int64.self) { self = .int(int) }
+        else if let double = try? value.decode(Double.self) { self = .double(double) }
         else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
         else if let string = try? value.decode(String.self) { self = .string(string) }
         else { self = .null }
@@ -28,7 +29,17 @@ nonisolated enum BiliJSON: Decodable, Sendable {
     var integer: Int64? {
         switch self {
         case .int(let value): value
+        case .double(let value): Int64(value)
         case .string(let value): Int64(value)
+        default: nil
+        }
+    }
+
+    var doubleValue: Double? {
+        switch self {
+        case .double(let value): value
+        case .int(let value): Double(value)
+        case .string(let value): Double(value)
         default: nil
         }
     }
@@ -50,6 +61,7 @@ nonisolated struct AccountCookies: Codable, Sendable {
 actor BiliAccountTransport {
     enum Host: String, Sendable {
         case api = "api.bilibili.com"
+        case app = "app.bilibili.com"
         case passport = "passport.bilibili.com"
         case messages = "api.vc.bilibili.com"
         case system = "message.bilibili.com"
@@ -129,6 +141,51 @@ actor BiliAccountTransport {
             if let key = field.key as? String, let value = field.value as? String { result[key] = value }
         }
         return (data, HTTPCookie.cookies(withResponseHeaderFields: headers, for: url))
+    }
+
+    func appSignedPost(
+        _ path: String,
+        host: Host = .app,
+        fields: [String: String],
+        accessKey: String
+    ) async throws -> BiliJSON {
+        var params = fields
+        params["access_key"] = accessKey
+        params["mobi_app"] = "android_hd"
+        params["platform"] = "android"
+        params["build"] = "2001100"
+        let signed = BiliAppSign.signed(params)
+
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host.rawValue
+        components.path = path
+        guard let url = components.url else { throw ServiceError.invalidInput }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue(BilibiliConstants.appHDUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(BiliAppSign.canonicalQuery(signed).utf8)
+
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw ServiceError.outcomeUnknown
+        }
+        guard let response = result.1 as? HTTPURLResponse else { throw ServiceError.invalidResponse }
+        switch response.statusCode {
+        case 200..<300: break
+        case 401: throw ServiceError.sessionExpired
+        case 403: throw ServiceError.forbidden
+        case 429: throw ServiceError.rateLimited(retryAfterSeconds: response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
+        case 500...: throw ServiceError.outcomeUnknown
+        default: throw ServiceError.transport
+        }
+        return try Self.decodeResponse(result.0, writes: true)
     }
 
     nonisolated static func formBody(_ fields: [String: String]) -> Data {

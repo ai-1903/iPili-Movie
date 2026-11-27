@@ -2,10 +2,16 @@ import Foundation
 import Observation
 import Security
 
-nonisolated struct VIPStatus: Sendable {
+nonisolated struct VIPStatus: Hashable, Sendable {
     let isActive: Bool?
     let type: Int?
     let expiresAt: Date?
+}
+
+nonisolated enum AccountNameHighlight: Equatable, Sendable {
+    case normal
+    case pink
+    case aprilFoolsGreen
 }
 
 nonisolated struct AccountProfile: Sendable {
@@ -13,6 +19,39 @@ nonisolated struct AccountProfile: Sendable {
     let name: String
     let avatarURL: URL?
     let vip: VIPStatus
+    let coins: Double?
+    let currentExp: Int?
+    let nextExp: Int?
+    let level: Int?
+    let dynamicCount: Int?
+    let followingCount: Int?
+    let followerCount: Int?
+
+    init(
+        mid: Int,
+        name: String,
+        avatarURL: URL?,
+        vip: VIPStatus,
+        coins: Double? = nil,
+        currentExp: Int? = nil,
+        nextExp: Int? = nil,
+        level: Int? = nil,
+        dynamicCount: Int? = nil,
+        followingCount: Int? = nil,
+        followerCount: Int? = nil
+    ) {
+        self.mid = mid
+        self.name = name
+        self.avatarURL = avatarURL
+        self.vip = vip
+        self.coins = coins
+        self.currentExp = currentExp
+        self.nextExp = nextExp
+        self.level = level
+        self.dynamicCount = dynamicCount
+        self.followingCount = followingCount
+        self.followerCount = followerCount
+    }
 
     init(_ data: BiliJSON) throws {
         guard data["isLogin"].flag == true else { throw ServiceError.sessionExpired }
@@ -28,11 +67,62 @@ nonisolated struct AccountProfile: Sendable {
             type: data["vipType"].int ?? data["vip"]["type"].int,
             expiresAt: expiry.flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0) / 1000) : nil }
         )
+        coins = data["money"].doubleValue
+        let levelInfo = data["level_info"]
+        level = levelInfo["current_level"].int
+        currentExp = levelInfo["current_exp"].int
+        nextExp = level == 6 ? currentExp : levelInfo["next_exp"].int
+        dynamicCount = nil
+        followingCount = nil
+        followerCount = nil
     }
+
+    func withStats(dynamicCount: Int?, followingCount: Int?, followerCount: Int?) -> AccountProfile {
+        AccountProfile(
+            mid: mid,
+            name: name,
+            avatarURL: avatarURL,
+            vip: vip,
+            coins: coins,
+            currentExp: currentExp,
+            nextExp: nextExp,
+            level: level,
+            dynamicCount: dynamicCount,
+            followingCount: followingCount,
+            followerCount: followerCount
+        )
+    }
+
+    func nameHighlight(on date: Date = Date(), calendar: Calendar = .current) -> AccountNameHighlight {
+        guard vip.isActive == true else { return .normal }
+        let comps = calendar.dateComponents([.month, .day], from: date)
+        if comps.month == 4 && comps.day == 1 {
+            return .aprilFoolsGreen
+        }
+        return .pink
+    }
+}
+
+nonisolated struct SavedAccountSummary: Identifiable, Hashable, Sendable {
+    let mid: Int
+    let name: String
+    let avatarURL: URL?
+    let isActive: Bool
+    var id: Int { mid }
 }
 
 nonisolated enum SessionState: Sendable {
     case restoring, guest, authenticated(AccountProfile), expired
+
+    var profile: AccountProfile? {
+        if case .authenticated(let profile) = self { return profile }
+        return nil
+    }
+
+    var isAuthenticated: Bool {
+        if case .authenticated = self { return true }
+        return false
+    }
 }
 
 nonisolated struct QRChallenge: Sendable {
@@ -46,38 +136,84 @@ nonisolated enum QRPoll: Sendable {
     case waiting, scanned, expired, signedIn(AccountProfile)
 }
 
+nonisolated enum AccountLoginResult: Sendable {
+    case signedIn(AccountProfile)
+    case captchaRequired(GeetestChallenge)
+    case riskVerificationRequired(RiskVerificationChallenge)
+}
+
 @MainActor protocol AccountAPI: AnyObject {
     var state: SessionState { get }
+    var savedAccounts: [SavedAccountSummary] { get }
     func restore() async throws
     func beginQRLogin() async throws -> QRChallenge
     func pollQRLogin(_ challenge: QRChallenge) async throws -> QRPoll
     func cancelQRLogin()
     func cancelQRLogin(_ challenge: QRChallenge)
+    func sendSMSCode(tel: String, countryCode: Int, captcha: GeetestSolution?) async throws -> SMSCodeOutcome
+    func loginBySMS(tel: String, countryCode: Int, code: String, captchaKey: String) async throws -> AccountProfile
+    func loginByPassword(username: String, password: String, captcha: GeetestSolution?) async throws -> AccountLoginResult
+    func sendRiskSMSCode(challenge: RiskVerificationChallenge, captcha: GeetestSolution) async throws -> String
+    func verifyRiskSMS(challenge: RiskVerificationChallenge, code: String, captchaKey: String) async throws -> AccountProfile
+    func preCapture() async throws -> GeetestChallenge
+    func switchAccount(to mid: Int) async throws
+    func removeSavedAccount(mid: Int) async
     func refreshProfile() async throws -> AccountProfile
     func signOut() async
 }
 
 private struct StoredAccount: Codable {
     let cookies: AccountCookies
+    let accessKey: String?
+    let refreshToken: String?
     let mid: Int
     let name: String
     let avatarURL: URL?
+
+    init(
+        cookies: AccountCookies,
+        accessKey: String? = nil,
+        refreshToken: String? = nil,
+        mid: Int,
+        name: String,
+        avatarURL: URL?
+    ) {
+        self.cookies = cookies
+        self.accessKey = accessKey
+        self.refreshToken = refreshToken
+        self.mid = mid
+        self.name = name
+        self.avatarURL = avatarURL
+    }
+}
+
+private struct StoredAccountVault: Codable {
+    var activeMID: Int?
+    var accounts: [StoredAccount]
 }
 
 @MainActor @Observable
 final class AccountService: AccountAPI {
     private(set) var state: SessionState = .restoring
     private(set) var generation = 0
+    private(set) var savedAccounts: [SavedAccountSummary] = []
+
     @ObservationIgnored private var credentials: AccountCookies?
+    @ObservationIgnored private var accessKey: String?
+    @ObservationIgnored private var refreshToken: String?
+    @ObservationIgnored private var vault = StoredAccountVault(activeMID: nil, accounts: [])
     @ObservationIgnored private var currentChallenge: (UUID, String)?
     @ObservationIgnored private var challengeGeneration = UUID()
     @ObservationIgnored private var pollingChallenge: UUID?
     @ObservationIgnored private var restoring = false
+
     let transport: BiliAccountTransport
+    let appAuth: BiliAppAuthClient
     private let persistent: Bool
 
-    init(transport: BiliAccountTransport, persistent: Bool) {
+    init(transport: BiliAccountTransport, appAuth: BiliAppAuthClient = BiliAppAuthClient(), persistent: Bool) {
         self.transport = transport
+        self.appAuth = appAuth
         self.persistent = persistent
     }
 
@@ -85,11 +221,21 @@ final class AccountService: AccountAPI {
         guard case .restoring = state, !restoring else { return }
         restoring = true
         defer { restoring = false }
-        guard persistent, let stored = try load() else {
+        guard persistent, let loadedVault = try loadVault() else {
+            state = .guest
+            rebuildSavedAccounts()
+            return
+        }
+        vault = loadedVault
+        rebuildSavedAccounts()
+        guard let activeMID = vault.activeMID,
+              let stored = vault.accounts.first(where: { $0.mid == activeMID }) else {
             state = .guest
             return
         }
         credentials = stored.cookies
+        accessKey = stored.accessKey
+        refreshToken = stored.refreshToken
         let version = generation
         do {
             _ = try await refreshProfile()
@@ -102,70 +248,44 @@ final class AccountService: AccountAPI {
         }
     }
 
+    // MARK: - TV/HD 二维码登录
+
     func beginQRLogin() async throws -> QRChallenge {
         cancelQRLogin()
         let id = challengeGeneration
-        let result = try await transport.request("/x/passport-login/web/qrcode/generate", host: .passport)
+        let result = try await appAuth.requestTVQRCode()
         try Task.checkCancellation()
         guard challengeGeneration == id else { throw CancellationError() }
-        guard let url = result.data["url"].mediaURL, let token = result.data["qrcode_key"].text else {
-            throw ServiceError.invalidResponse
-        }
-        currentChallenge = (id, token)
-        return QRChallenge(id: id, url: url, expiresAt: nil, pollInterval: .seconds(2))
+        currentChallenge = (id, result.authCode)
+        return QRChallenge(
+            id: id,
+            url: result.url,
+            expiresAt: Date().addingTimeInterval(180),
+            pollInterval: .seconds(2)
+        )
     }
 
     func pollQRLogin(_ challenge: QRChallenge) async throws -> QRPoll {
-        guard let (id, token) = currentChallenge, id == challenge.id,
+        guard let (id, authCode) = currentChallenge, id == challenge.id,
               pollingChallenge != id else { throw CancellationError() }
         pollingChallenge = id
         defer { if pollingChallenge == id { pollingChallenge = nil } }
-        let result = try await transport.request(
-            "/x/passport-login/web/qrcode/poll", host: .passport, query: ["qrcode_key": token]
-        )
+
+        let outcome = try await appAuth.pollTVQRCode(authCode: authCode)
         try Task.checkCancellation()
         guard currentChallenge?.0 == id else { throw CancellationError() }
-        switch result.data["code"].int {
-        case 86101: return .waiting
-        case 86090: return .scanned
-        case 86038:
+
+        switch outcome {
+        case .waiting:
+            return .waiting
+        case .scanned:
+            return .scanned
+        case .expired:
             cancelQRLogin()
             return .expired
-        case 0:
-            let allowed = ["SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"]
-            var values: [String: String] = [:]
-            for cookie in result.cookies where allowed.contains(cookie.name) {
-                values[cookie.name] = cookie.value
-            }
-            if let url = result.data["url"].mediaURL,
-               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               components.host == "www.bilibili.com" {
-                for field in components.queryItems ?? [] where allowed.contains(field.name) && values[field.name] == nil {
-                    if field.name == "SESSDATA" {
-                        // Retain percent encoding in the value supplied for the Cookie header.
-                        values[field.name] = components.percentEncodedQueryItems?.first { $0.name == field.name }?.value
-                    } else {
-                        values[field.name] = field.value
-                    }
-                }
-            }
-            values = values.filter { !$0.value.isEmpty && $0.value.utf8.allSatisfy { (33...126).contains($0) && $0 != 59 } }
-            guard values["SESSDATA"] != nil, values["bili_jct"] != nil else {
-                throw ServiceError.invalidResponse
-            }
-            let cookies = AccountCookies(values: values)
-            let profile = try await fetchProfile(cookies)
-            try Task.checkCancellation()
-            guard currentChallenge?.0 == id else { throw CancellationError() }
-            try save(cookies, profile: profile)
-            cancelQRLogin()
-            generation += 1
-            credentials = cookies
-            state = .authenticated(profile)
+        case .authenticated(let payload):
+            let profile = try await finalizeSignIn(payload: payload, expectedChallengeID: id)
             return .signedIn(profile)
-        case let code?:
-            throw ServiceError.rejected(code: code, message: result.data["message"].text ?? "")
-        case nil: throw ServiceError.invalidResponse
         }
     }
 
@@ -179,15 +299,128 @@ final class AccountService: AccountAPI {
         pollingChallenge = nil
     }
 
+    // MARK: - 短信验证码与密码登录
+
+    func sendSMSCode(tel: String, countryCode: Int = 86, captcha: GeetestSolution? = nil) async throws -> SMSCodeOutcome {
+        try await appAuth.sendSMSCode(tel: tel, countryCode: countryCode, captcha: captcha)
+    }
+
+    func loginBySMS(tel: String, countryCode: Int = 86, code: String, captchaKey: String) async throws -> AccountProfile {
+        let payload = try await appAuth.loginBySMS(tel: tel, countryCode: countryCode, code: code, captchaKey: captchaKey)
+        return try await finalizeSignIn(payload: payload, expectedChallengeID: nil)
+    }
+
+    func loginByPassword(username: String, password: String, captcha: GeetestSolution? = nil) async throws -> AccountLoginResult {
+        let outcome = try await appAuth.loginByPassword(username: username, password: password, captcha: captcha)
+        switch outcome {
+        case .authenticated(let payload):
+            let profile = try await finalizeSignIn(payload: payload, expectedChallengeID: nil)
+            return .signedIn(profile)
+        case .captchaRequired(let challenge):
+            return .captchaRequired(challenge)
+        case .riskVerificationRequired(let challenge):
+            return .riskVerificationRequired(challenge)
+        }
+    }
+
+    func preCapture() async throws -> GeetestChallenge {
+        try await appAuth.preCapture()
+    }
+
+    func sendRiskSMSCode(challenge: RiskVerificationChallenge, captcha: GeetestSolution) async throws -> String {
+        try await appAuth.sendRiskSMSCode(challenge: challenge, captcha: captcha)
+    }
+
+    func verifyRiskSMS(challenge: RiskVerificationChallenge, code: String, captchaKey: String) async throws -> AccountProfile {
+        let payload = try await appAuth.verifyRiskSMS(challenge: challenge, code: code, captchaKey: captchaKey)
+        return try await finalizeSignIn(payload: payload, expectedChallengeID: nil)
+    }
+
+    private func finalizeSignIn(payload: AuthenticatedTokenPayload, expectedChallengeID: UUID?) async throws -> AccountProfile {
+        let profile = try await fetchProfile(payload.cookies)
+        try Task.checkCancellation()
+        if let expectedChallengeID, currentChallenge?.0 != expectedChallengeID {
+            throw CancellationError()
+        }
+        cancelQRLogin()
+        let record = StoredAccount(
+            cookies: payload.cookies,
+            accessKey: payload.accessKey,
+            refreshToken: payload.refreshToken,
+            mid: profile.mid,
+            name: profile.name,
+            avatarURL: profile.avatarURL
+        )
+        vault.accounts.removeAll { $0.mid == profile.mid }
+        vault.accounts.insert(record, at: 0)
+        vault.activeMID = profile.mid
+        try saveVault()
+        generation += 1
+        credentials = payload.cookies
+        accessKey = payload.accessKey
+        refreshToken = payload.refreshToken
+        state = .authenticated(profile)
+        rebuildSavedAccounts()
+        return profile
+    }
+
+    // MARK: - 多账号切换与退出
+
+    func switchAccount(to mid: Int) async throws {
+        guard let stored = vault.accounts.first(where: { $0.mid == mid }) else {
+            throw ServiceError.unavailable
+        }
+        cancelQRLogin()
+        vault.activeMID = mid
+        try saveVault()
+        generation += 1
+        credentials = stored.cookies
+        accessKey = stored.accessKey
+        refreshToken = stored.refreshToken
+        state = .authenticated(AccountProfile(cached: stored))
+        rebuildSavedAccounts()
+        _ = try? await refreshProfile()
+    }
+
+    func removeSavedAccount(mid: Int) async {
+        let wasActive = vault.activeMID == mid
+        vault.accounts.removeAll { $0.mid == mid }
+        if wasActive {
+            vault.activeMID = nil
+            credentials = nil
+            accessKey = nil
+            refreshToken = nil
+            generation += 1
+            state = .guest
+        }
+        try? saveVault()
+        rebuildSavedAccounts()
+    }
+
     func refreshProfile() async throws -> AccountProfile {
         guard let credentials else { throw ServiceError.loginRequired }
         let version = generation
         do {
             let profile = try await fetchProfile(credentials)
             try check(version)
-            try save(credentials, profile: profile)
+            let updated = StoredAccount(
+                cookies: credentials,
+                accessKey: accessKey,
+                refreshToken: refreshToken,
+                mid: profile.mid,
+                name: profile.name,
+                avatarURL: profile.avatarURL
+            )
+            if let idx = vault.accounts.firstIndex(where: { $0.mid == profile.mid }) {
+                vault.accounts[idx] = updated
+            } else {
+                vault.accounts.insert(updated, at: 0)
+            }
+            vault.activeMID = profile.mid
+            try saveVault()
             if case .restoring = state { generation += 1 }
             state = .authenticated(profile)
+            rebuildSavedAccounts()
             return profile
         } catch ServiceError.sessionExpired {
             invalidate(version)
@@ -197,15 +430,19 @@ final class AccountService: AccountAPI {
 
     func signOut() async {
         cancelQRLogin()
-        clear(to: .guest)
+        if let activeMID = vault.activeMID {
+            vault.accounts.removeAll { $0.mid == activeMID }
+        }
+        vault.activeMID = nil
+        clearCurrentSession(to: .guest)
     }
 
-    func snapshot() throws -> (cookies: AccountCookies, mid: Int, generation: Int) {
+    func snapshot() throws -> (cookies: AccountCookies, accessKey: String?, mid: Int, generation: Int) {
         guard case .authenticated(let profile) = state, let credentials else {
             if case .expired = state { throw ServiceError.sessionExpired }
             throw ServiceError.loginRequired
         }
-        return (credentials, profile.mid, generation)
+        return (credentials, accessKey, profile.mid, generation)
     }
 
     func downloadContext() -> (mid: Int?, generation: Int) {
@@ -218,18 +455,49 @@ final class AccountService: AccountAPI {
     }
 
     func invalidate(_ version: Int) {
-        if version == generation { clear(to: .expired) }
+        if version == generation {
+            if let activeMID = vault.activeMID {
+                vault.accounts.removeAll { $0.mid == activeMID }
+                vault.activeMID = nil
+            }
+            clearCurrentSession(to: .expired)
+        }
     }
 
     private func fetchProfile(_ cookies: AccountCookies) async throws -> AccountProfile {
-        try await AccountProfile(transport.request("/x/web-interface/nav", cookies: cookies).data)
+        async let navTask = transport.request("/x/web-interface/nav", cookies: cookies)
+        async let statTask: BiliJSON? = try? await transport.request("/x/web-interface/nav/stat", cookies: cookies).data
+        let navData = try await navTask.data
+        let base = try AccountProfile(navData)
+        if let stat = await statTask {
+            return base.withStats(
+                dynamicCount: stat["dynamic_count"].int,
+                followingCount: stat["following"].int,
+                followerCount: stat["follower"].int
+            )
+        }
+        return base
     }
 
-    private func clear(to state: SessionState) {
+    private func clearCurrentSession(to state: SessionState) {
         generation += 1
         credentials = nil
-        if persistent { SecItemDelete(keychainQuery as CFDictionary) }
+        accessKey = nil
+        refreshToken = nil
+        try? saveVault()
         self.state = state
+        rebuildSavedAccounts()
+    }
+
+    private func rebuildSavedAccounts() {
+        savedAccounts = vault.accounts.map { account in
+            SavedAccountSummary(
+                mid: account.mid,
+                name: account.name,
+                avatarURL: account.avatarURL,
+                isActive: account.mid == vault.activeMID && state.isAuthenticated
+            )
+        }
     }
 
     private var keychainQuery: [String: Any] {
@@ -238,21 +506,29 @@ final class AccountService: AccountAPI {
          kSecAttrAccount as String: "active"]
     }
 
-    private func load() throws -> StoredAccount? {
+    private func loadVault() throws -> StoredAccountVault? {
         var query = keychainQuery
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else { throw ServiceError.unavailable }
-        return try JSONDecoder().decode(StoredAccount.self, from: data)
+        if let decoded = try? JSONDecoder().decode(StoredAccountVault.self, from: data) {
+            return decoded
+        }
+        if let legacy = try? JSONDecoder().decode(StoredAccount.self, from: data) {
+            return StoredAccountVault(activeMID: legacy.mid, accounts: [legacy])
+        }
+        return nil
     }
 
-    private func save(_ cookies: AccountCookies, profile: AccountProfile) throws {
+    private func saveVault() throws {
         guard persistent else { return }
-        let data = try JSONEncoder().encode(StoredAccount(
-            cookies: cookies, mid: profile.mid, name: profile.name, avatarURL: profile.avatarURL
-        ))
+        if vault.accounts.isEmpty {
+            SecItemDelete(keychainQuery as CFDictionary)
+            return
+        }
+        let data = try JSONEncoder().encode(vault)
         let attributes = [kSecValueData as String: data]
         let status = SecItemUpdate(keychainQuery as CFDictionary, attributes as CFDictionary)
         if status == errSecSuccess { return }
@@ -266,10 +542,12 @@ final class AccountService: AccountAPI {
 
 private extension AccountProfile {
     init(cached: StoredAccount) {
-        mid = cached.mid
-        name = cached.name
-        avatarURL = cached.avatarURL
-        vip = VIPStatus(isActive: nil, type: nil, expiresAt: nil)
+        self.init(
+            mid: cached.mid,
+            name: cached.name,
+            avatarURL: cached.avatarURL,
+            vip: VIPStatus(isActive: nil, type: nil, expiresAt: nil)
+        )
     }
 }
 
@@ -300,6 +578,35 @@ nonisolated struct SignedInAPI: Sendable {
             )
             try await account.check(session.generation)
             return result.data
+        } catch {
+            try await account.check(session.generation)
+            if case ServiceError.sessionExpired = error {
+                await account.invalidate(session.generation)
+            }
+            throw error
+        }
+    }
+
+    func appPost(
+        _ path: String,
+        host: BiliAccountTransport.Host = .app,
+        fields: [String: String],
+        expectedGeneration: Int? = nil
+    ) async throws -> BiliJSON {
+        let session = try await account.snapshot()
+        if let expectedGeneration, expectedGeneration != session.generation { throw CancellationError() }
+        guard let accessKey = session.accessKey, !accessKey.isEmpty else {
+            throw ServiceError.rejected(code: -1, message: "请重新登录后使用该功能")
+        }
+        do {
+            let data = try await account.transport.appSignedPost(
+                path,
+                host: host,
+                fields: fields,
+                accessKey: accessKey
+            )
+            try await account.check(session.generation)
+            return data
         } catch {
             try await account.check(session.generation)
             if case ServiceError.sessionExpired = error {

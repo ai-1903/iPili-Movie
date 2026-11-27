@@ -2,7 +2,7 @@
 //  PlayerRouter.swift
 //  iPili
 //
-//  管理播放器的多层级视频栈，支持逐级返回或通过左上角路径菜单跳回任意历史视频。
+//  管理播放器的多层级视频栈，支持逐级返回、历史续播、离线本地文件播放与路径菜单跳回。
 //
 
 import SwiftUI
@@ -13,6 +13,7 @@ struct VideoHistoryEntry: Identifiable, Hashable, Sendable {
     let title: String
     var resume: PlaybackKey? = nil
     var resumeSeconds: Int? = nil
+    var localFileURL: URL? = nil
 }
 
 @Observable
@@ -37,10 +38,18 @@ final class PlayerRouter {
         stack = [VideoHistoryEntry(bvid: video.bvid, title: video.title)]
     }
 
+    func open(bvid: String, title: String) {
+        stack = [VideoHistoryEntry(bvid: bvid, title: title)]
+    }
+
     func open(_ entry: HistoryEntry) {
         guard let key = entry.playbackKey else { return }
         stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
                                    resume: key, resumeSeconds: entry.resumeSeconds)]
+    }
+
+    func openLocalDownload(title: String, bvid: String, url: URL) {
+        stack = [VideoHistoryEntry(bvid: bvid, title: title, localFileURL: url)]
     }
 
     func push(_ video: Video) {

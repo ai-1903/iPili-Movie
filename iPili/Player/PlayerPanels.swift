@@ -2,8 +2,10 @@
 //  PlayerPanels.swift
 //  iPili
 //
-//  播放器底部展开面板：简介（含多 P 选集）、相关视频（流加载）、
-//  评论（点赞投币收藏随内容滚动不置顶、排序切换、错误重试、点击展开嵌套楼中楼）。
+//  播放器底部展开面板：
+//  - 简介（含多 P 选集、液态玻璃关注按钮、离线下载与从头播放）
+//  - 相关视频（移除省略号按钮，统一长按操作并带安全内边距背景，支持稍后再看与拉黑）
+//  - 评论（接入真实点赞/点踩/投币/收藏、支持长按拉黑并即时无重载隐藏评论）
 //
 
 import SwiftUI
@@ -29,10 +31,13 @@ enum PlayerPanelTab: String, CaseIterable, Identifiable {
 struct PlayerInfoPanel: View {
     let video: Video
     let memberCard: MemberCard?
-    @Binding var relation: VideoRelation
+    let relation: VideoRelation
     let currentCID: Int
     let isLandscape: Bool
+    let topContentInset: CGFloat
     let onRestart: () -> Void
+    let onDownload: () -> Void
+    let onToggleFollow: () -> Void
     let onSelectPage: (VideoPage) -> Void
 
     @State private var isDescExpanded = false
@@ -46,9 +51,10 @@ struct PlayerInfoPanel: View {
             } else {
                 portraitLayout
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.bottom, 20)
             }
         }
+        .contentMargins(.top, topContentInset, for: .scrollContent)
     }
 
     private var portraitLayout: some View {
@@ -71,10 +77,8 @@ struct PlayerInfoPanel: View {
             HStack(spacing: 12) {
                 restartButton
                     .frame(maxWidth: .infinity)
-                Color.clear
+                downloadButton
                     .frame(maxWidth: .infinity)
-                    .frame(height: 1)
-                    .accessibilityHidden(true)
             }
         }
     }
@@ -97,10 +101,8 @@ struct PlayerInfoPanel: View {
             VStack(spacing: 10) {
                 restartButton
                     .frame(maxWidth: .infinity)
-                Color.clear
+                downloadButton
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .accessibilityHidden(true)
             }
             .frame(width: 180)
         }
@@ -229,17 +231,22 @@ struct PlayerInfoPanel: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Button {
-                relation.attention.toggle()
-            } label: {
+
+            // 液态玻璃关注按钮
+            Button(action: onToggleFollow) {
                 Text(relation.attention ? "已关注" : "关注")
                     .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(relation.attention ? Color.white.opacity(0.22) : Color.accentColor)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.plain)
+            .glassEffect(
+                relation.attention
+                    ? .regular.interactive()
+                    : .regular.tint(.accentColor.opacity(0.55)).interactive(),
+                in: .capsule
+            )
             .accessibilityIdentifier("info.follow")
         }
         .padding(12)
@@ -254,19 +261,36 @@ struct PlayerInfoPanel: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
         }
+        .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityIdentifier("info.restart")
     }
+
+    private var downloadButton: some View {
+        Button(action: onDownload) {
+            Label("离线下载", systemImage: "arrow.down.circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityIdentifier("info.download")
+    }
 }
 
-// MARK: - 相关视频面板（支持流加载）
+// MARK: - 相关视频面板（删除省略号按钮，统一长按并带安全内边距背景，支持稍后再看与拉黑）
 
 struct PlayerRelatedPanel: View {
     let videos: [Video]
     let isLoadingMore: Bool
     let isEnd: Bool
     let isLandscape: Bool
+    let topContentInset: CGFloat
     let onSelect: (Video) -> Void
+    let onWatchLater: (Video) -> Void
+    let onBlock: (Video) -> Void
     let onLoadMore: () -> Void
 
     var body: some View {
@@ -279,9 +303,18 @@ struct PlayerRelatedPanel: View {
                     ForEach(videos) { item in
                         Button { onSelect(item) } label: {
                             landscapeRelatedCard(item)
+                                .padding(8)
+                                .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { VideoContextMenu(video: item) }
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contextMenu {
+                            VideoContextMenu(
+                                video: item,
+                                onWatchLater: { onWatchLater(item) },
+                                onBlock: { onBlock(item) }
+                            )
+                        }
                         .onAppear {
                             if item.id == videos.last?.id && !isEnd { onLoadMore() }
                         }
@@ -297,28 +330,26 @@ struct PlayerRelatedPanel: View {
             }
         } else {
             ScrollView {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 8) {
                     ForEach(videos) { item in
-                        HStack(alignment: .top, spacing: 12) {
-                            Button { onSelect(item) } label: {
-                                portraitRelatedRow(item)
-                            }
-                            .buttonStyle(.plain)
-
-                            Menu {
-                                VideoContextMenu(video: item)
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .foregroundStyle(.white.opacity(0.7))
-                                    .frame(width: 32, height: 32)
-                            }
-                            .accessibilityLabel("更多操作")
+                        Button { onSelect(item) } label: {
+                            portraitRelatedRow(item)
+                                .padding(8)
+                                .background(Color.white.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous))
                         }
-                        .padding(.horizontal, 16)
+                        .buttonStyle(.plain)
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contextMenu {
+                            VideoContextMenu(
+                                video: item,
+                                onWatchLater: { onWatchLater(item) },
+                                onBlock: { onBlock(item) }
+                            )
+                        }
+                        .padding(.horizontal, 12)
                         .onAppear {
                             if item.id == videos.last?.id && !isEnd { onLoadMore() }
                         }
-                        Divider().overlay(Color.white.opacity(0.12)).padding(.leading, 152)
                     }
 
                     if isLoadingMore {
@@ -333,8 +364,9 @@ struct PlayerRelatedPanel: View {
                             .padding(.vertical, 12)
                     }
                 }
-                .padding(.vertical, 10)
+                .padding(.bottom, 16)
             }
+            .contentMargins(.top, topContentInset, for: .scrollContent)
         }
     }
 
@@ -384,24 +416,38 @@ struct PlayerRelatedPanel: View {
     }
 }
 
-// MARK: - 评论面板（互动栏随滚动不置顶、排序切换、重试、点击展开嵌套楼中楼）
+// MARK: - 评论面板（真实互动、排序切换、重试、长按拉黑并即时无重载隐藏评论）
 
 struct PlayerCommentsPanel: View {
     let video: Video
     let currentPage: Int?
     let currentTime: Double
-    @Binding var relation: VideoRelation
+    let relation: VideoRelation
     let replies: [Reply]
+    let blockedMIDs: Set<Int>
     let totalCount: Int
     let sortMode: ReplySortMode
     let isLoadingMore: Bool
     let isEnd: Bool
     let loadError: Bool
+    let topContentInset: CGFloat
+    let onToggleLike: () -> Void
+    let onToggleDislike: () -> Void
+    let onTapCoin: () -> Void
+    let onTapFavorite: () -> Void
     let onChangeSort: (ReplySortMode) -> Void
-    let onCopyLink: (String) -> Void
+    let onCopyText: (String, String) -> Void
+    let onBlockReplyAuthor: (ReplyMember) -> Void
     let onRetry: () -> Void
     let onSelectReply: (Reply) -> Void
     let onLoadMore: () -> Void
+
+    private var visibleReplies: [Reply] {
+        replies.filter { reply in
+            guard let mid = Int(reply.member.mid) else { return true }
+            return !blockedMIDs.contains(mid)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -442,7 +488,7 @@ struct PlayerCommentsPanel: View {
                 .padding(.vertical, 10)
 
                 // 3. 评论列表内容
-                if loadError && replies.isEmpty {
+                if loadError && visibleReplies.isEmpty {
                     ContentUnavailableView {
                         Label("加载评论失败", systemImage: "wifi.exclamationmark")
                     } description: {
@@ -454,31 +500,43 @@ struct PlayerCommentsPanel: View {
                     .environment(\.colorScheme, .dark)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
-                } else if isLoadingMore && replies.isEmpty {
+                } else if isLoadingMore && visibleReplies.isEmpty {
                     ProgressView("加载评论中...")
                         .tint(.white)
                         .foregroundStyle(.white.opacity(0.7))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)
-                } else if replies.isEmpty {
+                } else if visibleReplies.isEmpty {
                     ContentUnavailableView("暂无评论", systemImage: "text.bubble",
                                            description: Text("这个视频还没有评论"))
                         .environment(\.colorScheme, .dark)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 40)
                 } else {
-                    ForEach(replies) { reply in
+                    ForEach(visibleReplies) { reply in
                         Button {
                             onSelectReply(reply)
                         } label: {
                             replyRow(reply)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
+                                .background(Color.black.opacity(0.001))
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("复制评论", systemImage: "doc.on.doc") {
+                                onCopyText(reply.content.message, "已复制评论")
+                            }
+                            if Int(reply.member.mid) != nil {
+                                Divider()
+                                Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
+                                    onBlockReplyAuthor(reply.member)
+                                }
+                            }
+                        }
                         .onAppear {
-                            if reply.id == replies.last?.id && !isEnd { onLoadMore() }
+                            if reply.id == visibleReplies.last?.id && !isEnd { onLoadMore() }
                         }
                         Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
                     }
@@ -489,8 +547,8 @@ struct PlayerCommentsPanel: View {
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(maxWidth: .infinity)
                             .padding()
-                    } else if isEnd && !replies.isEmpty {
-                        Text("已显示全部 \(max(totalCount, replies.count)) 条评论")
+                    } else if isEnd && !visibleReplies.isEmpty {
+                        Text("已显示全部 \(max(totalCount, visibleReplies.count)) 条评论")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity)
@@ -498,48 +556,44 @@ struct PlayerCommentsPanel: View {
                     }
                 }
             }
+            .padding(.bottom, 16)
         }
+        .contentMargins(.top, topContentInset, for: .scrollContent)
     }
 
     private var interactionBar: some View {
         HStack(spacing: 0) {
             actionButton(
-                title: Format.count(video.stat.like + (relation.like ? 1 : 0)),
+                title: Format.count(video.stat.like),
                 systemImage: relation.like ? "heart.fill" : "heart",
                 isActive: relation.like,
-                id: "action.like"
-            ) {
-                relation.like.toggle()
-                if relation.like { relation.dislike = false }
-            }
+                id: "action.like",
+                action: onToggleLike
+            )
 
             actionButton(
                 title: "点踩",
                 systemImage: relation.dislike ? "heart.slash.fill" : "heart.slash",
                 isActive: relation.dislike,
-                id: "action.dislike"
-            ) {
-                relation.dislike.toggle()
-                if relation.dislike { relation.like = false }
-            }
+                id: "action.dislike",
+                action: onToggleDislike
+            )
 
             actionButton(
-                title: Format.count(video.stat.coin + relation.coin),
+                title: Format.count(video.stat.coin),
                 systemImage: relation.coin > 0 ? "b.circle.fill" : "b.circle",
                 isActive: relation.coin > 0,
-                id: "action.coin"
-            ) {
-                relation.coin = relation.coin > 0 ? 0 : 1
-            }
+                id: "action.coin",
+                action: onTapCoin
+            )
 
             actionButton(
-                title: Format.count(video.stat.favorite + (relation.favorite ? 1 : 0)),
+                title: Format.count(video.stat.favorite),
                 systemImage: relation.favorite ? "star.fill" : "star",
                 isActive: relation.favorite,
-                id: "action.favorite"
-            ) {
-                relation.favorite.toggle()
-            }
+                id: "action.favorite",
+                action: onTapFavorite
+            )
 
             Menu {
                 let standardURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPage)
@@ -551,12 +605,12 @@ struct PlayerCommentsPanel: View {
                     Label("系统分享", systemImage: "square.and.arrow.up")
                 }
                 Button("复制视频链接", systemImage: "link") {
-                    onCopyLink(standardURL.absoluteString)
+                    onCopyText(standardURL.absoluteString, "已复制链接")
                 }
                 if currentTime >= 1 {
                     let timedURL = VideoShareHelper.videoURL(bvid: video.bvid, page: currentPage, timestamp: currentTime)
                     Button("复制当前时间点链接（\(Format.duration(currentTime))）", systemImage: "clock.arrow.circlepath") {
-                        onCopyLink(timedURL.absoluteString)
+                        onCopyText(timedURL.absoluteString, "已复制时间点链接")
                     }
                 }
             } label: {
@@ -592,7 +646,11 @@ struct PlayerCommentsPanel: View {
     }
 
     private func replyRow(_ reply: Reply) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let visiblePreviews = reply.previewReplies.filter { sub in
+            guard let mid = Int(sub.member.mid) else { return true }
+            return !blockedMIDs.contains(mid)
+        }
+        return HStack(alignment: .top, spacing: 12) {
             AvatarView(assetName: reply.member.avatar, size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
@@ -632,12 +690,10 @@ struct PlayerCommentsPanel: View {
                 .foregroundStyle(.white.opacity(0.5))
                 .padding(.top, 2)
 
-                // 若接口返回了楼中楼预览，展示紧凑预览卡片，点击整条评论即可展开 Sheet
-                if !reply.previewReplies.isEmpty || reply.subReplyCount > 0 {
+                if !visiblePreviews.isEmpty || reply.subReplyCount > 0 {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(reply.previewReplies.prefix(2)) { sub in
-                            (Text("\(sub.member.uname)：").fontWeight(.medium).foregroundStyle(.white.opacity(0.75))
-                             + Text(sub.content.message).foregroundStyle(.white.opacity(0.65)))
+                        ForEach(visiblePreviews.prefix(2)) { sub in
+                            Text("\(Text("\(sub.member.uname)：").fontWeight(.medium).foregroundStyle(.white.opacity(0.75)))\(Text(sub.content.message).foregroundStyle(.white.opacity(0.65)))")
                                 .font(.caption)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)

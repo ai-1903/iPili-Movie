@@ -3,13 +3,15 @@
 //  iPili
 //
 //  楼中楼嵌套评论弹窗：默认 Medium Detent，可上拉展开至 Large Detent；
-//  独立渲染根评论与子回复层级关系，Large Detent 底部预留评论输入框。
+//  支持长按根评论与子回复拉黑用户，并立即在当前弹窗及主评论区隐藏该用户评论（不重载列表）。
 //
 
 import SwiftUI
 
 struct ReplyDetailSheet: View {
     @Environment(\.videoRepository) private var repository
+    @Environment(AppServices.self) private var services: AppServices?
+    @Environment(AppUIState.self) private var uiState: AppUIState?
     @Environment(\.dismiss) private var dismiss
 
     let aid: Int
@@ -26,14 +28,29 @@ struct ReplyDetailSheet: View {
     @State private var draftText = ""
     @State private var showLoginAlert = false
 
+    private var blockedMIDs: Set<Int> {
+        uiState?.blockedMIDs ?? []
+    }
+
+    private var visibleSubReplies: [Reply] {
+        subReplies.filter { item in
+            guard let mid = Int(item.member.mid) else { return true }
+            return !blockedMIDs.contains(mid)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    // 1. 根评论区域
+                    // 1. 根评论区域（支持长按拉黑）
                     rootReplyCard
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
+                        .contentShape(.rect)
+                        .contextMenu {
+                            replyContextMenu(for: rootReply, dismissAfterBlock: true)
+                        }
 
                     Rectangle()
                         .fill(Color.white.opacity(0.08))
@@ -50,8 +67,8 @@ struct ReplyDetailSheet: View {
                     .padding(.top, 14)
                     .padding(.bottom, 10)
 
-                    // 3. 嵌套子回复列表（带左侧层级指示线）
-                    if loadError && subReplies.isEmpty {
+                    // 3. 嵌套子回复列表（带左侧层级指示线，支持长按拉黑）
+                    if loadError && visibleSubReplies.isEmpty {
                         VStack(spacing: 10) {
                             Text("加载回复失败")
                                 .font(.subheadline)
@@ -63,25 +80,29 @@ struct ReplyDetailSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
-                    } else if isLoading && subReplies.isEmpty {
+                    } else if isLoading && visibleSubReplies.isEmpty {
                         ProgressView("加载回复中...")
                             .tint(.white)
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
-                    } else if subReplies.isEmpty {
+                    } else if visibleSubReplies.isEmpty {
                         Text("暂无更多回复")
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.5))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
                     } else {
-                        ForEach(subReplies) { item in
+                        ForEach(visibleSubReplies) { item in
                             nestedReplyRow(item)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
+                                .contentShape(.rect)
+                                .contextMenu {
+                                    replyContextMenu(for: item, dismissAfterBlock: false)
+                                }
                                 .onAppear {
-                                    if item.id == subReplies.last?.id && !isEnd {
+                                    if item.id == visibleSubReplies.last?.id && !isEnd {
                                         Task { await loadMore() }
                                     }
                                 }
@@ -106,9 +127,12 @@ struct ReplyDetailSheet: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(Color(.systemBackground))
             .navigationTitle("评论详情")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -138,6 +162,25 @@ struct ReplyDetailSheet: View {
             Button("好的", role: .cancel) {}
         } message: {
             Text("登录后即可发表评论与回复，该功能将在后续阶段接入。")
+        }
+    }
+
+    @ViewBuilder
+    private func replyContextMenu(for reply: Reply, dismissAfterBlock: Bool) -> some View {
+        Button("复制评论", systemImage: "doc.on.doc") {
+            VideoShareHelper.copyToPasteboard(reply.content.message)
+            uiState?.showToast("已复制评论")
+        }
+        if let mid = Int(reply.member.mid), mid > 0, let services, let uiState {
+            Divider()
+            Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
+                Task {
+                    let blocked = await uiState.blockUser(mid: mid, name: reply.member.uname, using: services)
+                    if blocked && dismissAfterBlock {
+                        dismiss()
+                    }
+                }
+            }
         }
     }
 
@@ -180,7 +223,6 @@ struct ReplyDetailSheet: View {
 
     private func nestedReplyRow(_ item: Reply) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            // 层级缩进竖线
             RoundedRectangle(cornerRadius: 1)
                 .fill(Color.white.opacity(0.18))
                 .frame(width: 2)
@@ -224,7 +266,6 @@ struct ReplyDetailSheet: View {
         }
     }
 
-    /// Large Detent 底部预留评论输入区域。
     private var commentInputBar: some View {
         VStack(spacing: 0) {
             Divider().overlay(Color.white.opacity(0.14))
@@ -259,6 +300,7 @@ struct ReplyDetailSheet: View {
 
     private func submitDraft() {
         guard !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        KeyboardHelper.dismiss()
         showLoginAlert = true
     }
 

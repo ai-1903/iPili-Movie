@@ -3,11 +3,11 @@
 //  iPili
 //
 //  视频详情 / 播放器页面：
-//  - 更大标准规格按钮（顶部 44pt 胶囊/圆形、面板 Tab 标准大胶囊）、分享图标视觉居中。
-//  - 展开面板时按钮紧贴视频底端（间距减半、无行背景色）；三面板保活以保留各自滚动位置，
-//    切换时按左右顺序做非线性滑动过渡（不渲染中间页）。
-//  - 加载失败页面保留左上角返回按钮，且播放流失败不阻断详情与评论区。
-//  - 点击评论弹出 Medium -> Large Detent 嵌套评论 Sheet。
+//  - 横屏全屏无底部黑边（PlayerSurfaceView 忽略安全区全出血渲染）
+//  - 竖屏展开面板：视频底边与面板顶边间保留 16pt 纯黑不透明区，按钮组悬浮透明覆盖在滚动内容之上（参考图 6）
+//  - 竖屏视频展开面板时高度严格限制 ≤ 屏幕高度 1/3
+//  - 横屏视频支持竖屏右下角省略号「全屏」强转横屏、横屏右下角「全屏」退出横屏
+//  - 接入真实点赞、点踩、投币、收藏、关注、离线下载与评论/相关视频拉黑。
 //
 
 import SwiftUI
@@ -15,6 +15,7 @@ import SwiftUI
 struct VideoPlayerScreen: View {
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services: AppServices?
+    @Environment(AppUIState.self) private var uiState: AppUIState?
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var router: PlayerRouter
 
@@ -54,19 +55,45 @@ struct VideoPlayerScreen: View {
     @State private var showDanmakuComposerHint = false
     @State private var toastMessage: String? = nil
 
+    // 真实互动弹窗状态
+    @State private var showCoinSheet = false
+    @State private var showFavoriteSheet = false
+    @State private var showDownloadSheet = false
+    @State private var showLoginSheetInPlayer = false
+
     private var currentBVID: String { router.current?.bvid ?? "" }
+
+    private var isVerticalVideo: Bool {
+        let natural = controller.presentationSize
+        if natural.width > 0 && natural.height > 0 {
+            return natural.height > natural.width
+        }
+        if let dim = video?.dimension, dim.width > 0 && dim.height > 0 {
+            return dim.height > dim.width
+        }
+        return false
+    }
+
+    private var visibleRelatedVideos: [Video] {
+        let blocked = uiState?.blockedMIDs ?? []
+        return relatedVideos.filter { !blocked.contains($0.owner.mid) }
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            let isLandscape = proxy.size.width > proxy.size.height
+            let safeArea = proxy.safeAreaInsets
+            let fullWidth = proxy.size.width + safeArea.leading + safeArea.trailing
+            let fullHeight = proxy.size.height + safeArea.top + safeArea.bottom
+            let fullSize = CGSize(width: fullWidth, height: fullHeight)
+            let isLandscape = fullSize.width > fullSize.height
 
             ZStack {
                 Color.black.ignoresSafeArea()
 
                 if loadError {
-                    errorView(isLandscape: isLandscape)
+                    errorView(isLandscape: isLandscape, safeArea: safeArea)
                 } else {
-                    mainLayout(size: proxy.size, safeArea: proxy.safeAreaInsets, isLandscape: isLandscape)
+                    mainLayout(fullSize: fullSize, safeArea: safeArea, isLandscape: isLandscape)
                 }
 
                 if let toastMessage {
@@ -77,13 +104,15 @@ struct VideoPlayerScreen: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
                             .background(.ultraThinMaterial, in: .capsule)
-                            .padding(.top, 64)
+                            .padding(.top, safeArea.top + 52)
                         Spacer()
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .allowsHitTesting(false)
                 }
             }
+            .frame(width: fullSize.width, height: fullSize.height)
+            .ignoresSafeArea()
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(selectedPanel == nil)
@@ -96,15 +125,46 @@ struct VideoPlayerScreen: View {
         .onChange(of: services?.accountGeneration) { _, _ in
             guard let video, currentCID > 0 else { return }
             controller.historyRecorder.configure(key: PlaybackKey(video: VideoKey(video), cid: currentCID), services: services)
+            Task { await refreshVideoRelation() }
         }
         .onDisappear {
             controller.historyRecorder.flush(.leaving)
             if !controller.isPiPActive { controller.pause() }
+            OrientationManager.resetToAutomatic()
         }
         .sheet(item: $selectedRootReply) { root in
             if let video {
                 ReplyDetailSheet(aid: video.aid, rootReply: root)
             }
+        }
+        .sheet(isPresented: $showCoinSheet) {
+            if let video {
+                CoinActionSheet(video: video, existingCoins: relation.coin) { amount, alsoLike in
+                    await performAddCoins(amount: amount, alsoLike: alsoLike, for: video)
+                }
+            }
+        }
+        .sheet(isPresented: $showFavoriteSheet) {
+            if let video, let services {
+                FavoriteFoldersSheet(video: video, services: services) { updated in
+                    applyRelation(updated)
+                    showToast("收藏已更新")
+                }
+            }
+        }
+        .sheet(isPresented: $showDownloadSheet) {
+            if let video, currentCID > 0, let services {
+                DownloadQualitySheet(
+                    key: PlaybackKey(video: VideoKey(video), cid: currentCID),
+                    title: video.title,
+                    services: services
+                ) { message in
+                    showToast(message)
+                }
+            }
+        }
+        .sheet(isPresented: $showLoginSheetInPlayer) {
+            LoginSheetView()
         }
         .alert("发送弹幕", isPresented: $showDanmakuComposerHint) {
             Button("好的", role: .cancel) {}
@@ -113,9 +173,9 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 加载失败页（保留左上角返回按钮）
+    // MARK: - 加载失败页
 
-    private func errorView(isLandscape: Bool) -> some View {
+    private func errorView(isLandscape: Bool, safeArea: EdgeInsets) -> some View {
         ZStack(alignment: .topLeading) {
             ContentUnavailableView {
                 Label("加载视频失败", systemImage: "wifi.exclamationmark")
@@ -129,27 +189,30 @@ struct VideoPlayerScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             backPathButton
-                .padding(.horizontal, 16)
-                .padding(.top, isLandscape ? 12 : 8)
+                .padding(.leading, max(16, safeArea.leading + 8))
+                .padding(.top, max(isLandscape ? 12 : 8, safeArea.top + 8))
         }
     }
 
-    // MARK: - 主布局（保证 PlayerSurfaceView 稳定在树中，切换面板不重建、不暂停）
+    // MARK: - 主布局（修复横屏全屏底部黑边 + 竖屏 16pt 不透明区 & 透明按钮组 + 竖屏视频 ≤ 1/3 屏高）
 
     @ViewBuilder
-    private func mainLayout(size: CGSize, safeArea: EdgeInsets, isLandscape: Bool) -> some View {
+    private func mainLayout(fullSize: CGSize, safeArea: EdgeInsets, isLandscape: Bool) -> some View {
         let panelOpen = selectedPanel != nil
         let videoHeight: CGFloat = {
             if isLandscape || !panelOpen {
-                return size.height
+                return fullSize.height
             }
-            // 竖屏展开面板时，视频上移并收紧底端间距（使三按钮距视频底端距离减半）
-            return min(size.width * 9.0 / 16.0 + 28, size.height * 0.34)
+            if isVerticalVideo {
+                // 竖屏视频在 iOS 展开简介/相关/评论时，视频高度最大不超过屏幕高度的 1/3
+                return fullSize.height / 3.0
+            }
+            return min(fullSize.width * 9.0 / 16.0 + safeArea.top, fullSize.height * 0.34)
         }()
 
         VStack(spacing: 0) {
             ZStack {
-                // 1. 稳定存在的视频渲染层
+                // 1. 稳定存在的全出血视频渲染层
                 PlayerSurfaceView(controller: controller)
                     .contentShape(.rect)
                     .onTapGesture {
@@ -169,7 +232,7 @@ struct VideoPlayerScreen: View {
                     DanmakuOverlayView(
                         playerController: controller,
                         danmakuController: danmakuController,
-                        topInset: isLandscape ? 16 : (panelOpen ? 10 : 64)
+                        topInset: isLandscape ? max(16, safeArea.top + 8) : (panelOpen ? max(10, safeArea.top) : safeArea.top + 56)
                     )
                 }
 
@@ -185,7 +248,7 @@ struct VideoPlayerScreen: View {
                             .padding(.vertical, 5)
                             .background(.black.opacity(0.65), in: .rect(cornerRadius: 6))
                             .padding(.horizontal, 24)
-                            .padding(.bottom, showControls ? 148 : 28)
+                            .padding(.bottom, (showControls ? 148 : 28) + safeArea.bottom)
                     }
                     .allowsHitTesting(false)
                 }
@@ -195,24 +258,28 @@ struct VideoPlayerScreen: View {
                     unavailableOverlay
                 }
 
-                // 5. 面板打开时的背景暗化（横屏下覆盖全屏视频）
+                // 5. 横屏面板打开时的背景暗化
                 if isLandscape && panelOpen {
                     Color.black.opacity(0.72)
-                        .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
 
-                // 6. 控件叠层
+                // 6. 控件叠层（遵循安全区）
                 if showControls || panelOpen {
-                    controlsOverlay(isLandscape: isLandscape, panelOpen: panelOpen)
+                    controlsOverlay(isLandscape: isLandscape, panelOpen: panelOpen, safeArea: safeArea)
                 }
             }
-            .frame(width: size.width, height: videoHeight)
+            .frame(width: fullSize.width, height: videoHeight)
             .clipped()
 
-            // 7. 竖屏展开面板区域（无额外行背景色，按钮紧贴视频底端）
+            // 7. 竖屏展开面板区域：
+            //    - 简介按钮组顶边到视频底边为 16pt 纯黑不透明区
+            //    - 按钮区域本身透明悬浮于滚动面板内容之上（参考图 6）
             if !isLandscape && panelOpen {
-                panelSection(isLandscape: false, containerWidth: size.width)
+                Color.black
+                    .frame(height: 16)
+
+                panelSection(isLandscape: false, containerWidth: fullSize.width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -223,20 +290,30 @@ struct VideoPlayerScreen: View {
     // MARK: - 控件叠层
 
     @ViewBuilder
-    private func controlsOverlay(isLandscape: Bool, panelOpen: Bool) -> some View {
+    private func controlsOverlay(isLandscape: Bool, panelOpen: Bool, safeArea: EdgeInsets) -> some View {
+        let leadingPad = max(16, safeArea.leading + 8)
+        let trailingPad = max(16, safeArea.trailing + 8)
+        let topPad = isLandscape ? max(12, safeArea.top + 6) : max(12, safeArea.top + 6)
+        let bottomPad = isLandscape ? max(14, safeArea.bottom + 4) : max(20, safeArea.bottom + 8)
+
         VStack(spacing: 0) {
             topBar(isLandscape: isLandscape)
-                .padding(.horizontal, 16)
-                .padding(.top, isLandscape ? 12 : 8)
+                .padding(.leading, leadingPad)
+                .padding(.trailing, trailingPad)
+                .padding(.top, topPad)
 
             if isLandscape && panelOpen {
                 panelTabsRow
-                    .padding(.horizontal, 20)
+                    .padding(.leading, leadingPad)
+                    .padding(.trailing, trailingPad)
                     .padding(.top, 10)
                     .padding(.bottom, 6)
                 GeometryReader { geo in
                     panelSection(isLandscape: true, containerWidth: geo.size.width)
                 }
+                .padding(.leading, safeArea.leading)
+                .padding(.trailing, safeArea.trailing)
+                .padding(.bottom, safeArea.bottom)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer(minLength: 8)
@@ -249,21 +326,21 @@ struct VideoPlayerScreen: View {
 
                 if !panelOpen {
                     bottomControls(isLandscape: isLandscape)
-                        .padding(.horizontal, isLandscape ? 20 : 16)
-                        .padding(.bottom, isLandscape ? 16 : 20)
+                        .padding(.leading, leadingPad)
+                        .padding(.trailing, trailingPad)
+                        .padding(.bottom, bottomPad)
                 }
             }
         }
     }
 
-    // MARK: - 顶部栏（标准 44pt 规格，分享图标视觉居中）
+    // MARK: - 顶部栏
 
     private func topBar(isLandscape: Bool) -> some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
                 backPathButton
 
-                // 画中画 + AirPlay + 分享 连体胶囊（44pt 标准高度）
                 HStack(spacing: 16) {
                     Button {
                         controller.togglePiP()
@@ -318,7 +395,7 @@ struct VideoPlayerScreen: View {
 
                         danmakuToggleButton
 
-                        moreMenuButton(asIconOnly: true)
+                        moreMenuButton(asIconOnly: true, isLandscape: true)
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 44)
@@ -469,13 +546,15 @@ struct VideoPlayerScreen: View {
                 if isLandscape {
                     landscapeBottomTrailingControls
                 } else {
-                    moreMenuButton(asIconOnly: false)
+                    moreMenuButton(asIconOnly: false, isLandscape: false)
                 }
             }
 
             scrubberBar
 
-            panelTabsRow
+            if router.current?.localFileURL == nil {
+                panelTabsRow
+            }
         }
     }
 
@@ -507,6 +586,20 @@ struct VideoPlayerScreen: View {
             }
             .accessibilityLabel("字幕")
             .accessibilityIdentifier("player.subtitle")
+
+            // 横屏状态下右下角「全屏（取消横屏）」按钮
+            if !isVerticalVideo {
+                Button {
+                    OrientationManager.requestPortrait()
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("退出全屏")
+                .accessibilityIdentifier("player.exitFullscreen")
+            }
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
@@ -514,11 +607,30 @@ struct VideoPlayerScreen: View {
     }
 
     @ViewBuilder
-    private func moreMenuButton(asIconOnly: Bool) -> some View {
+    private func moreMenuButton(asIconOnly: Bool, isLandscape: Bool) -> some View {
         Menu {
+            // 横屏视频在竖屏状态下，右下角省略号菜单提供「全屏」按钮强制横屏观看
+            if !isLandscape && !isVerticalVideo {
+                Button {
+                    OrientationManager.requestLandscape()
+                } label: {
+                    Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                Divider()
+            }
+
             qualityMenu { Label("分辨率", systemImage: "sparkles.tv") }
             speedMenu { Label("倍速", systemImage: "gauge.with.needle") }
             subtitleMenu { Label("字幕", systemImage: "captions.bubble") }
+
+            if video != nil, router.current?.localFileURL == nil {
+                Divider()
+                Button {
+                    triggerDownload()
+                } label: {
+                    Label("离线下载", systemImage: "arrow.down.circle")
+                }
+            }
         } label: {
             if asIconOnly {
                 Image(systemName: "gear")
@@ -644,31 +756,33 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 固定三按钮（更大标准规格、无行背景色、支持左右非线性滑动切换）
+    // MARK: - 固定三按钮（透明悬浮，液态玻璃胶囊）
 
     private var panelTabsRow: some View {
-        HStack(spacing: 12) {
-            ForEach(PlayerPanelTab.allCases) { tab in
-                let isSelected = selectedPanel == tab
-                Button {
-                    selectPanelTab(tab)
-                } label: {
-                    Text(tab.rawValue)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(isSelected ? .black : .white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background {
-                            if isSelected {
-                                Capsule().fill(.white)
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                ForEach(PlayerPanelTab.allCases) { tab in
+                    let isSelected = selectedPanel == tab
+                    Button {
+                        selectPanelTab(tab)
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(isSelected ? .black : .white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background {
+                                if isSelected {
+                                    Capsule().fill(.white)
+                                }
                             }
-                        }
-                        .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
+                            .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tab.\(tab.rawValue)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("tab.\(tab.rawValue)")
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
     }
 
@@ -683,7 +797,6 @@ struct VideoPlayerScreen: View {
         }
 
         if let old = selectedPanel {
-            // 仅判定左右关系（不渲染中间页）
             outgoingPanel = old
             slideDirection = tab.orderIndex > old.orderIndex ? 1 : -1
             slideProgress = 0
@@ -700,28 +813,26 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 展开面板内容（三面板同时挂载以保留各自滚动位置，切换时仅左右滑动当前与离场面板）
+    // MARK: - 展开面板内容（竖屏时按钮区域保持透明，悬浮在滚动面板内容之上）
 
     @ViewBuilder
     private func panelSection(isLandscape: Bool, containerWidth: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            if !isLandscape {
-                panelTabsRow
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
-            }
+        let portraitFloatingTabsHeight: CGFloat = isLandscape ? 0 : 56
 
+        ZStack(alignment: .top) {
             if let video {
                 ZStack {
                     panelPage(tab: .info, width: containerWidth) {
                         PlayerInfoPanel(
                             video: video,
                             memberCard: memberCard,
-                            relation: $relation,
+                            relation: relation,
                             currentCID: currentCID,
                             isLandscape: isLandscape,
+                            topContentInset: portraitFloatingTabsHeight,
                             onRestart: { controller.restartFromBeginning() },
+                            onDownload: { triggerDownload() },
+                            onToggleFollow: { Task { await toggleFollow() } },
                             onSelectPage: { page in
                                 Task { await switchPage(page) }
                             }
@@ -730,12 +841,19 @@ struct VideoPlayerScreen: View {
 
                     panelPage(tab: .related, width: containerWidth) {
                         PlayerRelatedPanel(
-                            videos: relatedVideos,
+                            videos: visibleRelatedVideos,
                             isLoadingMore: isLoadingRelated,
                             isEnd: relatedIsEnd,
                             isLandscape: isLandscape,
+                            topContentInset: portraitFloatingTabsHeight,
                             onSelect: { nextVideo in
                                 router.push(nextVideo)
+                            },
+                            onWatchLater: { item in
+                                Task { await addWatchLater(item) }
+                            },
+                            onBlock: { item in
+                                Task { await blockUser(mid: item.owner.mid, name: item.owner.name) }
                             },
                             onLoadMore: {
                                 Task { await loadMoreRelated() }
@@ -748,20 +866,30 @@ struct VideoPlayerScreen: View {
                             video: video,
                             currentPage: currentPageNumber,
                             currentTime: controller.currentTime,
-                            relation: $relation,
+                            relation: relation,
                             replies: replies,
+                            blockedMIDs: uiState?.blockedMIDs ?? [],
                             totalCount: replyTotalCount,
                             sortMode: replySort,
                             isLoadingMore: isLoadingReplies,
                             isEnd: replyIsEnd,
                             loadError: replyLoadError,
+                            topContentInset: portraitFloatingTabsHeight,
+                            onToggleLike: { Task { await toggleLike() } },
+                            onToggleDislike: { Task { await toggleDislike() } },
+                            onTapCoin: { openCoinSheet() },
+                            onTapFavorite: { openFavoriteSheet() },
                             onChangeSort: { newSort in
                                 guard newSort != replySort else { return }
                                 replySort = newSort
                                 Task { await reloadReplies() }
                             },
-                            onCopyLink: { urlString in
-                                copyAndToast(urlString, message: "已复制链接")
+                            onCopyText: { text, message in
+                                copyAndToast(text, message: message)
+                            },
+                            onBlockReplyAuthor: { member in
+                                guard let mid = Int(member.mid), mid > 0 else { return }
+                                Task { await blockUser(mid: mid, name: member.uname) }
                             },
                             onRetry: {
                                 Task { await reloadReplies() }
@@ -778,6 +906,13 @@ struct VideoPlayerScreen: View {
                 .id(video.bvid)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
+            }
+
+            // 竖屏状态下，透明悬浮的液态玻璃三按钮组覆盖在内容顶部（参考图 6）
+            if !isLandscape {
+                panelTabsRow
+                    .padding(.horizontal, 16)
+                    .padding(.top, 0)
             }
         }
     }
@@ -822,7 +957,154 @@ struct VideoPlayerScreen: View {
         .accessibilityIdentifier("player.unavailable")
     }
 
-    // MARK: - 数据加载（切换视频时重置列表游标，播放流与评论错误彼此隔离）
+    // MARK: - 真实互动调用（点赞 / 点踩 / 投币 / 收藏 / 关注 / 下载 / 稍后再看 / 拉黑）
+
+    private func requireSignedIn() -> AppServices? {
+        guard let services else { return nil }
+        guard services.account.state.isAuthenticated else {
+            showLoginSheetInPlayer = true
+            return nil
+        }
+        return services
+    }
+
+    private func toggleLike() async {
+        guard let video, let services = requireSignedIn() else { return }
+        let target = !relation.like
+        do {
+            let updated = try await services.interactions.setLiked(target, for: VideoKey(video))
+            applyRelation(updated)
+            showToast(updated.like ? "已点赞" : "已取消点赞")
+        } catch ServiceError.loginRequired, ServiceError.sessionExpired {
+            showLoginSheetInPlayer = true
+        } catch ServiceError.outcomeUnknown {
+            await refreshVideoRelation()
+            showToast("网络超时，已刷新最新状态")
+        } catch {
+            showToast(AppUIState.errorMessage(for: error, fallback: "点赞操作失败"))
+        }
+    }
+
+    private func toggleDislike() async {
+        guard let video, let services = requireSignedIn() else { return }
+        let target = !relation.dislike
+        do {
+            let updated = try await services.interactions.setDisliked(target, for: VideoKey(video))
+            applyRelation(updated)
+            showToast(updated.dislike ? "已点踩" : "已取消点踩")
+        } catch ServiceError.loginRequired, ServiceError.sessionExpired {
+            showLoginSheetInPlayer = true
+        } catch ServiceError.outcomeUnknown {
+            await refreshVideoRelation()
+            showToast("网络超时，已刷新最新状态")
+        } catch {
+            showToast(AppUIState.errorMessage(for: error, fallback: "点踩操作失败"))
+        }
+    }
+
+    private func openCoinSheet() {
+        guard requireSignedIn() != nil else { return }
+        if relation.coin >= 2 {
+            showToast("已投满 2 枚硬币")
+            return
+        }
+        showCoinSheet = true
+    }
+
+    private func performAddCoins(amount: CoinAmount, alsoLike: Bool, for video: Video) async -> Bool {
+        guard let services = requireSignedIn() else { return false }
+        do {
+            let updated = try await services.interactions.addCoins(amount, alsoLike: alsoLike, to: VideoKey(video))
+            applyRelation(updated)
+            showToast("投币成功")
+            return true
+        } catch ServiceError.loginRequired, ServiceError.sessionExpired {
+            showLoginSheetInPlayer = true
+            return false
+        } catch ServiceError.outcomeUnknown {
+            await refreshVideoRelation()
+            showToast("投币结果待确认，已刷新状态")
+            return true
+        } catch {
+            showToast(AppUIState.errorMessage(for: error, fallback: "投币失败"))
+            return false
+        }
+    }
+
+    private func openFavoriteSheet() {
+        guard requireSignedIn() != nil else { return }
+        showFavoriteSheet = true
+    }
+
+    private func toggleFollow() async {
+        guard let video, let services = requireSignedIn() else { return }
+        let target = !relation.attention
+        do {
+            try await services.interactions.setFollowing(target, mid: video.owner.mid)
+            relation.attention = target
+            showToast(target ? "已关注 \(video.owner.name)" : "已取消关注")
+        } catch ServiceError.loginRequired, ServiceError.sessionExpired {
+            showLoginSheetInPlayer = true
+        } catch {
+            showToast(AppUIState.errorMessage(for: error, fallback: "关注操作失败"))
+        }
+    }
+
+    private func triggerDownload() {
+        guard requireSignedIn() != nil else { return }
+        showDownloadSheet = true
+    }
+
+    private func addWatchLater(_ item: Video) async {
+        guard let services = requireSignedIn() else { return }
+        do {
+            try await services.later.setIncluded(true, video: VideoKey(item))
+            showToast("已加入稍后再看")
+        } catch ServiceError.loginRequired, ServiceError.sessionExpired {
+            showLoginSheetInPlayer = true
+        } catch {
+            showToast(AppUIState.errorMessage(for: error, fallback: "添加稍后再看失败"))
+        }
+    }
+
+    private func blockUser(mid: Int, name: String) async {
+        guard let services = requireSignedIn(), let uiState else { return }
+        let succeeded = await uiState.blockUser(mid: mid, name: name, using: services)
+        if succeeded {
+            showToast("已拉黑 \(name)")
+        }
+    }
+
+    private func applyRelation(_ updated: VideoRelation) {
+        let old = relation
+        relation = updated
+        if let v = video {
+            var stat = v.stat
+            if old.like != updated.like {
+                stat.like = max(0, stat.like + (updated.like ? 1 : -1))
+            }
+            if old.favorite != updated.favorite {
+                stat.favorite = max(0, stat.favorite + (updated.favorite ? 1 : -1))
+            }
+            if updated.coin > old.coin {
+                stat.coin += (updated.coin - old.coin)
+            }
+            video = Video(
+                bvid: v.bvid, aid: v.aid, cid: v.cid, pic: v.pic, title: v.title,
+                pubdate: v.pubdate, desc: v.desc, duration: v.duration,
+                owner: v.owner, stat: stat, dimension: v.dimension, pages: v.pages
+            )
+        }
+    }
+
+    private func refreshVideoRelation() async {
+        guard let video, let services, services.account.state.isAuthenticated else { return }
+        if let rel = try? await services.interactions.relation(for: VideoKey(video)) {
+            relation = rel
+        }
+    }
+
+    // MARK: - 数据加载
 
     private func loadCurrentVideo() async {
         guard let route = router.current else { return }
@@ -831,6 +1113,21 @@ struct VideoPlayerScreen: View {
         let request = partRequest
         controller.historyRecorder.flush(.leaving)
         controller.pause()
+        controller.presentationSize = .zero
+
+        // 本地离线下载文件直播（无需联网）
+        if let localURL = route.localFileURL {
+            loadError = false
+            selectedPanel = nil
+            video = nil
+            currentCID = 0
+            controller.load(
+                bvid: targetBVID,
+                cid: 0,
+                info: PlayInfo(url: localURL, cid: 0, quality: 80, acceptQuality: [], acceptDesc: [], subtitles: [])
+            )
+            return
+        }
 
         loadError = false
         relatedVideos = []
@@ -888,7 +1185,6 @@ struct VideoPlayerScreen: View {
                     controller.load(bvid: targetBVID, cid: initialCID, info: playInfo,
                                     resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil)
                 case .failure:
-                    // 播放流获取失败时仍展示详情与评论。
                     controller.load(
                         bvid: targetBVID, cid: initialCID,
                         info: PlayInfo(url: nil, cid: initialCID, quality: 80, acceptQuality: [],
@@ -1012,6 +1308,10 @@ struct VideoPlayerScreen: View {
 
     private func copyAndToast(_ text: String, message: String) {
         VideoShareHelper.copyToPasteboard(text)
+        showToast(message)
+    }
+
+    private func showToast(_ message: String) {
         withAnimation(.snappy(duration: 0.2)) {
             toastMessage = message
         }
@@ -1022,6 +1322,294 @@ struct VideoPlayerScreen: View {
                     toastMessage = nil
                 }
             }
+        }
+    }
+}
+
+// MARK: - 投币确认弹窗
+
+private struct CoinActionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let video: Video
+    let existingCoins: Int
+    let onSubmit: (CoinAmount, Bool) async -> Bool
+
+    @State private var selectedAmount: CoinAmount = .one
+    @State private var alsoLike = true
+    @State private var isSubmitting = false
+
+    private var canGiveTwo: Bool { existingCoins == 0 }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                HStack(spacing: 14) {
+                    coinChoice(.one, title: "投 1 枚硬币", enabled: true)
+                    coinChoice(.two, title: "投 2 枚硬币", enabled: canGiveTwo)
+                }
+                .padding(.top, 12)
+
+                Toggle("同时点赞该视频", isOn: $alsoLike)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 14))
+
+                Spacer(minLength: 0)
+
+                Button {
+                    Task {
+                        isSubmitting = true
+                        let ok = await onSubmit(selectedAmount, alsoLike)
+                        isSubmitting = false
+                        if ok { dismiss() }
+                    }
+                } label: {
+                    Group {
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("确认投币")
+                                .font(.body.weight(.semibold))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .disabled(isSubmitting)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+            .navigationTitle("给 UP 主投币")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.height(300)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func coinChoice(_ amount: CoinAmount, title: String, enabled: Bool) -> some View {
+        let isSelected = selectedAmount == amount
+        return Button {
+            selectedAmount = amount
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: amount == .one ? "b.circle" : "b.circle.fill")
+                    .font(.system(size: 32))
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.16) : Color(.secondarySystemFill),
+                in: .rect(cornerRadius: 16, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+// MARK: - 收藏夹选择弹窗（按差集提交）
+
+private struct FavoriteFoldersSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let video: Video
+    let services: AppServices
+    let onSaved: (VideoRelation) -> Void
+
+    @State private var folders: [FavoriteFolder] = []
+    @State private var originalSelection: Set<Int> = []
+    @State private var selectedIDs: Set<Int> = []
+    @State private var state: LoadState<[FavoriteFolder]> = .loading
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            LoadableContent(state: state, retry: { Task { await loadFolders() } }) { list in
+                List(list) { folder in
+                    Button {
+                        if selectedIDs.contains(folder.id) {
+                            selectedIDs.remove(folder.id)
+                        } else {
+                            selectedIDs.insert(folder.id)
+                        }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(folder.title)
+                                    .foregroundStyle(.primary)
+                                Text("\(folder.mediaCount) 个内容")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: selectedIDs.contains(folder.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selectedIDs.contains(folder.id) ? Color.accentColor : Color.secondary)
+                                .font(.title3)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .navigationTitle("添加到收藏夹")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Button("完成") {
+                            Task { await save() }
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
+            .alert("保存失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+                Button("好的", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task { await loadFolders() }
+    }
+
+    private func loadFolders() async {
+        state = .loading
+        do {
+            let list = try await services.interactions.folders(for: VideoKey(video))
+            folders = list
+            originalSelection = Set(list.filter(\.containsVideo).map(\.id))
+            selectedIDs = originalSelection
+            state = .loaded(list)
+        } catch {
+            state = .failed
+        }
+    }
+
+    private func save() async {
+        let add = selectedIDs.subtracting(originalSelection)
+        let remove = originalSelection.subtracting(selectedIDs)
+        if add.isEmpty && remove.isEmpty {
+            dismiss()
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let updated = try await services.interactions.updateFavorites(for: VideoKey(video), add: add, remove: remove)
+            onSaved(updated)
+            dismiss()
+        } catch {
+            errorMessage = AppUIState.errorMessage(for: error, fallback: "更新收藏失败")
+        }
+    }
+}
+
+// MARK: - 离线下载画质选择弹窗
+
+private struct DownloadQualitySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let key: PlaybackKey
+    let title: String
+    let services: AppServices
+    let onEnqueued: (String) -> Void
+
+    @State private var options: [DownloadOption] = []
+    @State private var state: LoadState<[DownloadOption]> = .loading
+    @State private var isEnqueuing = false
+
+    var body: some View {
+        NavigationStack {
+            LoadableContent(state: state, retry: { Task { await loadOptions() } }) { list in
+                if list.isEmpty {
+                    ContentUnavailableView(
+                        "暂无可下载画质",
+                        systemImage: "arrow.down.circle.dotted",
+                        description: Text("当前视频暂未提供可验证的完整 MP4 下载源")
+                    )
+                } else {
+                    List(list) { option in
+                        Button {
+                            Task { await enqueue(option) }
+                        } label: {
+                            HStack {
+                                Text(option.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if let bytes = option.estimatedBytes, bytes > 0 {
+                                    Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Image(systemName: "arrow.down.circle")
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .disabled(isEnqueuing)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("离线下载")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .task { await loadOptions() }
+    }
+
+    private func loadOptions() async {
+        state = .loading
+        do {
+            options = try await services.downloads.options(for: key)
+            state = .loaded(options)
+        } catch {
+            state = .failed
+        }
+    }
+
+    private func enqueue(_ option: DownloadOption) async {
+        isEnqueuing = true
+        defer { isEnqueuing = false }
+        do {
+            _ = try await services.downloads.enqueue(key, option: option, title: title)
+            onEnqueued("已加入离线下载（\(option.title)）")
+            dismiss()
+        } catch {
+            onEnqueued(AppUIState.errorMessage(for: error, fallback: "创建下载任务失败"))
+            dismiss()
         }
     }
 }
@@ -1090,4 +1678,6 @@ private struct VideoScrubberBar: View {
     let router = PlayerRouter()
     router.open(SampleData.videos[0])
     return VideoPlayerScreen(router: router)
+        .environment(AppServices.live(persistent: false))
+        .environment(AppUIState())
 }
