@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(AppServices.self) private var services: AppServices?
     @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
     @State private var state: LoadState<[Video]> = .loading
@@ -19,10 +20,17 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             LoadableContent(state: state, retry: { Task { await loadInitial() } }) { videos in
-                let visible = videos.filter { !hiddenIDs.contains($0.id) }
+                let visible = videos.filter { !hiddenIDs.contains($0.id) && services?.settings.blocks($0.owner.name, in: .creators) != true }
                 if visible.isEmpty {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle",
                                            description: Text("下拉刷新试试"))
+                    .overlay(alignment: .bottom) {
+                        if hasMore {
+                            Button("加载更多推荐") { Task { await loadMore() } }
+                                .disabled(isLoadingMore)
+                                .padding()
+                        }
+                    }
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)], spacing: 24) {

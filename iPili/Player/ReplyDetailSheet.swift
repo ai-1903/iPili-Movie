@@ -9,6 +9,7 @@
 import SwiftUI
 
 struct ReplyDetailSheet: View {
+    @Environment(AppServices.self) private var services: AppServices?
     @Environment(\.videoRepository) private var repository
     @Environment(\.dismiss) private var dismiss
 
@@ -27,13 +28,16 @@ struct ReplyDetailSheet: View {
     @State private var showLoginAlert = false
 
     var body: some View {
+        let visible = services?.settings.visibleReplies(subReplies) ?? subReplies
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // 1. 根评论区域
-                    rootReplyCard
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
+                    if services?.settings.blocks(rootReply.member.uname, in: .comments) != true {
+                        rootReplyCard
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                    }
 
                     Rectangle()
                         .fill(Color.white.opacity(0.08))
@@ -69,19 +73,22 @@ struct ReplyDetailSheet: View {
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
-                    } else if subReplies.isEmpty {
+                    } else if visible.isEmpty && !isEnd {
+                        Button("加载更多回复") { Task { await loadMore() } }
+                            .padding(.vertical, 24)
+                    } else if visible.isEmpty {
                         Text("暂无更多回复")
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.5))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 32)
                     } else {
-                        ForEach(subReplies) { item in
+                        ForEach(visible) { item in
                             nestedReplyRow(item)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                                 .onAppear {
-                                    if item.id == subReplies.last?.id && !isEnd {
+                                    if item.id == visible.last?.id && !isEnd {
                                         Task { await loadMore() }
                                     }
                                 }

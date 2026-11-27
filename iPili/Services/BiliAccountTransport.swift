@@ -8,13 +8,14 @@ nonisolated enum ServiceError: Error, Sendable {
 }
 
 nonisolated enum BiliJSON: Decodable, Sendable {
-    case object([String: Self]), array([Self]), string(String), int(Int64), bool(Bool), null
+    case object([String: Self]), array([Self]), string(String), int(Int64), decimal(Double), bool(Bool), null
 
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
         if let object = try? value.decode([String: Self].self) { self = .object(object) }
         else if let array = try? value.decode([Self].self) { self = .array(array) }
         else if let int = try? value.decode(Int64.self) { self = .int(int) }
+        else if let number = try? value.decode(Double.self) { self = .decimal(number) }
         else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
         else if let string = try? value.decode(String.self) { self = .string(string) }
         else { self = .null }
@@ -33,7 +34,13 @@ nonisolated enum BiliJSON: Decodable, Sendable {
         }
     }
 
+    var object: [String: Self]? { if case .object(let value) = self { value } else { nil } }
     var int: Int? { integer.flatMap(Int.init(exactly:)) }
+    var double: Double? {
+        if case .decimal(let value) = self { return value }
+        return integer.map(Double.init)
+    }
+
     var text: String? { if case .string(let value) = self { value } else { nil } }
     var items: [Self]? { if case .array(let value) = self { value } else { nil } }
     var flag: Bool? { if case .bool(let value) = self { value } else { int.map { $0 != 0 } } }
@@ -71,7 +78,8 @@ actor BiliAccountTransport {
     func request(
         _ path: String, host: Host = .api, query: [String: String] = [:],
         form: [String: String]? = nil, cookies: AccountCookies? = nil,
-        signed: Bool = false, mutation: Bool = false
+        signed: Bool = false, mutation: Bool = false, json: Data? = nil, upload: BiliImageUpload? = nil,
+        referer: String = BilibiliConstants.referer
     ) async throws -> (data: BiliJSON, cookies: [HTTPCookie]) {
         var components = URLComponents()
         components.scheme = "https"
@@ -92,16 +100,26 @@ actor BiliAccountTransport {
         var request = URLRequest(url: url)
         request.httpShouldHandleCookies = false
         request.setValue(BilibiliConstants.pcUserAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue(BilibiliConstants.referer, forHTTPHeaderField: "Referer")
+        request.setValue(referer, forHTTPHeaderField: "Referer")
         request.setValue(BilibiliConstants.webBaseURL, forHTTPHeaderField: "Origin")
         if let cookies { request.setValue(cookies.header, forHTTPHeaderField: "Cookie") }
-        if let form {
+        if let upload {
+            guard let csrf = cookies?.csrf else { throw ServiceError.sessionExpired }
+            let boundary = UUID().uuidString
+            request.httpMethod = "POST"
+            request.httpBody = upload.body(boundary: boundary, csrf: csrf)
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        } else if let json {
+            request.httpMethod = "POST"
+            request.httpBody = json
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if let form {
             request.httpMethod = "POST"
             request.httpBody = Self.formBody(form)
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         }
 
-        let writes = mutation || form != nil
+        let writes = mutation || form != nil || json != nil || upload != nil
         let result: (Data, URLResponse)
         do {
             result = try await session.data(for: request)
@@ -156,6 +174,7 @@ actor BiliAccountTransport {
             default: throw ServiceError.rejected(code: code, message: envelope["message"].text ?? "")
             }
         }
+        if case .null = envelope["data"] { return envelope["result"] }
         return envelope["data"]
     }
 }

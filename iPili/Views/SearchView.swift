@@ -16,6 +16,7 @@ struct SearchView: View {
     let historyStore: SearchHistoryStore
     let onSelectHistory: (String) -> Void
 
+    @Environment(AppServices.self) private var services: AppServices?
     @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
     @State private var state: LoadState<[Video]> = .loaded([])
@@ -26,10 +27,11 @@ struct SearchView: View {
                 historyView
             } else {
                 LoadableContent(state: state, retry: { Task { await search() } }) { videos in
-                    if videos.isEmpty {
+                    let visible = videos.filter { services?.settings.blocks($0.owner.name, in: .creators) != true }
+                    if visible.isEmpty {
                         ContentUnavailableView.search(text: submittedQuery)
                     } else {
-                        List(videos) { video in
+                        List(visible) { video in
                             Button {
                                 playerRouter.open(video)
                             } label: {

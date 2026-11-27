@@ -121,7 +121,7 @@ nonisolated struct PlayInfo: Sendable {
 }
 
 /// 评论排序方式（对应 `/x/v2/reply/main` 的 `mode` 参数）。
-nonisolated enum ReplySortMode: Int, CaseIterable, Identifiable, Hashable, Sendable {
+nonisolated enum ReplySortMode: Int, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case hot = 3
     case latest = 2
 

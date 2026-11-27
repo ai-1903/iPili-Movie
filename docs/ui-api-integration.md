@@ -248,3 +248,101 @@ playLocalFile(try await services.downloads.localPlaybackURL(id))
 - 视频仓库已按拉黑名单过滤新加载的推荐、搜索和相关推荐。拉黑操作成功后立即从 UI 已加载的列表移除该 UP 主的视频，解除拉黑后刷新相应列表。
 - 历史页面通过 `PlayerRouter.open(_ entry: HistoryEntry)` 跳转。播放器已处理分 P、续播和历史进度上报。下载页使用 `localPlaybackURL` 驱动本地 AVPlayer，可在断网时独立打开文件。
 - 当前认证实现使用 Web 二维码和 Web 点赞／投币路径，收件箱的私信已读采用参考代码里的签名 GET。请用联调账号确认登录凭据、写入后的可见状态、消息分页和会员画质；本地模拟测试覆盖解析与状态边界。
+
+## 动态、番剧与设置
+
+应用的 `AppServices.live(persistent:)` 注入动态与番剧服务和可观察的本机设置。SwiftUI 页面使用 `@Environment(AppServices.self) private var services`，再通过 `services.dynamics`、`services.pgc` 与 `services.settings` 取用。手工初始化的预览与测试可以注入替身。两项网络服务在手工初始化时为可选值，页面可将缺失映射到不可用状态。
+
+### 动态
+
+```swift
+protocol DynamicsAPI: Sendable {
+    func page(_ feed: DynamicsFeed, after cursor: DynamicsCursor?) async throws
+        -> CursorPage<DynamicPost, DynamicsCursor>
+    func detail(id: String) async throws -> DynamicPost
+    func setLiked(_ liked: Bool, id: String) async throws
+    func replies(for post: DynamicPost, sort: ReplySortMode, page: Int) async throws
+        -> CursorPage<Reply, Int>
+    func subReplies(for post: DynamicPost, root: Int, page: Int) async throws
+        -> CursorPage<Reply, Int>
+    func addReply(to post: DynamicPost, text: String, root: Int?, parent: Int?) async throws
+    func mentions(matching keyword: String) async throws -> [DynamicMention]
+    func publish(_ draft: DynamicDraft) async throws
+    func remove(id: String) async throws
+    func setPinned(_ pinned: Bool, id: String) async throws
+}
+```
+
+- 所有操作使用当前登录态。分类为 `.all`、`.video`、`.pgc`、`.article`、`.creator(mid)`、`.topic(id:sort:)`。时间线游标以 `nil` 开始，保留响应的 `next` 并按字符串 ID 追加去重。清空或切换分类、话题排序或账号时重置游标。若可见页为空但仍有 `next`，保留加载更多入口。
+- `DynamicPost` 含 `id`、`kind`、作者、时间、正文、图片、`videoID`、`episodeID`、`originalID`、话题、赞状态及评论资源标识。图片与缺失字段按实际返回展示。正文当前是纯文本，图片大图使用 `images`。点击转发原帖调用 `detail(id:)`，普通投稿通过现有视频详情及路由打开，番剧先调用 `pgc.season(.episode(id))`。
+- UI 缓存原始条目并渲染 `services.settings.visibleDynamics(posts, blockedIDs: blockedIDs)`，其中 `blockedIDs` 从 `services.blocking.blockedIDs()` 获取并按账号代次更新。评论渲染调用 `visibleReplies`。评论页号从 1 开始，主评论提交时 `root/parent` 均传 `nil`，楼中楼传根评论 ID，回复其中某条时另传目标评论 ID。
+- 纯文本可调用协议扩展 `publish(text:reposting:)`，仅发布时省略 `reposting`。复合草稿使用 `DynamicDraft(content:images:repostID:)`。正文段落支持 `.text`、`.emoji`（传平台表情令牌）和 `.mention(name:mid:)`。上传由服务执行，图文草稿最多九张，传实际 JPEG、PNG、GIF 或 WebP 数据。转发可携带正文。当前表情面板的数据源由 UI Agent 另接。
+- 同一资源的写入按钮在请求期间禁用。成功后回读详情、评论或首屏。遇到 `.outcomeUnknown` 保留草稿并刷新确认发布结果。投票、预约、编辑、专栏完整内容和话题折叠卡暂未接入。
+
+```swift
+let page = try await dynamics.page(.video, after: nil)
+let visible = services.settings.visibleDynamics(page.items, blockedIDs: blockedIDs)
+try await dynamics.publish(DynamicDraft(content: [
+    .text("推荐给 "),
+    .mention(name: selectedMention.name, mid: selectedMention.id),
+    .text(" 看")
+]))
+```
+
+上游映射见 PiliPlus `lib/http/dynamics.dart` 的 `followDynamic`、`dynamicDetail`、`topicFeed`、`thumbDynamic`、`createDynamic`、`dynMention`、`setTop/rmTop`，以及 `lib/http/msg.dart` 的 `uploadBfs/removeDynamic` 和 `lib/http/reply.dart` 的评论读取、`lib/http/video.dart` 的评论发布。
+
+### 番剧
+
+```swift
+protocol PGCAPI: Sendable {
+    func filters(for query: PGCIndexQuery) async throws -> [PGCFilter]
+    func index(_ query: PGCIndexQuery, page: Int) async throws -> CursorPage<PGCSeasonSummary, Int>
+    func timeline(type: Int, before: Int, after: Int) async throws -> [PGCTimelineDay]
+    func season(_ selection: PGCSelection) async throws -> PGCSeason
+    func playInfo(for episode: PGCEpisode, quality: Int?) async throws -> PlayInfo
+    func following(type: Int, status: PGCFollowStatus?, page: Int) async throws
+        -> CursorPage<PGCSeasonSummary, Int>
+    func followState(seasonID: Int) async throws -> Bool
+    func setFollowing(_ following: Bool, seasonID: Int) async throws -> Bool
+    func setFollowStatus(_ status: PGCFollowStatus, seasonID: Int) async throws
+}
+```
+
+- 索引、时间表、季度详情和播放地址支持游客请求，已登录时携带凭据。索引 `PGCIndexQuery` 默认 `seasonType = 1, type = 0`，指定 `indexType` 时由该分类决定索引范围。先读取筛选项，把各组第一项的 ID 写入 `filters` 作为初始条件，再请求索引。索引与追番页号从 1 开始。时间表 `before/after` 为请求的前后天数，`type` 按上游分类传入。
+- `PGCSelection` 为 `.season(Int)` 或 `.episode(Int)`。详情提供 `summary`、`synopsis` 与 `episodes`。剧集点击和深链保留剧集 ID，播放取该项自己的 `cid`。播放地址先尝试 `/ogv/player/playview`，再尝试 `/pgc/player/web/v2/playurl` 的单文件流。当前 AVPlayer 接入支持单段 URL 及备份源。DASH、分段流和受限媒体可能返回 `.unavailable` 或上游错误。界面保留剧集详情，并显示播放失败及适当的重试或登录入口。
+- 番剧页面使用独立的剧集选择或播放路由。现有 `PlayerRouter` 用于普通投稿，番剧 UI Agent 可复用 `PlayerController` 的剧集加载及画质方法。切集先取消上一请求，并在结果应用前检查当前选择。番剧暂时不写入普通投稿历史。
+- 追番接口需要登录，`type` 取 1（番剧）或 2（影视），`status` 为 `.planned`、`.watching`、`.completed`。新增或取消以 `setFollowing` 回读的布尔值刷新按钮。状态修改后刷新追番列表。遇到 `.outcomeUnknown` 时先回读。
+
+```swift
+let season = try await pgc.season(.episode(episodeID))
+if let episode = season.episodes.first(where: { $0.id == episodeID }) {
+    let info = try await pgc.playInfo(for: episode, quality: nil)
+    try Task.checkCancellation() // 放在以当前 episodeID 为键的任务中
+    controller.load(episode: episode, info: info,
+                    autoplay: services.settings.preferences.autoplay)
+    // 画质菜单使用 controller.switchQuality(to:episode:using:)。
+}
+```
+
+上游映射见 PiliPlus `lib/http/pgc.dart` 的索引、时间表和 `seasonStatus`，`lib/http/search.dart` 的 `pgcInfo`，`lib/http/video.dart` 的播放及追番写入，以及 `lib/http/fav.dart` 的 `favPgc`。
+
+### 设置与用户名屏蔽
+
+```swift
+// @MainActor。以下为 SettingsStore 的界面调用成员。
+var preferences: ContentPreferences { get }
+var blockedNames: [BlockedNameRule] { get }
+func setPreferences(_ value: ContentPreferences)
+func addBlockedName(_ name: String, scope: BlockedNameScope) throws
+func setBlockedName(id: UUID?, name: String, scope: BlockedNameScope) throws
+func removeBlockedName(_ id: UUID)
+func blocks(_ name: String, in scope: BlockedNameScope) -> Bool
+func visibleDynamics(_ posts: [DynamicPost], blockedIDs: Set<Int> = []) -> [DynamicPost]
+func visibleReplies(_ replies: [Reply]) -> [Reply]
+```
+
+- `ContentPreferences` 提供 `autoplay`（默认开启）、`danmakuEnabled`（默认开启）与 `defaultReplySort`（默认最热）。普通视频界面在打开稿件时读取它们。番剧页面在剧集播放器加载时读取自动播放设置。修改选项时复制当前值、更新字段，再调用 `setPreferences`。现有播放器内的弹幕开关作用于本次观看。
+- `BlockedNameRule` 提供 `id`、`name`、`scope`，范围为 `.creators`、`.comments`、`.both`。前后空白忽略，按大小写无关的完整显示名匹配。重复添加同一规范化名称会更新原规则；修改规则为另一条已存在名称会抛出 `.invalidInput`。偏好与名单保存在设备上，切换账号后仍可使用。
+- 推荐、视频搜索、相关推荐、主评论及楼中楼已消费本机规则。动态界面从原始数组派生可见数组，沿用服务端游标和总量。MID 黑名单继续由 `services.blocking` 管理。设置 UI 需提供新增、编辑范围、删除及输入校验。检查更新暂无入口。
+
+以上服务的真实账号写入、线上番剧片源和 iOS 26.2 运行情况仍需联调。

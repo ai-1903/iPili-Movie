@@ -10,7 +10,7 @@ final class PlaybackHistoryRecorder {
     private var completed = false
     private var pending: Task<Void, Never>?
 
-    func configure(key: PlaybackKey, services: AppServices?) {
+    func configure(key: PlaybackKey?, services: AppServices?) {
         self.key = key
         generation = services?.accountGeneration
         if let services, case .authenticated = services.account.state { history = services.history }

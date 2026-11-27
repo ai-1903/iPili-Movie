@@ -178,3 +178,65 @@ struct iPiliTests {
         encodeVarint((field << 3) | 2) + encodeVarint(UInt64(payload.count)) + Array(payload)
     }
 }
+
+@MainActor
+struct FeatureSettingsTests {
+    @Test func usernameRulesMatchWholeNamesInTheirOwnScope() throws {
+        let settings = SettingsStore()
+        try settings.addBlockedName("  Example  ", scope: .comments)
+        #expect(settings.blocks("example", in: .comments))
+        #expect(!settings.blocks("example", in: .creators))
+        #expect(!settings.blocks("examples", in: .comments))
+    }
+}
+
+struct DynamicsAndPGCTests {
+    @Test func dynamicCursorKeepsEmptyPageAndStopsRepeatedOffset() throws {
+        let json = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"has_more":true,"offset":"opaque","items":[]}"#.utf8
+        ))
+        let empty = try DynamicsService.feedPage(json, feed: .all, offset: nil, generation: 1)
+        #expect(empty.items.isEmpty)
+        #expect(empty.next != nil)
+        let repeated = try DynamicsService.feedPage(json, feed: .all, offset: "opaque", generation: 1)
+        #expect(repeated.next == nil)
+    }
+
+    @Test func dynamicIDsRemainStringsAndTopicCardsUnwrap() throws {
+        let json = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"has_more":false,"items":[{"dynamic_card_item":{"id_str":"178901234567890123456789","modules":{"module_author":{"name":"Author","mid":14}}}}]}"#.utf8
+        ))
+        let page = try DynamicsService.feedPage(json, feed: .topic(id: "42", sort: 0), offset: nil, generation: 1)
+        #expect(page.items.first?.id == "178901234567890123456789")
+        #expect(page.items.first?.authorName == "Author")
+        #expect(page.next == nil)
+    }
+
+    @Test func pgcPlayURLUnwrapsResultAndUsesServerQuality() throws {
+        let result = try BiliAccountTransport.decodeResponse(Data(
+            #"{"code":0,"result":{"video_info":{"quality":64,"durl":[{"url":"https://dou.example.com/a.mp4","backup_url":["//dou.example.com/b.mp4"]}]}}}"#.utf8
+        ), writes: false)
+        let info = try PGCService.decodePlayInfo(result, cid: 20, quality: 80)
+        #expect(info.cid == 20)
+        #expect(info.quality == 64)
+        #expect(info.candidateURLs.count == 2)
+    }
+}
+
+extension FeatureSettingsTests {
+    @Test func preferencesAndRulesRestoreTogether() throws {
+        let suite = "iPili.FeatureSettingsTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        try settings.addBlockedName("Example", scope: .both)
+        settings.setPreferences(ContentPreferences(autoplay: false, defaultReplySort: .latest))
+        let restored = SettingsStore(defaults: defaults)
+        #expect(restored.blocks("EXAMPLE", in: .creators))
+        #expect(restored.blocks("example", in: .comments))
+        #expect(restored.preferences == settings.preferences)
+        let rule = try #require(restored.blockedNames.first)
+        restored.removeBlockedName(rule.id)
+        #expect(!SettingsStore(defaults: defaults).blocks("Example", in: .creators))
+    }
+}

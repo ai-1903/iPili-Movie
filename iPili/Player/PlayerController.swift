@@ -72,7 +72,7 @@ final class PlayerController: NSObject {
         return Self.findCueText(in: sub.cues, at: currentTime)
     }
 
-    func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil) {
+    func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil, autoplay: Bool = true) {
         let key = "\(bvid)#\(cid)"
         guard loadedKey != key || isUnavailable || seconds != nil || !isPlaying else { return }
         loadedKey = key
@@ -82,19 +82,37 @@ final class PlayerController: NSObject {
         selectedQuality = info.quality
         selectedSubtitleID = nil
         pendingSeekTime = seconds.flatMap { $0 > 0 ? Double($0) : nil }
-        shouldResumeAfterLoad = true
+        shouldResumeAfterLoad = autoplay
         seekGeneration &+= 1
         startWithCandidates(info.candidateURLs)
     }
 
     func retry() {
         pendingSeekTime = currentTime > 1 ? currentTime : nil
-        shouldResumeAfterLoad = true
         startWithCandidates(playInfo?.candidateURLs ?? [])
     }
 
     /// 切换清晰度并保持当前播放进度、倍速与播放态。
     func switchQuality(to quality: Int, using repository: any VideoRepository) async {
+        guard let bvid = loadedBVID, !bvid.hasPrefix("ep:") else { return }
+        let cid = loadedCID
+        await switchQuality(to: quality) {
+            try await repository.playInfo(bvid: bvid, cid: cid, quality: quality)
+        }
+    }
+
+    func load(episode: PGCEpisode, info: PlayInfo, autoplay: Bool = true) {
+        guard info.cid == episode.cid else { return }
+        historyRecorder.configure(key: nil, services: nil)
+        load(bvid: "ep:\(episode.id)", cid: episode.cid, info: info, autoplay: autoplay)
+    }
+
+    func switchQuality(to quality: Int, episode: PGCEpisode, using pgc: any PGCAPI) async {
+        guard loadedBVID == "ep:\(episode.id)", loadedCID == episode.cid else { return }
+        await switchQuality(to: quality) { try await pgc.playInfo(for: episode, quality: quality) }
+    }
+
+    private func switchQuality(to quality: Int, fetch: () async throws -> PlayInfo) async {
         guard quality != selectedQuality,
               let bvid = loadedBVID,
               loadedCID > 0,
@@ -109,7 +127,7 @@ final class PlayerController: NSObject {
         let previousSubtitles = playInfo?.subtitles ?? []
 
         do {
-            var newInfo = try await repository.playInfo(bvid: bvid, cid: cid, quality: quality)
+            var newInfo = try await fetch()
             guard !Task.isCancelled, loadedBVID == bvid, loadedCID == cid else { return }
             // 保留已缓存的字幕 cues，避免切换画质后重新下载字幕
             if !previousSubtitles.isEmpty {
