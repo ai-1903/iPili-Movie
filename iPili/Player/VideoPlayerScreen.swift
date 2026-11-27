@@ -504,23 +504,22 @@ struct VideoPlayerScreen: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(minWidth: 40, alignment: .leading)
 
-            Slider(
-                value: Binding(
-                    get: { current },
-                    set: { scrubbingTime = $0 }
-                ),
-                in: 0...total,
-                onEditingChanged: { editing in
+            VideoScrubberBar(
+                value: current,
+                total: total,
+                onScrubbingChanged: { editing, time in
                     if editing {
-                        controller.beginScrubbing()
-                    } else if let target = scrubbingTime {
+                        if scrubbingTime == nil { controller.beginScrubbing() }
+                        scrubbingTime = time
+                    } else {
                         scrubbingTime = nil
-                        controller.endScrubbing(at: target)
+                        controller.endScrubbing(at: time)
                     }
+                },
+                onAdjust: { delta in
+                    controller.skip(by: delta)
                 }
             )
-            .tint(.white)
-            .accessibilityLabel("播放进度")
             .accessibilityIdentifier("player.slider")
 
             Text("-\(Format.duration(remaining))")
@@ -689,6 +688,67 @@ struct VideoPlayerScreen: View {
             replyCursor = page.next
             replyIsEnd = page.isEnd
             if let total = page.allCount { replyTotalCount = total }
+        }
+    }
+}
+
+/// 细长胶囊视频进度条（参考 Apple TV 播放器外观：无凸起滑块头，拖动时加粗，支持点按与拖动跳转）。
+/// 能力缺口：AVKit 在 iOS 上未公开独立的细长进度条控件，而系统 Slider 默认带有较粗的滑块头。
+private struct VideoScrubberBar: View {
+    let value: Double
+    let total: Double
+    let onScrubbingChanged: (Bool, Double) -> Void
+    let onAdjust: (Double) -> Void
+
+    @State private var isDragging = false
+
+    private var progress: CGFloat {
+        guard total > 0 else { return 0 }
+        return CGFloat(min(max(value / total, 0), 1))
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let barHeight: CGFloat = isDragging ? 10 : 6
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.white.opacity(0.3))
+                    .frame(height: barHeight)
+
+                Capsule()
+                    .fill(.white)
+                    .frame(width: max(barHeight, width * progress), height: barHeight)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        if !isDragging {
+                            withAnimation(.snappy(duration: 0.15)) { isDragging = true }
+                        }
+                        let ratio = min(max(gesture.location.x / width, 0), 1)
+                        onScrubbingChanged(true, Double(ratio) * total)
+                    }
+                    .onEnded { gesture in
+                        let ratio = min(max(gesture.location.x / width, 0), 1)
+                        onScrubbingChanged(false, Double(ratio) * total)
+                        withAnimation(.snappy(duration: 0.15)) { isDragging = false }
+                    }
+            )
+        }
+        .frame(height: 28)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("播放进度")
+        .accessibilityValue("\(Format.duration(value)) / \(Format.duration(total))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onAdjust(10)
+            case .decrement: onAdjust(-10)
+            @unknown default: break
+            }
         }
     }
 }
