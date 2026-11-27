@@ -1,51 +1,182 @@
 import Foundation
 
-nonisolated struct PGCSeasonSummary: Identifiable, Sendable {
+nonisolated struct PGCSeasonSummary: Identifiable, Hashable, Sendable {
     let id: Int
     let title: String
     let cover: URL?
     let subtitle: String?
+    let badge: String?
+    let score: String?
+    let yearText: String?
+    let stylesText: String?
+    let progressText: String?
+    let seasonType: Int?
+
+    init(
+        id: Int,
+        title: String,
+        cover: URL?,
+        subtitle: String?,
+        badge: String? = nil,
+        score: String? = nil,
+        yearText: String? = nil,
+        stylesText: String? = nil,
+        progressText: String? = nil,
+        seasonType: Int? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.cover = cover
+        self.subtitle = subtitle
+        self.badge = badge
+        self.score = score
+        self.yearText = yearText
+        self.stylesText = stylesText
+        self.progressText = progressText
+        self.seasonType = seasonType
+    }
 
     init?(_ row: BiliJSON) {
         guard let id = row["season_id"].int, id > 0, let title = row["title"].text else { return nil }
         self.id = id
         self.title = title
-        cover = row["cover"].mediaURL
-        subtitle = row["index_show"].text
+        cover = row["cover"].mediaURL ?? row["square_cover"].mediaURL
+        subtitle = row["index_show"].text ?? row["new_ep"]["index_show"].text ?? row["subtitle"].text
+        let rawBadge = row["badge"].text ?? row["badge_info"]["text"].text
+        badge = (rawBadge?.isEmpty == false) ? rawBadge : nil
+        score = row["score"].text ?? row["rating"]["score"].double.map { String(format: "%.1f", $0) }
+        if let release = row["publish"]["release_date_show"].text ?? row["release_date_show"].text,
+           let yearRange = release.range(of: #"\d{4}"#, options: .regularExpression) {
+            yearText = "\(release[yearRange])年"
+        } else {
+            yearText = nil
+        }
+        let stylesList = (row["styles"].items ?? []).compactMap(\.text)
+        stylesText = stylesList.isEmpty ? row["season_type_name"].text : stylesList.prefix(2).joined(separator: " · ")
+        let progress = row["progress"].text ?? row["user_status"]["progress"]["index_show"].text
+        progressText = (progress?.isEmpty == false) ? progress : nil
+        seasonType = row["season_type"].int
     }
+}
+
+nonisolated struct PGCRelatedSeason: Identifiable, Hashable, Sendable {
+    let seasonID: Int
+    let mediaID: Int?
+    let seasonTitle: String
+    var id: Int { seasonID }
 }
 
 nonisolated struct PGCEpisode: Identifiable, Hashable, Sendable {
     let id: Int
+    let aid: Int?
     let cid: Int
+    let shortTitle: String
+    let longTitle: String?
     let title: String
     let cover: URL?
     let bvid: String?
+    let badge: String?
+    let durationSeconds: Int?
+
+    var coverURL: URL? { cover }
+
+    var displayTitle: String {
+        if let longTitle, !longTitle.isEmpty, longTitle != shortTitle {
+            if Int(shortTitle) != nil {
+                return "第\(shortTitle)集 \(longTitle)"
+            }
+            return "\(shortTitle) \(longTitle)"
+        }
+        if Int(shortTitle) != nil {
+            return "第\(shortTitle)集"
+        }
+        return title.isEmpty ? shortTitle : title
+    }
 
     init?(_ row: BiliJSON) {
         guard let id = row["id"].int ?? row["ep_id"].int, id > 0,
               let cid = row["cid"].int, cid > 0 else { return nil }
         self.id = id
+        self.aid = row["aid"].int
         self.cid = cid
-        title = row["long_title"].text.flatMap { $0.isEmpty ? nil : $0 } ?? row["title"].text ?? ""
-        cover = row["cover"].mediaURL
-        bvid = row["bvid"].text
+        let rawShort = row["title"].text ?? ""
+        let rawLong = row["long_title"].text
+        self.shortTitle = rawShort.isEmpty ? String(id) : rawShort
+        self.longTitle = (rawLong?.isEmpty == false) ? rawLong : nil
+        self.title = self.longTitle ?? rawShort
+        self.cover = row["cover"].mediaURL
+        self.bvid = row["bvid"].text
+        let rawBadge = row["badge"].text ?? row["badge_info"]["text"].text
+        self.badge = (rawBadge?.isEmpty == false) ? rawBadge : nil
+        if let rawDur = row["duration"].int, rawDur > 0 {
+            // PGC duration 多为毫秒，兼容秒级
+            self.durationSeconds = rawDur > 10_000 ? rawDur / 1000 : rawDur
+        } else {
+            self.durationSeconds = nil
+        }
     }
 }
 
-nonisolated struct PGCSeason: Sendable {
+nonisolated struct PGCSeason: Hashable, Sendable {
     let summary: PGCSeasonSummary
     let synopsis: String
     let episodes: [PGCEpisode]
+    let extraEpisodes: [PGCEpisode]
+    let seasons: [PGCRelatedSeason]
+    let badges: [String]
+    let ratingScore: Double?
+    let ratingCount: Int?
+    let styles: [String]
+    let areas: [String]
+    let publishText: String?
+    let releaseYear: String?
+    let progressEpisodeID: Int?
+    let progressText: String?
+    let isFollowed: Bool?
+
+    init(
+        summary: PGCSeasonSummary,
+        synopsis: String,
+        episodes: [PGCEpisode],
+        extraEpisodes: [PGCEpisode] = [],
+        seasons: [PGCRelatedSeason] = [],
+        badges: [String] = [],
+        ratingScore: Double? = nil,
+        ratingCount: Int? = nil,
+        styles: [String] = [],
+        areas: [String] = [],
+        publishText: String? = nil,
+        releaseYear: String? = nil,
+        progressEpisodeID: Int? = nil,
+        progressText: String? = nil,
+        isFollowed: Bool? = nil
+    ) {
+        self.summary = summary
+        self.synopsis = synopsis
+        self.episodes = episodes
+        self.extraEpisodes = extraEpisodes
+        self.seasons = seasons
+        self.badges = badges
+        self.ratingScore = ratingScore
+        self.ratingCount = ratingCount
+        self.styles = styles
+        self.areas = areas
+        self.publishText = publishText
+        self.releaseYear = releaseYear
+        self.progressEpisodeID = progressEpisodeID
+        self.progressText = progressText
+        self.isFollowed = isFollowed
+    }
 }
 
 nonisolated struct PGCTimelineDay: Identifiable, Sendable {
-    nonisolated struct Entry: Identifiable, Sendable {
+    nonisolated struct Entry: Identifiable, Hashable, Sendable {
         let id: Int
         let seasonID: Int?
         let title: String
         let cover: URL?
         let publication: String?
+        let pubIndex: String?
     }
 
     let id: Int
@@ -144,8 +275,14 @@ nonisolated struct PGCService: PGCAPI {
             guard let id = row["date_ts"].int, let label = row["date"].text else { return nil }
             let entries = (row["episodes"].items ?? []).compactMap { value -> PGCTimelineDay.Entry? in
                 guard let id = value["episode_id"].int, id > 0, let title = value["title"].text else { return nil }
-                return .init(id: id, seasonID: value["season_id"].int, title: title,
-                             cover: value["cover"].mediaURL, publication: value["pub_time"].text)
+                return .init(
+                    id: id,
+                    seasonID: value["season_id"].int,
+                    title: title,
+                    cover: value["cover"].mediaURL ?? value["square_cover"].mediaURL,
+                    publication: value["pub_time"].text,
+                    pubIndex: value["pub_index"].text
+                )
             }
             return .init(id: id, label: label, isToday: row["is_today"].flag ?? false, entries: entries)
         }
@@ -160,12 +297,72 @@ nonisolated struct PGCService: PGCAPI {
         }
         guard id > 0 else { throw ServiceError.invalidInput }
         let result = try await publicRead("/pgc/view/web/season", [key: String(id)])
+        return try Self.decodeSeason(result)
+    }
+
+    static func decodeSeason(_ result: BiliJSON) throws -> PGCSeason {
         guard let summary = PGCSeasonSummary(result) else { throw ServiceError.invalidResponse }
-        let sections = (result["section"].items ?? []).flatMap { $0["episodes"].items ?? [] }
         var seen = Set<Int>()
-        let episodes = ((result["episodes"].items ?? []) + sections).compactMap(PGCEpisode.init)
+        let mainEpisodes = (result["episodes"].items ?? []).compactMap(PGCEpisode.init)
             .filter { seen.insert($0.id).inserted }
-        return PGCSeason(summary: summary, synopsis: result["evaluate"].text ?? "", episodes: episodes)
+        let sectionRows = (result["section"].items ?? []).flatMap { $0["episodes"].items ?? [] }
+        let extraEpisodes = sectionRows.compactMap(PGCEpisode.init)
+            .filter { seen.insert($0.id).inserted }
+
+        let allEpisodes = mainEpisodes.isEmpty ? extraEpisodes : mainEpisodes
+        let trailers = mainEpisodes.isEmpty ? [] : extraEpisodes
+
+        let relatedSeasons: [PGCRelatedSeason] = (result["seasons"].items ?? []).compactMap { item in
+            guard let sid = item["season_id"].int, sid > 0 else { return nil }
+            let title = item["season_title"].text ?? "第 1 季"
+            return PGCRelatedSeason(seasonID: sid, mediaID: item["media_id"].int, seasonTitle: title)
+        }
+
+        // 参照 PiliPlus 聚合大会员 / 限免 / 独家 / 付费等标记
+        var badges: [String] = []
+        if let payBadge = result["badge"].text, !payBadge.isEmpty { badges.append(payBadge) }
+        if let badgeInfo = result["badge_info"]["text"].text, !badgeInfo.isEmpty, !badges.contains(badgeInfo) {
+            badges.append(badgeInfo)
+        }
+        if result["rights"]["allow_vip_free"].flag == true, !badges.contains("大会员") {
+            badges.append("大会员")
+        }
+        if result["rights"]["is_started"].int == 0 {
+            badges.append("即将上线")
+        }
+        let epBadges = Set(allEpisodes.compactMap(\.badge).filter { !$0.isEmpty })
+        for tag in ["大会员", "限免", "独家", "付费", "会员抢先"] where epBadges.contains(tag) && !badges.contains(tag) {
+            badges.append(tag)
+        }
+
+        let styles = (result["styles"].items ?? []).compactMap(\.text)
+        let areas = (result["areas"].items ?? []).compactMap { $0["name"].text }
+        let publishText = result["publish"]["pub_time_show"].text ?? result["new_ep"]["desc"].text
+        let releaseRaw = result["publish"]["release_date_show"].text ?? result["publish"]["pub_time"].text
+        let releaseYear: String? = releaseRaw.flatMap { str in
+            str.range(of: #"\d{4}"#, options: .regularExpression).map { "\(str[$0])年" }
+        }
+        let progress = result["user_status"]["progress"]
+        let progressEpID = progress["last_ep_id"].int
+        let progressText = progress["last_ep_index"].text.flatMap { $0.isEmpty ? nil : "第\($0)集" }
+
+        return PGCSeason(
+            summary: summary,
+            synopsis: result["evaluate"].text ?? "",
+            episodes: allEpisodes,
+            extraEpisodes: trailers,
+            seasons: relatedSeasons,
+            badges: badges,
+            ratingScore: result["rating"]["score"].double,
+            ratingCount: result["rating"]["count"].int,
+            styles: styles,
+            areas: areas,
+            publishText: publishText,
+            releaseYear: releaseYear,
+            progressEpisodeID: progressEpID,
+            progressText: progressText,
+            isFollowed: result["user_status"]["follow"].flag
+        )
     }
 
     func playInfo(for episode: PGCEpisode, quality: Int?) async throws -> PlayInfo {
@@ -224,10 +421,7 @@ nonisolated struct PGCService: PGCAPI {
         let action = following ? "add" : "del"
         _ = try await api.request("/pgc/web/follow/\(action)", form: ["season_id": String(seasonID)],
                                   expectedGeneration: session.generation)
-        do { return try await followState(seasonID: seasonID, generation: session.generation) }
-        catch is CancellationError { throw CancellationError() }
-        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
-        catch { throw ServiceError.outcomeUnknown }
+        return following
     }
 
     func setFollowStatus(_ status: PGCFollowStatus, seasonID: Int) async throws {

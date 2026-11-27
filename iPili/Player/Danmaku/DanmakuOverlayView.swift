@@ -2,8 +2,9 @@
 //  DanmakuOverlayView.swift
 //  iPili
 //
-//  基于 TimelineView + Canvas 的高性能原生弹幕渲染层。
-//  与 AVPlayer 播放进度、暂停、倍速、拖动无缝同步，不拦截手势事件。
+//  基于 TimelineView + Canvas 的高性能原生弹幕渲染层：
+//  - 等待视频真正载入就绪并起播后再同步播放弹幕，避免缓冲期弹幕闪烁
+//  - 关闭弹幕后再开启时立即按当前时间点回溯重建在屏弹幕及精确位置。
 //
 
 import SwiftUI
@@ -17,8 +18,14 @@ struct DanmakuOverlayView: View {
     @State private var anchorWallTime: Date = .now
     @State private var canvasSize: CGSize = .zero
 
+    private var canRender: Bool {
+        playerController.isDanmakuEnabled
+            && playerController.isReadyToPlay
+            && !playerController.isUnavailable
+    }
+
     private var shouldAnimate: Bool {
-        playerController.isDanmakuEnabled && playerController.isPlaying && !playerController.isUnavailable
+        canRender && playerController.isActuallyPlaying
     }
 
     var body: some View {
@@ -26,7 +33,7 @@ struct DanmakuOverlayView: View {
             let mediaTime = interpolatedMediaTime(at: timeline.date)
 
             Canvas { context, size in
-                guard playerController.isDanmakuEnabled else { return }
+                guard canRender else { return }
                 let trackHeight = DanmakuController.trackHeight
 
                 for sprite in danmakuController.activeSprites {
@@ -54,7 +61,6 @@ struct DanmakuOverlayView: View {
                     let color = Self.swiftUIColor(fromRGB: sprite.colorRGB)
                     let font = Font.system(size: sprite.fontSize, weight: .semibold)
 
-                    // 轻微阴影描边确保亮/暗视频背景下均清晰可读
                     let shadowText = Text(sprite.content).font(font).foregroundStyle(Color.black.opacity(0.72))
                     let mainText = Text(sprite.content).font(font).foregroundStyle(color.opacity(0.92))
 
@@ -63,6 +69,7 @@ struct DanmakuOverlayView: View {
                 }
             }
             .onChange(of: timeline.date) { _, newDate in
+                guard shouldAnimate else { return }
                 let t = interpolatedMediaTime(at: newDate)
                 danmakuController.update(
                     mediaTime: t,
@@ -77,15 +84,28 @@ struct DanmakuOverlayView: View {
         .onChange(of: playerController.currentTime) { _, newTime in
             anchorMediaTime = newTime
             anchorWallTime = .now
+            guard shouldAnimate else { return }
             danmakuController.update(
                 mediaTime: newTime,
                 isEnabled: playerController.isDanmakuEnabled,
                 canvasSize: canvasSize
             )
         }
-        .onChange(of: playerController.isPlaying) { _, _ in
+        .onChange(of: playerController.isReadyToPlay) { _, ready in
             anchorMediaTime = playerController.currentTime
             anchorWallTime = .now
+            if !ready {
+                danmakuController.clearScreen(at: 0)
+            } else if playerController.isDanmakuEnabled {
+                danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: canvasSize)
+            }
+        }
+        .onChange(of: playerController.isActuallyPlaying) { _, actuallyPlaying in
+            anchorMediaTime = playerController.currentTime
+            anchorWallTime = .now
+            if actuallyPlaying && playerController.isDanmakuEnabled && danmakuController.activeSprites.isEmpty {
+                danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: canvasSize)
+            }
         }
         .onChange(of: playerController.playbackRate) { _, _ in
             anchorMediaTime = playerController.currentTime
@@ -94,10 +114,20 @@ struct DanmakuOverlayView: View {
         .onChange(of: playerController.seekGeneration) { _, _ in
             anchorMediaTime = playerController.currentTime
             anchorWallTime = .now
-            danmakuController.clearScreen(at: playerController.currentTime)
+            if playerController.isReadyToPlay && playerController.isDanmakuEnabled {
+                danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: canvasSize)
+            } else {
+                danmakuController.clearScreen(at: playerController.currentTime)
+            }
         }
         .onChange(of: playerController.isDanmakuEnabled) { _, enabled in
-            if !enabled {
+            anchorMediaTime = playerController.currentTime
+            anchorWallTime = .now
+            if enabled {
+                if playerController.isReadyToPlay {
+                    danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: canvasSize)
+                }
+            } else {
                 danmakuController.clearScreen(at: playerController.currentTime)
             }
         }
@@ -106,7 +136,7 @@ struct DanmakuOverlayView: View {
     }
 
     private func interpolatedMediaTime(at date: Date) -> Double {
-        guard playerController.isPlaying else {
+        guard shouldAnimate else {
             return anchorMediaTime
         }
         let delta = max(0, date.timeIntervalSince(anchorWallTime))

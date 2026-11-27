@@ -256,7 +256,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         return Page(items: videos, next: videos.count, isEnd: true)
     }
 
-    // MARK: - 评论区（WBI 主接口 -> 标准 main -> 分页接口多级兜底）
+    // MARK: - 评论区（已登录走 SignedInAPI `/x/v2/reply`，游客走无 Cookie `/x/v2/reply/main`，彻底解除 3 条限制）
 
     func replies(
         aid: Int,
@@ -265,31 +265,29 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         cursor: Int,
         nextOffset: String?
     ) async throws -> Page<Reply> {
+        let pageNum = max(1, cursor + 1)
+
+        // 1. 已登录：参照 PiliPlus ReplyHttp.replyList，携带登录态 Cookie 请求 `/x/v2/reply`（每页 20 条）
+        if let accountAPI,
+           let data = try? await accountAPI.request(
+            "/x/v2/reply",
+            query: [
+                "oid": String(aid),
+                "type": "1",
+                "sort": sort == .hot ? "2" : "0",
+                "pn": String(pageNum),
+                "ps": "20",
+            ]
+           ) {
+            return Self.parseSignedInReplyPage(data, pageNum: pageNum)
+        }
+
+        // 2. 游客态：参照 PiliPlus ReplyHttp.replyList，以空 Cookie 请求 `/x/v2/reply/main` 避免游客 Cookie 3 条限流
         let offsetValue = nextOffset ?? ""
         let paginationDict: [String: String] = ["offset": offsetValue]
         let paginationData = try JSONSerialization.data(withJSONObject: paginationDict)
         let paginationStr = String(decoding: paginationData, as: UTF8.self)
 
-        let mainParams: [String: String] = [
-            "oid": String(aid),
-            "type": "1",
-            "mode": String(sort.rawValue),
-            "pagination_str": paginationStr,
-            "plat": "1",
-            "web_location": "1315875",
-        ]
-
-        // 1. 优先尝试 WBI 签名接口
-        if let data: ReplyMainDTO = try? await client.getData(
-            path: "/x/v2/reply/wbi/main",
-            params: mainParams,
-            signWBI: true,
-            includeCookie: true
-        ) {
-            return mapReplyMain(data, offsetValue: offsetValue, cursor: cursor)
-        }
-
-        // 2. 回退到非 WBI /x/v2/reply/main
         if let data: ReplyMainDTO = try? await client.getData(
             path: "/x/v2/reply/main",
             params: [
@@ -304,8 +302,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             return mapReplyMain(data, offsetValue: offsetValue, cursor: cursor)
         }
 
-        // 3. 最终兜底：经典分页接口 /x/v2/reply
-        let pageNum = max(1, cursor + 1)
+        // 3. 兜底：无 Cookie 经典分页接口 `/x/v2/reply`
         let legacy: ReplyLegacyDTO = try await client.getData(
             path: "/x/v2/reply",
             params: [
@@ -316,7 +313,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
                 "ps": "20",
             ],
             signWBI: false,
-            includeCookie: true
+            includeCookie: false
         )
         let items = (legacy.replies ?? []).map { $0.toReply() }
         let total = legacy.page?.count ?? items.count
@@ -336,27 +333,80 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             "ps": "20",
             "sort": "1",
         ]
-        let data: SubReplyDTO
-        if let first: SubReplyDTO = try? await client.getData(
+        if let accountAPI,
+           let data = try? await accountAPI.request("/x/v2/reply/reply", query: params, csrfInQuery: false) {
+            return Self.parseSignedInReplyPage(data, pageNum: safePage)
+        }
+        let data: SubReplyDTO = try await client.getData(
             path: "/x/v2/reply/reply",
             params: params,
             signWBI: false,
-            includeCookie: true
-        ) {
-            data = first
-        } else {
-            data = try await client.getData(
-                path: "/x/v2/reply/reply",
-                params: params,
-                signWBI: false,
-                includeCookie: false
-            )
-        }
+            includeCookie: false
+        )
         let items = (data.replies ?? []).map { $0.toReply() }
         let total = data.page?.count ?? items.count
-        let size = data.page?.size ?? 20
+        let size = max(1, data.page?.size ?? 20)
         let isEnd = items.isEmpty || (safePage * size >= total)
         return Page(items: items, next: safePage + 1, isEnd: isEnd, allCount: total)
+    }
+
+    static func parseSignedInReplyPage(_ data: BiliJSON, pageNum: Int) -> Page<Reply> {
+        var combined: [Reply] = []
+        var seen = Set<Int>()
+        if pageNum == 1 {
+            let tops = (data["upper"]["top"].object != nil ? [data["upper"]["top"]] : [])
+                + (data["top_replies"].items ?? [])
+            for row in tops {
+                if let reply = parseBiliJSONReply(row), seen.insert(reply.rpid).inserted {
+                    combined.append(reply)
+                }
+            }
+        }
+        for row in data["replies"].items ?? [] {
+            if let reply = parseBiliJSONReply(row), seen.insert(reply.rpid).inserted {
+                combined.append(reply)
+            }
+        }
+        let pageSize = max(1, data["page"]["size"].int ?? 20)
+        let total = data["page"]["count"].int ?? combined.count
+        let rawCount = data["replies"].items?.count ?? 0
+        let isEnd = rawCount == 0 || (pageNum * pageSize >= total)
+        return Page(items: combined, next: pageNum, isEnd: isEnd, nextOffset: nil, allCount: total)
+    }
+
+    static func parseBiliJSONReply(_ row: BiliJSON) -> Reply? {
+        guard let rpid = row["rpid"].int else { return nil }
+        let member = row["member"]
+        let midStr = member["mid"].text ?? member["mid"].integer.map(String.init) ?? "0"
+        let contentObj = row["content"]
+        var emotes: [String: URL] = [:]
+        if let emoteDict = contentObj["emote"].object {
+            for (key, value) in emoteDict {
+                if let url = value["gif_url"].mediaURL ?? value["url"].mediaURL {
+                    emotes[key] = url
+                }
+            }
+        }
+        let pictures = (contentObj["pictures"].items ?? []).compactMap { $0["img_src"].mediaURL }
+        let previews = (row["replies"].items ?? []).compactMap { parseBiliJSONReply($0) }
+        return Reply(
+            rpid: rpid,
+            ctime: row["ctime"].int ?? 0,
+            like: row["like"].int ?? 0,
+            member: ReplyMember(
+                mid: midStr,
+                uname: member["uname"].text ?? "匿名用户",
+                avatar: member["avatar"].mediaURL?.absoluteString
+            ),
+            content: ReplyContent(
+                message: contentObj["message"].text ?? "",
+                emotes: emotes,
+                pictures: pictures
+            ),
+            location: row["reply_control"]["location"].text,
+            subReplyCount: row["rcount"].int ?? previews.count,
+            previewReplies: previews
+        )
     }
 
     private func mapReplyMain(_ data: ReplyMainDTO, offsetValue: String, cursor: Int) -> Page<Reply> {
@@ -574,6 +624,34 @@ private nonisolated struct VideoPageDTO: Decodable, Sendable {
     let page: Int
     let part: String?
     let duration: Int?
+    let firstFrame: String?
+
+    enum CodingKeys: String, CodingKey {
+        case cid, page, part, duration
+        case firstFrame = "first_frame"
+    }
+}
+
+private nonisolated struct UGCSeasonDTO: Decodable, Sendable {
+    let title: String?
+    let sections: [UGCSeasonSectionDTO]?
+}
+
+private nonisolated struct UGCSeasonSectionDTO: Decodable, Sendable {
+    let episodes: [UGCSeasonEpisodeDTO]?
+}
+
+private nonisolated struct UGCSeasonEpisodeDTO: Decodable, Sendable {
+    let bvid: String?
+    let aid: Int?
+    let cid: Int?
+    let title: String?
+    let arc: UGCSeasonArcDTO?
+}
+
+private nonisolated struct UGCSeasonArcDTO: Decodable, Sendable {
+    let pic: String?
+    let duration: Int?
 }
 
 private nonisolated struct VideoDetailDTO: Decodable, Sendable {
@@ -589,21 +667,42 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
     let stat: StatDTO?
     let dimension: DimensionDTO?
     let pages: [VideoPageDTO]?
+    let ugcSeason: UGCSeasonDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case bvid, aid, cid, pic, title, pubdate, desc, duration, owner, stat, dimension, pages
+        case ugcSeason = "ugc_season"
+    }
 
     func toVideo() -> Video {
+        let normalizedPic = BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString
         let mappedPages = (pages ?? []).map {
             VideoPage(
                 cid: $0.cid,
                 page: $0.page,
                 part: ($0.part?.isEmpty == false ? $0.part! : "P\($0.page)"),
-                duration: $0.duration ?? 0
+                duration: $0.duration ?? 0,
+                firstFrame: BilibiliConstants.normalizedHTTPSURL(from: $0.firstFrame)?.absoluteString ?? normalizedPic
             )
         }
+        let seasonEps: [UGCSeasonEpisode] = (ugcSeason?.sections ?? [])
+            .flatMap { $0.episodes ?? [] }
+            .compactMap { ep in
+                guard let bvid = ep.bvid, !bvid.isEmpty else { return nil }
+                return UGCSeasonEpisode(
+                    bvid: bvid,
+                    aid: ep.aid ?? 0,
+                    cid: ep.cid ?? 0,
+                    title: ep.title ?? bvid,
+                    cover: BilibiliConstants.normalizedHTTPSURL(from: ep.arc?.pic)?.absoluteString,
+                    duration: ep.arc?.duration ?? 0
+                )
+            }
         return Video(
             bvid: bvid,
             aid: aid,
             cid: cid,
-            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
+            pic: normalizedPic,
             title: title,
             pubdate: pubdate ?? 0,
             desc: desc ?? "",
@@ -611,7 +710,9 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
             owner: owner?.toOwner() ?? Owner(mid: 0, name: "未知 UP 主", face: nil),
             stat: stat?.toStat() ?? VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
             dimension: dimension?.toDimension() ?? Dimension(width: 1920, height: 1080),
-            pages: mappedPages
+            pages: mappedPages,
+            ugcSeasonTitle: ugcSeason?.title,
+            ugcSeasonEpisodes: seasonEps
         )
     }
 }
@@ -780,7 +881,11 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
                 uname: member?.uname ?? "匿名用户",
                 avatar: BilibiliConstants.normalizedHTTPSURL(from: member?.avatar)?.absoluteString
             ),
-            content: ReplyContent(message: content?.message ?? ""),
+            content: ReplyContent(
+                message: content?.message ?? "",
+                emotes: content?.resolvedEmotes ?? [:],
+                pictures: content?.resolvedPictures ?? []
+            ),
             location: replyControl?.location,
             subReplyCount: rcount ?? (replies?.count ?? 0),
             previewReplies: (replies ?? []).map { $0.toReply() }
@@ -813,8 +918,43 @@ private nonisolated struct ReplyMemberDTO: Decodable, Sendable {
     }
 }
 
+private nonisolated struct ReplyEmoteDTO: Decodable, Sendable {
+    let url: String?
+    let gifURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case gifURL = "gif_url"
+    }
+}
+
+private nonisolated struct ReplyPictureDTO: Decodable, Sendable {
+    let imgSrc: String?
+
+    enum CodingKeys: String, CodingKey {
+        case imgSrc = "img_src"
+    }
+}
+
 private nonisolated struct ReplyContentDTO: Decodable, Sendable {
     let message: String?
+    let emote: [String: ReplyEmoteDTO]?
+    let pictures: [ReplyPictureDTO]?
+
+    var resolvedEmotes: [String: URL] {
+        guard let emote else { return [:] }
+        var map: [String: URL] = [:]
+        for (key, value) in emote {
+            if let url = BilibiliConstants.normalizedHTTPSURL(from: value.gifURL ?? value.url) {
+                map[key] = url
+            }
+        }
+        return map
+    }
+
+    var resolvedPictures: [URL] {
+        (pictures ?? []).compactMap { BilibiliConstants.normalizedHTTPSURL(from: $0.imgSrc) }
+    }
 }
 
 private nonisolated struct ReplyControlDTO: Decodable, Sendable {

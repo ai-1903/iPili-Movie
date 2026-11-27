@@ -303,3 +303,102 @@ extension FeatureSettingsTests {
         #expect(!SettingsStore(defaults: defaults).blocks("Example", in: .creators))
     }
 }
+
+struct RoundTwoRegressionTests {
+    @Test func inboxUserCardsHandlesBothArrayAndObject() throws {
+        let arrayJSON = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"[{"mid":101,"name":"小电视","face":"https://i0.hdslb.com/a.jpg"},{"mid":202,"name":"创作助手"}]"#.utf8
+        ))
+        let fromArray = InboxService.indexUserCards(arrayJSON)
+        #expect(fromArray[101]?["name"].text == "小电视")
+        #expect(fromArray[202]?["name"].text == "创作助手")
+
+        let dictJSON = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"303":{"mid":303,"name":"对象格式"}}"#.utf8
+        ))
+        let fromDict = InboxService.indexUserCards(dictJSON)
+        #expect(fromDict[303]?["name"].text == "对象格式")
+    }
+
+    @Test func inboxStructuredMessagesDecodeNotifyVideoMultiAndTip() throws {
+        let notifyRow = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"msg_type":10,"content":"{\"title\":\"系统通知\",\"text\":\"稿件已过审\",\"modules\":[{\"title\":\"状态\",\"detail\":\"已发布\"}],\"jump_uri\":\"https://www.bilibili.com/video/BV1xx411c7mD\"}"}"#.utf8
+        ))
+        if case .notifyCard(let card) = InboxMessage.content(of: notifyRow) {
+            #expect(card.title == "系统通知")
+            #expect(card.modules.count == 1)
+            #expect(card.jumps.count == 1)
+        } else {
+            Issue.record("Expected notifyCard")
+        }
+
+        let videoRow = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"msg_type":11,"content":"{\"bvid\":\"BV1xx411c7mD\",\"title\":\"新视频上线\",\"times\":180}"}"#.utf8
+        ))
+        if case .videoCard(let card) = InboxMessage.content(of: videoRow) {
+            #expect(card.bvid == "BV1xx411c7mD")
+            #expect(card.durationSeconds == 180)
+        } else {
+            Issue.record("Expected videoCard")
+        }
+
+        let tipRow = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"msg_type":18,"content":"{\"content\":\"[{\\\"text\\\":\\\"最多发送1条消息\\\"}]\"}"}"#.utf8
+        ))
+        #expect(InboxMessage.content(of: tipRow) == .tip("最多发送1条消息"))
+    }
+
+    @Test func videoRelationTransitionsRemainDeterministic() {
+        let initial = VideoRelation(attention: true, favorite: false, like: false, dislike: true, coin: 0)
+        let liked = LibraryService.applyLikeTransition(true, to: initial)
+        #expect(liked.like && !liked.dislike)
+
+        let unliked = LibraryService.applyLikeTransition(false, to: liked)
+        #expect(!unliked.like && !unliked.dislike)
+
+        let disliked = LibraryService.applyDislikeTransition(true, to: liked)
+        #expect(disliked.dislike && !disliked.like)
+
+        let coined = LibraryService.applyCoinTransition(.two, alsoLike: true, to: disliked)
+        #expect(coined.coin == 2 && coined.like && !coined.dislike)
+    }
+
+    @Test func biliRichTextParserSplitsInlineEmotes() throws {
+        let url = try #require(URL(string: "https://i0.hdslb.com/bfs/emote/doge.png"))
+        let segments = BiliRichTextParser.segments(
+            in: "怕刷怪[脱单doge]哈哈[不存在][脱单doge]",
+            emotes: ["[脱单doge]": url]
+        )
+        #expect(segments == [
+            .text("怕刷怪"),
+            .emote(name: "[脱单doge]", url: url),
+            .text("哈哈[不存在]"),
+            .emote(name: "[脱单doge]", url: url),
+        ])
+    }
+
+    @Test @MainActor func danmakuRebuildScreenRestoresCurrentSpritesDeterministically() {
+        let controller = DanmakuController()
+        controller.injectItems([
+            DanmakuItem(id: 1, progressMs: 1_000, mode: .scroll, fontSize: 25, colorRGB: 0xFFFFFF, content: "很早之前的弹幕", weight: 5, pool: 0),
+            DanmakuItem(id: 2, progressMs: 28_000, mode: .scroll, fontSize: 25, colorRGB: 0xFFFFFF, content: "刚飘到屏幕中间", weight: 5, pool: 0),
+            DanmakuItem(id: 3, progressMs: 35_000, mode: .scroll, fontSize: 25, colorRGB: 0xFFFFFF, content: "未来的弹幕", weight: 5, pool: 0),
+        ], for: 999)
+
+        controller.rebuildScreen(at: 30.0, canvasSize: CGSize(width: 400, height: 240))
+        #expect(controller.activeSprites.map(\.id) == [2])
+        #expect(controller.activeSprites.first?.spawnMediaTime == 28.0)
+    }
+
+    @Test func pgcSeasonDecodesMultiSeasonsAndBadges() throws {
+        let json = try JSONDecoder().decode(BiliJSON.self, from: Data(
+            #"{"season_id":1001,"title":"测试番剧","cover":"https://i0.hdslb.com/cover.jpg","badge":"大会员","evaluate":"简介内容","rating":{"score":9.6,"count":1200},"styles":["科幻","悬疑"],"seasons":[{"season_id":1001,"season_title":"第一季"},{"season_id":1002,"season_title":"第二季"}],"episodes":[{"id":501,"aid":701,"cid":801,"title":"1","long_title":"序章","duration":1440000,"badge":"限免"}]}"#.utf8
+        ))
+        let season = try PGCService.decodeSeason(json)
+        #expect(season.seasons.count == 2)
+        #expect(season.badges.contains("大会员"))
+        #expect(season.badges.contains("限免"))
+        #expect(season.episodes.first?.durationSeconds == 1440)
+        #expect(season.episodes.first?.displayTitle == "第1集 序章")
+    }
+}

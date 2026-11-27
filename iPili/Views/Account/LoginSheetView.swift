@@ -65,29 +65,13 @@ struct LoginSheetView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // 顶部左上角关闭按钮
-            HStack {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
-                }
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("关闭")
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("BiliBili 账户")
-                        .font(.system(size: 32, weight: .bold))
-                        .padding(.top, 16)
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("BiliBili 账户")
+                            .font(.system(size: 32, weight: .bold))
+                            .padding(.top, 8)
 
                     Text("使用二维码、密码或短信验证码登录到 Bilibili")
                         .font(.title3)
@@ -209,7 +193,7 @@ struct LoginSheetView: View {
             }
             .scrollDismissesKeyboard(.immediately)
 
-            // 底部隐私提示与全宽「继续」按钮
+            // 底部隐私提示与全宽液态玻璃「继续」按钮
             VStack(alignment: .leading, spacing: 14) {
                 Image(systemName: "shield.lefthalf.filled.badge.checkmark")
                     .symbolRenderingMode(.hierarchical)
@@ -222,6 +206,8 @@ struct LoginSheetView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button {
+                    focusedField = nil
+                    KeyboardHelper.dismiss()
                     Task { await handleContinue() }
                 } label: {
                     Group {
@@ -231,18 +217,40 @@ struct LoginSheetView: View {
                         } else {
                             Text("继续")
                                 .font(.body.weight(.semibold))
+                                .foregroundStyle(canTapContinue ? Color.white : Color.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.plain)
+                .glassEffect(
+                    canTapContinue
+                        ? .regular.tint(.accentColor).interactive()
+                        : .regular,
+                    in: .capsule
+                )
                 .disabled(!canTapContinue)
             }
             .padding(.horizontal, 26)
             .padding(.top, 12)
             .padding(.bottom, 22)
+        }
+        .contentShape(.rect)
+        .onTapGesture {
+            focusedField = nil
+            KeyboardHelper.dismiss()
+        }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(role: .close) {
+                    dismiss()
+                }
+            }
+        }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)

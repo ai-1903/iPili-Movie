@@ -17,6 +17,7 @@ struct AccountSheetView: View {
         case settings
         case about
         case contacts(initialTab: ContactsView.Tab)
+        case myDynamics
     }
 
     var body: some View {
@@ -80,11 +81,14 @@ struct AccountSheetView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 8) {
                         Image(systemName: "play.tv.fill")
+                            .font(.subheadline)
                             .foregroundStyle(.pink)
                         Text("BiliBili 账户")
-                            .font(.headline)
+                            .font(.headline.weight(.semibold))
+                            .fixedSize()
                     }
                 }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         dismiss()
@@ -103,6 +107,8 @@ struct AccountSheetView: View {
                     AccountAboutView()
                 case .contacts(let initialTab):
                     ContactsView(initialTab: initialTab)
+                case .myDynamics:
+                    CreatorDynamicsView(mid: profile.mid, title: "我的动态")
                 }
             }
             .task {
@@ -203,11 +209,14 @@ struct AccountSheetView: View {
 
     private var statsBar: some View {
         HStack(spacing: 10) {
-            statPill(
-                systemImage: "bubble.left.and.bubble.right",
-                count: profile.dynamicCount,
-                label: "动态"
-            )
+            NavigationLink(value: Destination.myDynamics) {
+                statPillContent(
+                    systemImage: "bubble.left.and.bubble.right",
+                    count: profile.dynamicCount,
+                    label: "动态"
+                )
+            }
+            .buttonStyle(.plain)
 
             NavigationLink(value: Destination.contacts(initialTab: .following)) {
                 statPillContent(
@@ -467,8 +476,11 @@ struct AccountSettingsView: View {
     }
 }
 
-/// 关于页。
+/// 关于页（GitHub 仓库在 iOS 上使用 Detent 样式的 SFSafariViewController 弹出）。
 struct AccountAboutView: View {
+    @Environment(\.openURL) private var openURL
+    @State private var showGitHubSafari = false
+
     private var appVersion: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
@@ -495,12 +507,31 @@ struct AccountAboutView: View {
             Section {
                 LabeledContent("版本", value: appVersion)
                 LabeledContent("开源协议", value: "GPL-3.0")
-                Link("GitHub 仓库", destination: BilibiliConstants.githubRepositoryURL)
+                Button {
+                    #if os(iOS)
+                    showGitHubSafari = true
+                    #else
+                    openURL(BilibiliConstants.githubRepositoryURL)
+                    #endif
+                } label: {
+                    HStack {
+                        Text("GitHub 仓库")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "safari")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .navigationTitle("关于")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showGitHubSafari) {
+            SafariSheetView(url: BilibiliConstants.githubRepositoryURL)
+                .ignoresSafeArea()
+        }
         #endif
     }
 }

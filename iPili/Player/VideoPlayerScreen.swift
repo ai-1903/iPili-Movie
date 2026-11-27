@@ -24,6 +24,8 @@ struct VideoPlayerScreen: View {
 
     @State private var video: Video?
     @State private var currentCID: Int = 0
+    @State private var activePGCSeason: PGCSeason? = nil
+    @State private var activePGCEpisode: PGCEpisode? = nil
     @State private var partRequest = UUID()
     @State private var currentPageNumber: Int? = nil
     @State private var memberCard: MemberCard?
@@ -60,6 +62,7 @@ struct VideoPlayerScreen: View {
     @State private var showFavoriteSheet = false
     @State private var showDownloadSheet = false
     @State private var showLoginSheetInPlayer = false
+    @State private var showRootReplySheet = false
 
     private var currentBVID: String { router.current?.bvid ?? "" }
 
@@ -137,7 +140,35 @@ struct VideoPlayerScreen: View {
         }
         .sheet(item: $selectedRootReply) { root in
             if let video {
-                ReplyDetailSheet(aid: video.aid, rootReply: root)
+                ReplyDetailSheet(
+                    aid: video.aid,
+                    rootReply: root,
+                    currentVideoContext: (video.bvid, video.title, controller.currentTime),
+                    onRequireLogin: { showLoginSheetInPlayer = true },
+                    onReplyPublished: { _ in
+                        if let idx = replies.firstIndex(where: { $0.rpid == root.rpid }) {
+                            replies[idx].subReplyCount += 1
+                        }
+                    }
+                )
+            }
+        }
+        .sheet(isPresented: $showRootReplySheet) {
+            if let video, let services {
+                RootReplyComposerSheet(
+                    aid: video.aid,
+                    videoTitle: video.title,
+                    currentVideoContext: (video.bvid, video.title, controller.currentTime),
+                    services: services,
+                    onPublished: { newReply in
+                        replies.insert(newReply, at: 0)
+                        replyTotalCount += 1
+                        showToast("评论已发布")
+                    },
+                    onError: { msg in
+                        showToast(msg)
+                    }
+                )
             }
         }
         .sheet(isPresented: $showCoinSheet) {
@@ -833,6 +864,21 @@ struct VideoPlayerScreen: View {
                             currentCID: currentCID,
                             isLandscape: isLandscape,
                             topContentInset: portraitFloatingTabsHeight,
+                            pgcEpisodes: activePGCSeason?.episodes ?? [],
+                            currentPGCEpisodeID: activePGCEpisode?.id,
+                            onOpenProgram: activePGCSeason.map { season in
+                                {
+                                    let sid = season.summary.id
+                                    router.dismiss()
+                                    uiState?.presentedProgramSeasonID = sid
+                                }
+                            },
+                            onSelectPGCEpisode: { ep in
+                                Task { await switchPGCEpisode(ep) }
+                            },
+                            onSelectUGCEpisode: { ep in
+                                router.push(bvid: ep.bvid, title: ep.title)
+                            },
                             onRestart: { controller.restartFromBeginning() },
                             onDownload: { triggerDownload() },
                             onToggleFollow: { Task { await toggleFollow() } },
@@ -899,6 +945,10 @@ struct VideoPlayerScreen: View {
                             },
                             onSelectReply: { reply in
                                 selectedRootReply = reply
+                            },
+                            onTapRootReply: {
+                                guard requireSignedIn() != nil else { return }
+                                showRootReplySheet = true
                             },
                             onLoadMore: {
                                 Task { await loadMoreReplies() }
@@ -1120,6 +1170,8 @@ struct VideoPlayerScreen: View {
 
         // 本地离线下载文件直播（无需联网）
         if let localURL = route.localFileURL {
+            activePGCSeason = nil
+            activePGCEpisode = nil
             loadError = false
             selectedPanel = nil
             video = nil
@@ -1132,6 +1184,14 @@ struct VideoPlayerScreen: View {
             return
         }
 
+        // PGC 番剧/影视播放分支（简介下方显示「前往节目」+ 本季所有集）
+        if let pgcContext = route.pgcContext {
+            await loadPGCVideo(route: route, context: pgcContext, request: request)
+            return
+        }
+
+        activePGCSeason = nil
+        activePGCEpisode = nil
         loadError = false
         relatedVideos = []
         relatedCursor = 0
@@ -1229,6 +1289,132 @@ struct VideoPlayerScreen: View {
             guard currentBVID == targetBVID else { return }
             isLoadingReplies = false
             loadError = true
+        }
+    }
+
+    private func loadPGCVideo(route: VideoHistoryEntry, context: PGCPlaybackContext, request: UUID) async {
+        guard let pgc = services?.pgc else {
+            loadError = true
+            return
+        }
+        loadError = false
+        relatedVideos = []
+        relatedIsEnd = true
+        replies = []
+        replySort = services?.settings.preferences.defaultReplySort ?? .hot
+        controller.isDanmakuEnabled = services?.settings.preferences.danmakuEnabled ?? true
+        replyCursor = 0
+        replyNextOffset = nil
+        replyIsEnd = false
+        replyTotalCount = 0
+        replyLoadError = false
+        isLoadingReplies = true
+        selectedRootReply = nil
+
+        do {
+            let season: PGCSeason
+            if let preloaded = context.season {
+                season = preloaded
+            } else if let sid = context.seasonID, sid > 0 {
+                season = try await pgc.season(.season(sid))
+            } else {
+                season = try await pgc.season(.episode(context.episodeID))
+            }
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
+
+            let allEps = season.episodes + season.extraEpisodes
+            guard let episode = allEps.first(where: { $0.id == context.episodeID }) ?? season.episodes.first else {
+                loadError = true
+                isLoadingReplies = false
+                return
+            }
+
+            activePGCSeason = season
+            activePGCEpisode = episode
+            currentCID = episode.cid
+            currentPageNumber = nil
+
+            let displayVideo = Video(
+                bvid: episode.bvid ?? "ep:\(episode.id)",
+                aid: episode.aid ?? episode.id,
+                cid: episode.cid,
+                pic: episode.coverURL?.absoluteString ?? season.summary.cover?.absoluteString,
+                title: "\(season.summary.title) \(episode.displayTitle)",
+                pubdate: Int(Date().timeIntervalSince1970),
+                desc: season.synopsis,
+                duration: episode.durationSeconds ?? 0,
+                owner: Owner(mid: 0, name: season.summary.title, face: season.summary.cover?.absoluteString),
+                stat: VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+                dimension: Dimension(width: 1920, height: 1080)
+            )
+            video = displayVideo
+            danmakuController.configure(cid: episode.cid, repository: repository)
+
+            let info = try? await pgc.playInfo(for: episode, quality: nil)
+            guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
+            if let info {
+                controller.load(episode: episode, info: info, autoplay: services?.settings.preferences.autoplay ?? true)
+            } else {
+                controller.load(
+                    episode: episode,
+                    info: PlayInfo(url: nil, cid: episode.cid, quality: 80, acceptQuality: [], acceptDesc: [], subtitles: []),
+                    autoplay: false
+                )
+            }
+
+            if let aid = episode.aid, aid > 0 {
+                if let repPage = try? await repository.replies(aid: aid, bvid: displayVideo.bvid, sort: replySort, cursor: 0, nextOffset: nil) {
+                    replies = repPage.items
+                    replyCursor = repPage.next
+                    replyNextOffset = repPage.nextOffset
+                    replyIsEnd = repPage.isEnd
+                    replyTotalCount = repPage.allCount ?? repPage.items.count
+                }
+            }
+            isLoadingReplies = false
+        } catch {
+            guard router.current?.id == route.id else { return }
+            isLoadingReplies = false
+            loadError = true
+        }
+    }
+
+    private func switchPGCEpisode(_ episode: PGCEpisode) async {
+        guard let season = activePGCSeason,
+              let route = router.current,
+              let pgc = services?.pgc,
+              episode.id != activePGCEpisode?.id else { return }
+        controller.pause()
+        partRequest = UUID()
+        let request = partRequest
+        activePGCEpisode = episode
+        currentCID = episode.cid
+        danmakuController.configure(cid: episode.cid, repository: repository)
+
+        let displayVideo = Video(
+            bvid: episode.bvid ?? "ep:\(episode.id)",
+            aid: episode.aid ?? episode.id,
+            cid: episode.cid,
+            pic: episode.coverURL?.absoluteString ?? season.summary.cover?.absoluteString,
+            title: "\(season.summary.title) \(episode.displayTitle)",
+            pubdate: Int(Date().timeIntervalSince1970),
+            desc: season.synopsis,
+            duration: episode.durationSeconds ?? 0,
+            owner: Owner(mid: 0, name: season.summary.title, face: season.summary.cover?.absoluteString),
+            stat: VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+            dimension: Dimension(width: 1920, height: 1080)
+        )
+        video = displayVideo
+
+        let info = try? await pgc.playInfo(for: episode, quality: controller.selectedQuality)
+        guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
+        controller.load(
+            episode: episode,
+            info: info ?? PlayInfo(url: nil, cid: episode.cid, quality: controller.selectedQuality, acceptQuality: [], acceptDesc: [], subtitles: []),
+            autoplay: services?.settings.preferences.autoplay ?? true
+        )
+        if let aid = episode.aid, aid > 0 {
+            await reloadReplies()
         }
     }
 
@@ -1376,13 +1562,14 @@ private struct CoinActionSheet: View {
                         } else {
                             Text("确认投币")
                                 .font(.body.weight(.semibold))
+                                .foregroundStyle(.white)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.tint(.accentColor).interactive(), in: .capsule)
                 .disabled(isSubmitting)
             }
             .padding(.horizontal, 20)
@@ -1397,7 +1584,7 @@ private struct CoinActionSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(300)])
+        .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
     }
 

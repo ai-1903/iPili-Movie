@@ -36,23 +36,269 @@ nonisolated struct ContactUser: Identifiable, Hashable, Sendable {
     var id: Int { mid }
 }
 
+// MARK: - 结构化私信与通知内容模型（参照 PiliPlus chat_item.dart）
+
+nonisolated struct InboxVideoCard: Hashable, Sendable {
+    let bvid: String?
+    let aid: Int?
+    let title: String
+    let coverURL: URL?
+    let durationSeconds: Int
+    let attachText: String?
+}
+
+nonisolated struct InboxNotifyModule: Hashable, Sendable {
+    let title: String
+    let detail: String
+}
+
+nonisolated struct InboxNotifyJump: Hashable, Sendable {
+    let text: String
+    let url: URL?
+    let rawURI: String
+}
+
+nonisolated struct InboxNotifyCard: Hashable, Sendable {
+    let title: String
+    let text: String?
+    let modules: [InboxNotifyModule]
+    let jumps: [InboxNotifyJump]
+}
+
+nonisolated struct InboxShareCard: Hashable, Sendable {
+    let kindLabel: String
+    let title: String
+    let subtitle: String?
+    let author: String?
+    let coverURL: URL?
+    let bvid: String?
+    let aid: Int?
+    let jumpURL: URL?
+}
+
+nonisolated struct InboxMultiCardItem: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let field2: String?
+    let field3: String?
+    let coverURL: URL?
+    let bvid: String?
+    let jumpURL: URL?
+}
+
 nonisolated struct InboxMessage: Identifiable, Hashable, Sendable {
-    enum Content: Hashable, Sendable { case text(String), image(URL), unsupported }
+    enum Content: Hashable, Sendable {
+        case text(String, emotes: [String: URL])
+        case image(URL)
+        case videoCard(InboxVideoCard)
+        case notifyCard(InboxNotifyCard)
+        case shareCard(InboxShareCard)
+        case pictureCard(imageURL: URL, jumpURL: URL?)
+        case multiCard(mainTitle: String, items: [InboxMultiCardItem])
+        case tip(String)
+        case unsupported(preview: String?)
+    }
+
     let sequence: Int64
     let senderMID: Int
     let isIncoming: Bool
     let sentAt: Date?
     let content: Content
+    let isWithdrawn: Bool
+    let isAutoReply: Bool
     var id: Int64 { sequence }
 
-    static func content(of row: BiliJSON) -> Content {
-        guard let raw = row["content"].text,
-              let body = try? JSONDecoder().decode(BiliJSON.self, from: Data(raw.utf8)) else { return .unsupported }
-        switch row["msg_type"].int {
-        case 1: return body["content"].text.map(Content.text) ?? .unsupported
-        case 2: return body["url"].mediaURL.map(Content.image) ?? .unsupported
-        default: return .unsupported
+    var isFullWidthCard: Bool {
+        switch content {
+        case .videoCard, .notifyCard, .pictureCard, .multiCard, .tip:
+            return true
+        case .text, .image, .shareCard, .unsupported:
+            return false
         }
+    }
+
+    static func content(of row: BiliJSON, emotes: [String: URL] = [:]) -> Content {
+        guard let raw = row["content"].text else { return .unsupported(preview: nil) }
+        let msgType = row["msg_type"].int ?? 0
+        guard let body = try? JSONDecoder().decode(BiliJSON.self, from: Data(raw.utf8)) else {
+            return msgType == 1 ? .text(raw, emotes: emotes) : .unsupported(preview: raw)
+        }
+
+        switch msgType {
+        case 1:
+            if let text = body["content"].text {
+                return .text(text, emotes: emotes)
+            }
+            return .unsupported(preview: raw)
+
+        case 2, 6:
+            if let url = body["url"].mediaURL {
+                return .image(url)
+            }
+            return .unsupported(preview: "[图片]")
+
+        case 7: // EN_MSG_TYPE_SHARE_V2
+            let source = body["source"].int ?? 0
+            let kindLabel: String = switch source {
+            case 2: "相簿"
+            case 5: "视频"
+            case 6: "专栏"
+            case 11: "动态"
+            case 16: "番剧"
+            default: "分享"
+            }
+            let bvid = body["bvid"].text ?? Self.extractBVID(from: body["url"].text)
+            let aid = body["id"].int
+            let jumpURL: URL? = {
+                if let url = body["url"].mediaURL { return url }
+                if source == 5, let bvid, !bvid.isEmpty {
+                    return URL(string: "https://www.bilibili.com/video/\(bvid)/")
+                }
+                if source == 6, let rid = aid {
+                    return URL(string: "https://www.bilibili.com/read/cv\(rid)")
+                }
+                return nil
+            }()
+            return .shareCard(InboxShareCard(
+                kindLabel: kindLabel,
+                title: body["title"].text ?? "分享内容",
+                subtitle: body["headline"].text,
+                author: body["author"].text,
+                coverURL: body["thumb"].mediaURL ?? body["cover"].mediaURL,
+                bvid: source == 5 ? bvid : nil,
+                aid: source == 5 ? aid : nil,
+                jumpURL: jumpURL
+            ))
+
+        case 10: // EN_MSG_TYPE_NOTIFY_MSG（系统通知/官方通知卡片）
+            let title = body["title"].text ?? "系统通知"
+            let text = body["text"].text
+            let modules = (body["modules"].items ?? []).compactMap { item -> InboxNotifyModule? in
+                guard let mTitle = item["title"].text, let detail = item["detail"].text else { return nil }
+                return InboxNotifyModule(title: mTitle, detail: detail)
+            }
+            var jumps: [InboxNotifyJump] = []
+            for suffix in ["", "_2", "_3"] {
+                if let uri = body["jump_uri\(suffix)"].text, !uri.isEmpty {
+                    let label = body["jump_text\(suffix)"].text
+                    jumps.append(InboxNotifyJump(
+                        text: (label?.isEmpty == false ? label! : "查看详情"),
+                        url: BilibiliConstants.normalizedHTTPSURL(from: uri) ?? URL(string: uri),
+                        rawURI: uri
+                    ))
+                }
+            }
+            return .notifyCard(InboxNotifyCard(title: title, text: text, modules: modules, jumps: jumps))
+
+        case 11: // EN_MSG_TYPE_VIDEO_CARD（视频更新推送）
+            let times = body["times"].int ?? 0
+            let title = times == 0 ? (body["title"].text ?? "内容已失效") : (body["title"].text ?? "视频推送")
+            let attachText = body["attach_msg"]["content"].text
+            return .videoCard(InboxVideoCard(
+                bvid: body["bvid"].text,
+                aid: body["aid"].int,
+                title: title,
+                coverURL: body["cover"].mediaURL,
+                durationSeconds: times,
+                attachText: attachText
+            ))
+
+        case 12: // EN_MSG_TYPE_ARTICLE_CARD（专栏卡片）
+            let rid = body["rid"].int
+            let cover = body["image_urls"].items?.first?.mediaURL
+            let url = rid.flatMap { URL(string: "https://www.bilibili.com/read/cv\($0)") }
+            return .shareCard(InboxShareCard(
+                kindLabel: "专栏",
+                title: body["title"].text ?? "专栏文章",
+                subtitle: body["summary"].text,
+                author: nil,
+                coverURL: cover,
+                bvid: nil,
+                aid: nil,
+                jumpURL: url
+            ))
+
+        case 13: // EN_MSG_TYPE_PICTURE_CARD
+            if let pic = body["pic_url"].mediaURL {
+                let jump = body["jump_url"].text.flatMap { BilibiliConstants.normalizedHTTPSURL(from: $0) ?? URL(string: $0) }
+                return .pictureCard(imageURL: pic, jumpURL: jump)
+            }
+            return .unsupported(preview: "[图片卡片]")
+
+        case 14: // EN_MSG_TYPE_COMMON_SHARE_CARD（直播/通用分享）
+            let source = body["source"].text ?? "分享"
+            let roomID = body["sourceID"].text ?? body["sourceID"].integer.map(String.init)
+            let liveURL = (source == "直播" ? roomID.flatMap { URL(string: "https://live.bilibili.com/\($0)") } : nil)
+            return .shareCard(InboxShareCard(
+                kindLabel: source,
+                title: body["title"].text ?? "分享内容",
+                subtitle: nil,
+                author: body["author"].text,
+                coverURL: body["cover"].mediaURL,
+                bvid: nil,
+                aid: nil,
+                jumpURL: liveURL
+            ))
+
+        case 16: // 多条视频/活动更新推送卡
+            let mainTitle = body["main_title"].text ?? "更新通知"
+            let subCards = (body["sub_cards"].items ?? []).enumerated().map { idx, item -> InboxMultiCardItem in
+                let jumpRaw = item["jump_url"].text
+                let bvid = Self.extractBVID(from: jumpRaw)
+                let jumpURL = jumpRaw.flatMap { BilibiliConstants.normalizedHTTPSURL(from: $0) ?? URL(string: $0) }
+                return InboxMultiCardItem(
+                    id: "\(idx)-\(item["field1"].text ?? "")-\(jumpRaw ?? "")",
+                    title: item["field1"].text ?? "查看详情",
+                    field2: item["field2"].text,
+                    field3: item["field3"].text,
+                    coverURL: item["cover_url"].mediaURL,
+                    bvid: bvid,
+                    jumpURL: jumpURL
+                )
+            }
+            return .multiCard(mainTitle: mainTitle, items: subCards)
+
+        case 18: // EN_MSG_TYPE_TIP_MESSAGE
+            if let innerRaw = body["content"].text,
+               let arr = try? JSONDecoder().decode(BiliJSON.self, from: Data(innerRaw.utf8)),
+               let list = arr.items {
+                let joined = list.compactMap { $0["text"].text }.joined(separator: "\n")
+                if !joined.isEmpty { return .tip(joined) }
+            }
+            if let direct = body["content"].text, !direct.isEmpty {
+                return .tip(direct)
+            }
+            return .unsupported(preview: nil)
+
+        default:
+            if let fallback = body["title"].text ?? body["text"].text ?? body["content"].text, !fallback.isEmpty {
+                return .text(fallback, emotes: emotes)
+            }
+            return .unsupported(preview: nil)
+        }
+    }
+
+    static func previewText(of row: BiliJSON) -> String? {
+        switch content(of: row) {
+        case .text(let text, _): return text
+        case .image: return "[图片]"
+        case .videoCard(let card): return "[视频] \(card.title)"
+        case .notifyCard(let card): return card.text?.isEmpty == false ? "\(card.title)：\(card.text!)" : card.title
+        case .shareCard(let card): return "[\(card.kindLabel)] \(card.title)"
+        case .pictureCard: return "[图片通知]"
+        case .multiCard(let title, _): return title
+        case .tip(let text): return text
+        case .unsupported(let preview):
+            if let preview, !preview.isEmpty { return preview }
+            return row["content"].text == nil ? nil : "[消息]"
+        }
+    }
+
+    static func extractBVID(from string: String?) -> String? {
+        guard let string, !string.isEmpty else { return nil }
+        let pattern = #"BV[0-9A-Za-z]{10}"#
+        guard let range = string.range(of: pattern, options: .regularExpression) else { return nil }
+        return String(string[range])
     }
 }
 
@@ -103,6 +349,7 @@ nonisolated struct InboxService: InboxAPI {
     let api: SignedInAPI
     private static let web = ["build": "0", "mobi_app": "web"]
     private static let sessionPath = "/session_svr/v1/session_svr/"
+    private static let messageReferer = "https://message.bilibili.com/"
 
     /// B 站常见官号/系统服务号关键字与已知系统会话 ID（用于收件箱「系统消息」一键筛选）。
     static let officialKeywords = [
@@ -118,13 +365,35 @@ nonisolated struct InboxService: InboxAPI {
         let generation = try await api.account.snapshot().generation
         async let direct = api.request(Self.sessionPath + "single_unread", host: .messages,
                                        query: Self.web.merging(["unread_type": "0"]) { _, new in new },
-                                       expectedGeneration: generation)
-        async let feed = api.request("/x/msgfeed/unread", query: Self.web, expectedGeneration: generation)
+                                       expectedGeneration: generation,
+                                       referer: Self.messageReferer)
+        async let feed = api.request("/x/msgfeed/unread", query: Self.web,
+                                     expectedGeneration: generation,
+                                     referer: Self.messageReferer)
         let (messages, notifications) = try await (direct, feed)
         let counts = ["follow_unread", "unfollow_unread"].compactMap { messages[$0].int }
         return InboxUnread(privateMessages: counts.isEmpty ? nil : counts.reduce(0, +),
                            replies: notifications["reply"].int, mentions: notifications["at"].int,
                            likes: notifications["like"].int, system: notifications["sys_msg"].int)
+    }
+
+    /// 兼容 `/x/im/user_infos`（数组）与 `/account/v1/user/cards`（数组或对象），统一按 mid 建立索引。
+    static func indexUserCards(_ json: BiliJSON) -> [Int: BiliJSON] {
+        var result: [Int: BiliJSON] = [:]
+        if let list = json.items {
+            for item in list {
+                if let mid = item["mid"].int {
+                    result[mid] = item
+                }
+            }
+        } else if let dict = json.object {
+            for (key, value) in dict {
+                if let mid = value["mid"].int ?? Int(key) {
+                    result[mid] = value
+                }
+            }
+        }
+        return result
     }
 
     func conversations(after cursor: ConversationCursor?) async throws -> CursorPage<Conversation, ConversationCursor> {
@@ -143,48 +412,38 @@ nonisolated struct InboxService: InboxAPI {
             host: .messages,
             query: requestQuery,
             signed: true,
-            expectedGeneration: session.generation
+            expectedGeneration: session.generation,
+            referer: Self.messageReferer
         )
         async let specialTask = fetchSpecialFollowMIDs(generation: session.generation)
 
         let data = try await sessionsTask
         let specialMIDs = await specialTask
         let rows = data["session_list"].items ?? []
-        let ids = rows.compactMap { $0["talker_id"].int }
+        let ids = Array(Set(rows.compactMap { $0["talker_id"].int }))
 
-        let cards: BiliJSON
+        let userMap: [Int: BiliJSON]
         let mutedMIDs: Set<Int>
         if ids.isEmpty {
-            cards = .null
+            userMap = [:]
             mutedMIDs = []
         } else {
             let uidsStr = ids.map(String.init).joined(separator: ",")
-            async let cardsTask: BiliJSON = {
-                var q = Self.web
-                q["uids"] = uidsStr
-                do {
-                    return try await api.request("/account/v1/user/cards", host: .messages, query: q,
-                                                 expectedGeneration: session.generation)
-                } catch is CancellationError { throw CancellationError() }
-                catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
-                catch { return .null }
-            }()
+            async let usersTask: [Int: BiliJSON] = fetchUserCards(ids: ids, generation: session.generation)
             async let dndTask: Set<Int> = fetchMutedMIDs(ownMID: session.mid, uidsStr: uidsStr, generation: session.generation)
-            cards = try await cardsTask
+            userMap = await usersTask
             mutedMIDs = await dndTask
         }
 
         let items = rows.compactMap { row -> Conversation? in
             guard let mid = row["talker_id"].int else { return nil }
-            let card = cards[String(mid)]
-            let title = card["name"].text ?? card["uname"].text ?? row["account_info"]["name"].text ?? String(mid)
+            let card = userMap[mid] ?? .null
+            let title = nonEmpty(card["name"].text)
+                ?? nonEmpty(card["uname"].text)
+                ?? nonEmpty(row["account_info"]["name"].text)
+                ?? String(mid)
             let avatarURL = card["face"].mediaURL ?? row["account_info"]["pic_url"].mediaURL
-            let lastMessage: String?
-            switch InboxMessage.content(of: row["last_msg"]) {
-            case .text(let text): lastMessage = text
-            case .image: lastMessage = "[图片]"
-            case .unsupported: lastMessage = row["last_msg"]["content"].text == nil ? nil : "[消息]"
-            }
+            let lastMessage = InboxMessage.previewText(of: row["last_msg"])
             let sessionType = row["session_type"].int ?? 1
             let topTS = row["top_ts"].integer ?? 0
             let sessionTS = row["session_ts"].integer
@@ -220,6 +479,53 @@ nonisolated struct InboxService: InboxAPI {
         let next = data["has_more"].flag == true && timestamp != cursor?.timestamp
             ? timestamp.map { ConversationCursor(timestamp: $0) } : nil
         return CursorPage(items: items, next: next)
+    }
+
+    private func fetchUserCards(ids: [Int], generation: Int) async -> [Int: BiliJSON] {
+        var combined: [Int: BiliJSON] = [:]
+        // 分片避免 uids 过长导致接口拒绝（每批最多 40 个）
+        let chunkSize = 40
+        for start in stride(from: 0, to: ids.count, by: chunkSize) {
+            let chunk = Array(ids[start..<min(start + chunkSize, ids.count)])
+            let uidsStr = chunk.map(String.init).joined(separator: ",")
+            var q = Self.web
+            q["uids"] = uidsStr
+            // 优先走 PiliPlus 同款 /x/im/user_infos
+            if let imData = try? await api.request(
+                "/x/im/user_infos",
+                host: .messages,
+                query: q,
+                csrfInQuery: true,
+                expectedGeneration: generation,
+                referer: Self.messageReferer
+            ) {
+                let indexed = Self.indexUserCards(imData)
+                for (k, v) in indexed { combined[k] = v }
+            }
+            // 仍缺失的 mid 回退 /account/v1/user/cards
+            let missing = chunk.filter { combined[$0] == nil }
+            if !missing.isEmpty {
+                var fallbackQuery = Self.web
+                fallbackQuery["uids"] = missing.map(String.init).joined(separator: ",")
+                if let cardData = try? await api.request(
+                    "/account/v1/user/cards",
+                    host: .messages,
+                    query: fallbackQuery,
+                    expectedGeneration: generation,
+                    referer: Self.messageReferer
+                ) {
+                    let indexed = Self.indexUserCards(cardData)
+                    for (k, v) in indexed { combined[k] = v }
+                }
+            }
+        }
+        return combined
+    }
+
+    private func nonEmpty(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     static func isOfficialAccount(
@@ -259,7 +565,8 @@ nonisolated struct InboxService: InboxAPI {
                 host: .messages,
                 query: q,
                 csrfInQuery: true,
-                expectedGeneration: generation
+                expectedGeneration: generation,
+                referer: Self.messageReferer
             )
             let settings = data["uid_settings"].items ?? []
             return Set(settings.compactMap { row -> Int? in
@@ -279,18 +586,64 @@ nonisolated struct InboxService: InboxAPI {
         query["size"] = "20"
         query["sender_device_id"] = "1"
         query["web_location"] = "333.1296"
-        query["begin_seqno"] = cursor.map { String($0.sequence) }
-        let data = try await api.request("/svr_sync/v1/svr_sync/fetch_session_msgs", host: .messages,
-                                         query: query, signed: true, expectedGeneration: session.generation)
-        let items = (data["messages"].items ?? []).compactMap { row -> InboxMessage? in
+        if let cursor {
+            query["begin_seqno"] = "0"
+            query["end_seqno"] = String(cursor.sequence)
+        } else {
+            query["begin_seqno"] = "0"
+        }
+
+        let data: BiliJSON
+        do {
+            data = try await api.request(
+                "/svr_sync/v1/svr_sync/fetch_session_msgs",
+                host: .messages,
+                query: query,
+                signed: true,
+                expectedGeneration: session.generation,
+                referer: Self.messageReferer
+            )
+        } catch {
+            // 部分风控或 WBI 签名不兼容时回退无 WBI 请求
+            data = try await api.request(
+                "/svr_sync/v1/svr_sync/fetch_session_msgs",
+                host: .messages,
+                query: query,
+                signed: false,
+                expectedGeneration: session.generation,
+                referer: Self.messageReferer
+            )
+        }
+
+        var emotes: [String: URL] = [:]
+        for info in data["e_infos"].items ?? [] {
+            if let text = info["text"].text,
+               let url = info["gif_url"].mediaURL ?? info["url"].mediaURL {
+                emotes[text] = url
+            }
+        }
+
+        let rawRows = data["messages"].items ?? []
+        let items = rawRows.compactMap { row -> InboxMessage? in
+            if row["msg_type"].int == 5 { return nil } // 撤回控制消息不展示
             guard let sequence = row["msg_seqno"].integer ?? row["seqno"].integer,
                   let sender = row["sender_uid"].int else { return nil }
-            return InboxMessage(sequence: sequence, senderMID: sender, isIncoming: sender != session.mid,
-                                sentAt: row["timestamp"].epoch, content: InboxMessage.content(of: row))
+            let source = row["msg_source"].int ?? 0
+            return InboxMessage(
+                sequence: sequence,
+                senderMID: sender,
+                isIncoming: sender != session.mid,
+                sentAt: row["timestamp"].epoch,
+                content: InboxMessage.content(of: row, emotes: emotes),
+                isWithdrawn: row["msg_status"].int == 1,
+                isAutoReply: (8...11).contains(source)
+            )
         }.sorted { $0.sequence < $1.sequence }
-        let sequence = data["min_seqno"].integer ?? items.first?.sequence
-        let next = data["has_more"].flag == true && sequence != cursor?.sequence
-            ? sequence.map { MessageCursor(sequence: $0) } : nil
+
+        let minSeq = data["min_seqno"].integer ?? items.first?.sequence
+        let hasMore = data["has_more"].flag == true
+        let next = hasMore && minSeq != nil && minSeq != cursor?.sequence
+            ? minSeq.map { MessageCursor(sequence: $0) } : nil
         return CursorPage(items: items, next: next)
     }
 
@@ -301,7 +654,7 @@ nonisolated struct InboxService: InboxAPI {
         query["session_type"] = String(id.type)
         query["ack_seqno"] = String(sequence)
         _ = try await api.request(Self.sessionPath + "update_ack", host: .messages, query: query,
-                                  signed: true, csrfInQuery: true)
+                                  signed: true, csrfInQuery: true, referer: Self.messageReferer)
     }
 
     func setPinned(_ pinned: Bool, conversation: Conversation.ID) async throws {
@@ -309,7 +662,7 @@ nonisolated struct InboxService: InboxAPI {
         form["talker_id"] = String(conversation.mid)
         form["session_type"] = String(conversation.type)
         form["op_type"] = pinned ? "0" : "1"
-        _ = try await api.request(Self.sessionPath + "set_top", host: .messages, form: form, signed: false)
+        _ = try await api.request(Self.sessionPath + "set_top", host: .messages, form: form, signed: false, referer: Self.messageReferer)
     }
 
     func setMuted(_ muted: Bool, talkerMID: Int) async throws {
@@ -318,14 +671,14 @@ nonisolated struct InboxService: InboxAPI {
         form["uid"] = String(session.mid)
         form["setting"] = muted ? "1" : "0"
         form["dnd_uid"] = String(talkerMID)
-        _ = try await api.request("/link_setting/v1/link_setting/set_msg_dnd", host: .messages, form: form)
+        _ = try await api.request("/link_setting/v1/link_setting/set_msg_dnd", host: .messages, form: form, referer: Self.messageReferer)
     }
 
     func removeConversation(_ id: Conversation.ID) async throws {
         var form = Self.web
         form["talker_id"] = String(id.mid)
         form["session_type"] = String(id.type)
-        _ = try await api.request(Self.sessionPath + "remove_session", host: .messages, form: form)
+        _ = try await api.request(Self.sessionPath + "remove_session", host: .messages, form: form, referer: Self.messageReferer)
     }
 
     func notifications(_ kind: NotificationKind, after cursor: NotificationCursor?) async throws
@@ -336,7 +689,7 @@ nonisolated struct InboxService: InboxAPI {
         if kind == .system {
             query["page_size"] = "20"
             query["cursor"] = cursor.map { String($0.id) }
-            let data = try await api.request("/x/sys-msg/query_notify_list", host: .system, query: query)
+            let data = try await api.request("/x/sys-msg/query_notify_list", host: .system, query: query, referer: Self.messageReferer)
             let rows = data.items ?? []
             let items = rows.compactMap { row -> InboxNotification? in
                 guard let id = row["id"].integer else { return nil }
@@ -359,7 +712,7 @@ nonisolated struct InboxService: InboxAPI {
         query["platform"] = "web"
         query["id"] = cursor.map { String($0.id) }
         query[timeKey] = cursor?.time.map(String.init)
-        let data = try await api.request("/x/msgfeed/" + path, query: query)
+        let data = try await api.request("/x/msgfeed/" + path, query: query, referer: Self.messageReferer)
         return Self.feedPage(data, kind: kind, timeKey: timeKey, after: cursor)
     }
 

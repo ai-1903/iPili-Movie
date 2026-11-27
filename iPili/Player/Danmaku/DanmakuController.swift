@@ -3,7 +3,7 @@
 //  iPili
 //
 //  弹幕分片拉取（6 分钟/片）、100ms 桶索引与轨道防重叠调度引擎。
-//  参考 PiliPlus `lib/pages/danmaku/controller.dart`。
+//  支持确定性时间点重建（关闭弹幕后再开启时，立即还原与从 0 秒连续播放一致的在屏弹幕与位置）。
 //
 
 import CoreGraphics
@@ -29,6 +29,8 @@ final class DanmakuController {
     static let segmentDurationSeconds: Double = 360.0
     static let trackHeight: CGFloat = 28.0
     static let maxActiveCount = 48
+    /// 最长飘屏时间（9s），用于重开弹幕时回溯重建当前画面。
+    static let maxLookbackWindowSeconds: Double = 9.0
 
     private(set) var activeSprites: [ActiveSprite] = []
     private(set) var loadedCount: Int = 0
@@ -40,6 +42,8 @@ final class DanmakuController {
     @ObservationIgnored private var buckets: [Int: [DanmakuItem]] = [:]
     @ObservationIgnored private var seenIDs: Set<Int64> = []
     @ObservationIgnored private var lastEmittedBucket: Int = -1
+    @ObservationIgnored private var lastCanvasSize: CGSize = .zero
+    @ObservationIgnored private var pendingRebuildTime: Double?
 
     /// 记录各滚动轨道最后一条弹幕的调度信息（用于防重叠碰撞检测）
     @ObservationIgnored private var scrollTrackStates: [Int: (spawnTime: Double, duration: Double, width: CGFloat)] = [:]
@@ -57,12 +61,33 @@ final class DanmakuController {
         ensureSegmentLoaded(for: 0)
     }
 
+    /// 供单元测试或离线数据注入弹幕。
+    func injectItems(_ items: [DanmakuItem], for cid: Int) {
+        if cid != currentCID {
+            reset()
+            currentCID = cid
+        }
+        loadedSegments.insert(1)
+        for item in items where seenIDs.insert(item.id).inserted {
+            let bucket = max(0, item.progressMs / 100)
+            buckets[bucket, default: []].append(item)
+        }
+        for key in buckets.keys {
+            buckets[key]?.sort { lhs, rhs in
+                if lhs.progressMs != rhs.progressMs { return lhs.progressMs < rhs.progressMs }
+                return lhs.id < rhs.id
+            }
+        }
+        loadedCount = seenIDs.count
+    }
+
     func reset() {
         currentCID = 0
         loadedSegments.removeAll()
         loadingSegments.removeAll()
         buckets.removeAll()
         seenIDs.removeAll()
+        pendingRebuildTime = nil
         clearScreen(at: 0)
         loadedCount = 0
     }
@@ -76,12 +101,62 @@ final class DanmakuController {
         lastEmittedBucket = Int(floor(mediaTime * 10.0)) - 1
     }
 
+    /// 关闭弹幕后重新打开、或首次就绪时：回溯最近 9 秒窗口并以每条弹幕真实时间点 `progressSeconds`
+    /// 确定性重建当前时间点在屏的弹幕及其位置（与从 0 秒连续播放至该时刻一致）。
+    func rebuildScreen(at mediaTime: Double, canvasSize: CGSize) {
+        lastCanvasSize = canvasSize
+        clearScreen(at: mediaTime)
+        guard currentCID > 0, canvasSize.width > 40, canvasSize.height > 40 else { return }
+
+        ensureSegmentLoaded(for: mediaTime)
+        let segment = max(1, Int(mediaTime / Self.segmentDurationSeconds) + 1)
+        if !loadedSegments.contains(segment) {
+            pendingRebuildTime = mediaTime
+            return
+        }
+        pendingRebuildTime = nil
+
+        let currentBucket = max(0, Int(floor(mediaTime * 10.0)))
+        let startTime = max(0, mediaTime - Self.maxLookbackWindowSeconds)
+        let startBucket = max(0, Int(floor(startTime * 10.0)))
+
+        let maxScrollTracks = max(3, min(10, Int((canvasSize.height * 0.72) / Self.trackHeight)))
+        let maxFixedTracks = max(2, min(4, Int((canvasSize.height * 0.35) / Self.trackHeight)))
+
+        if startBucket <= currentBucket {
+            for bucket in startBucket...currentBucket {
+                guard let items = buckets[bucket] else { continue }
+                for item in items {
+                    let spawnTime = item.progressSeconds
+                    guard spawnTime <= mediaTime else { continue }
+                    // 清理在 spawnTime 时刻已离开屏幕的旧弹幕，释放名额
+                    activeSprites.removeAll { $0.spawnMediaTime + $0.duration <= spawnTime }
+                    guard activeSprites.count < Self.maxActiveCount else { break }
+                    spawn(
+                        item: item,
+                        at: spawnTime,
+                        canvasWidth: canvasSize.width,
+                        maxScrollTracks: maxScrollTracks,
+                        maxFixedTracks: maxFixedTracks
+                    )
+                }
+            }
+        }
+
+        // 只保留在当前 mediaTime 仍在屏内的弹幕
+        activeSprites.removeAll { sprite in
+            mediaTime < sprite.spawnMediaTime || mediaTime >= sprite.spawnMediaTime + sprite.duration
+        }
+        lastEmittedBucket = currentBucket
+    }
+
     /// 根据当前媒体时间推进弹幕状态：预加载分片、清理过期弹幕、发射新弹幕。
     func update(
         mediaTime: Double,
         isEnabled: Bool,
         canvasSize: CGSize
     ) {
+        lastCanvasSize = canvasSize
         guard isEnabled, currentCID > 0, canvasSize.width > 40, canvasSize.height > 40 else {
             if !activeSprites.isEmpty {
                 activeSprites.removeAll()
@@ -110,9 +185,10 @@ final class DanmakuController {
             guard let items = buckets[bucket] else { continue }
             for item in items {
                 guard activeSprites.count < Self.maxActiveCount else { break }
+                let spawnTime = min(mediaTime, max(0, item.progressSeconds))
                 spawn(
                     item: item,
-                    at: mediaTime,
+                    at: spawnTime,
                     canvasWidth: canvasSize.width,
                     maxScrollTracks: maxScrollTracks,
                     maxFixedTracks: maxFixedTracks
@@ -214,9 +290,7 @@ final class DanmakuController {
 
             let prevSpeed = (canvasWidth + prev.width) / CGFloat(prev.duration)
             let prevTailX = canvasWidth + prev.width - prevSpeed * CGFloat(elapsed)
-            // 1. 前一条尾部已完全进入屏幕且保留安全间距
             guard prevTailX < canvasWidth - 28 else { continue }
-            // 2. 新弹幕在旧弹幕离开左侧之前不会追尾
             let prevRemainingTime = prev.duration - elapsed
             let newHeadAtPrevExit = canvasWidth - newSpeed * CGFloat(prevRemainingTime)
             if newHeadAtPrevExit >= 12 {
@@ -242,7 +316,6 @@ final class DanmakuController {
         let segment = max(1, Int(mediaTime / Self.segmentDurationSeconds) + 1)
         loadSegmentIfNeeded(segment)
 
-        // 距离下一分片不足 30 秒时提前预取
         let remainder = mediaTime.truncatingRemainder(dividingBy: Self.segmentDurationSeconds)
         if remainder > Self.segmentDurationSeconds - 30 {
             loadSegmentIfNeeded(segment + 1)
@@ -264,11 +337,24 @@ final class DanmakuController {
             self.loadingSegments.remove(segmentIndex)
             self.loadedSegments.insert(segmentIndex)
 
+            var touchedBuckets: Set<Int> = []
             for item in items where self.seenIDs.insert(item.id).inserted {
-                let bucket = item.progressMs / 100
+                let bucket = max(0, item.progressMs / 100)
                 self.buckets[bucket, default: []].append(item)
+                touchedBuckets.insert(bucket)
+            }
+            for bucket in touchedBuckets {
+                self.buckets[bucket]?.sort { lhs, rhs in
+                    if lhs.progressMs != rhs.progressMs { return lhs.progressMs < rhs.progressMs }
+                    return lhs.id < rhs.id
+                }
             }
             self.loadedCount = self.seenIDs.count
+
+            if let targetTime = self.pendingRebuildTime, self.lastCanvasSize.width > 40 {
+                self.pendingRebuildTime = nil
+                self.rebuildScreen(at: targetTime, canvasSize: self.lastCanvasSize)
+            }
         }
     }
 

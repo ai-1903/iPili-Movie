@@ -2,10 +2,17 @@
 //  HomeView.swift
 //  iPili
 //
-//  首页 Today：推荐视频流，支持下拉刷新、底部滚动加载更多、收件箱入口、长按仅封面悬浮。
+//  首页 Today：推荐视频流，支持下拉刷新、底部滚动加载更多、收件箱单栈路由、长按仅封面悬浮。
 //
 
 import SwiftUI
+
+enum HomeDestination: Hashable {
+    case inbox
+    case conversation(Conversation)
+    case contacts
+    case notifications(NotificationKind)
+}
 
 struct HomeView: View {
     @Environment(\.videoRepository) private var repository
@@ -18,14 +25,14 @@ struct HomeView: View {
     @State private var currentPage = 1
     @State private var isLoadingMore = false
     @State private var hasMore = true
-    @State private var isInboxPresented = false
+    @State private var navPath = NavigationPath()
 
     private var unreadCount: Int {
         uiState.inboxUnread?.totalBadgeCount ?? 0
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             LoadableContent(state: state, retry: { Task { await loadInitial() } }) { videos in
                 let visible = videos.filter {
                     !hiddenIDs.contains($0.id)
@@ -90,7 +97,7 @@ struct HomeView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         uiState.requireLogin(services: services) {
-                            isInboxPresented = true
+                            navPath.append(HomeDestination.inbox)
                         }
                     } label: {
                         Image(systemName: unreadCount > 0 ? "envelope.badge" : "envelope")
@@ -104,8 +111,22 @@ struct HomeView: View {
                     AccountToolbarButton()
                 }
             }
-            .navigationDestination(isPresented: $isInboxPresented) {
-                InboxView()
+            .navigationDestination(for: HomeDestination.self) { destination in
+                switch destination {
+                case .inbox:
+                    InboxView { next in
+                        navPath.append(next)
+                    }
+                case .conversation(let item):
+                    ConversationDetailView(conversation: item) { acknowledgedID in
+                        uiState.acknowledgedConversationIDs.insert(acknowledgedID)
+                        Task { await uiState.refreshUnread(using: services) }
+                    }
+                case .contacts:
+                    ContactsView(initialTab: .following)
+                case .notifications(let kind):
+                    NotificationFeedView(kind: kind)
+                }
             }
             .refreshable { await loadInitial(showLoading: false) }
         }

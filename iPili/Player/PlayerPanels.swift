@@ -35,12 +35,20 @@ struct PlayerInfoPanel: View {
     let currentCID: Int
     let isLandscape: Bool
     let topContentInset: CGFloat
+    var pgcEpisodes: [PGCEpisode] = []
+    var currentPGCEpisodeID: Int? = nil
+    var onOpenProgram: (() -> Void)? = nil
+    var onSelectPGCEpisode: ((PGCEpisode) -> Void)? = nil
+    var onSelectUGCEpisode: ((UGCSeasonEpisode) -> Void)? = nil
     let onRestart: () -> Void
     let onDownload: () -> Void
     let onToggleFollow: () -> Void
     let onSelectPage: (VideoPage) -> Void
 
     @State private var isDescExpanded = false
+    @State private var isSeriesExpanded = true
+
+    private var isPGCMode: Bool { onOpenProgram != nil }
 
     var body: some View {
         ScrollView {
@@ -51,7 +59,7 @@ struct PlayerInfoPanel: View {
             } else {
                 portraitLayout
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 24)
             }
         }
         .contentMargins(.top, topContentInset, for: .scrollContent)
@@ -63,22 +71,28 @@ struct PlayerInfoPanel: View {
 
             metadataLine
 
-            if video.pages.count > 1 {
-                pagesSection
-            }
-
-            if let card = memberCard {
-                upInfoRow(card: card)
-            } else {
-                upInfoRow(card: MemberCard(mid: video.owner.mid, name: video.owner.name,
-                                           face: video.owner.face, follower: 0, archiveCount: 0))
+            if !isPGCMode {
+                if let card = memberCard {
+                    upInfoRow(card: card)
+                } else {
+                    upInfoRow(card: MemberCard(mid: video.owner.mid, name: video.owner.name,
+                                               face: video.owner.face, follower: 0, archiveCount: 0))
+                }
             }
 
             HStack(spacing: 12) {
                 restartButton
                     .frame(maxWidth: .infinity)
-                downloadButton
+                secondaryActionButton
                     .frame(maxWidth: .infinity)
+            }
+
+            if isPGCMode && !pgcEpisodes.isEmpty {
+                pgcEpisodesSection
+            } else if video.pages.count > 1 {
+                collapsiblePagesSection
+            } else if video.ugcSeasonEpisodes.count > 1 {
+                collapsibleUGCSeasonSection
             }
         }
     }
@@ -91,8 +105,14 @@ struct PlayerInfoPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 titleAndDescription
                 metadataLine
-                if video.pages.count > 1 {
-                    pagesSection
+                if isPGCMode && !pgcEpisodes.isEmpty {
+                    pgcEpisodesSection
+                        .padding(.top, 4)
+                } else if video.pages.count > 1 {
+                    collapsiblePagesSection
+                        .padding(.top, 4)
+                } else if video.ugcSeasonEpisodes.count > 1 {
+                    collapsibleUGCSeasonSection
                         .padding(.top, 4)
                 }
             }
@@ -101,39 +121,218 @@ struct PlayerInfoPanel: View {
             VStack(spacing: 10) {
                 restartButton
                     .frame(maxWidth: .infinity)
-                downloadButton
+                secondaryActionButton
                     .frame(maxWidth: .infinity)
             }
             .frame(width: 180)
         }
     }
 
-    private var pagesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("选集（共 \(video.pages.count) P）")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.75))
+    /// 分 P 视频可折叠小标题区域：带封面缩略图与自动换行完整标题。
+    private var collapsiblePagesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    isSeriesExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("分 P 选集（共 \(video.pages.count) P）")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Image(systemName: isSeriesExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            if isSeriesExpanded {
+                LazyVStack(spacing: 10) {
                     ForEach(video.pages) { page in
                         let isCurrent = page.cid == currentCID
                         Button {
                             onSelectPage(page)
                         } label: {
-                            Text("P\(page.page) \(page.part)")
-                                .font(.caption.weight(isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? .black : .white)
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(
-                                    isCurrent ? Color.white : Color.white.opacity(0.12),
-                                    in: .rect(cornerRadius: 8)
+                            HStack(alignment: .top, spacing: 12) {
+                                CoverView(
+                                    assetName: page.firstFrame ?? video.pic,
+                                    duration: page.duration > 0 ? TimeInterval(page.duration) : nil
                                 )
+                                .frame(width: 112)
+                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                .overlay {
+                                    if isCurrent {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("P\(page.page) \(page.part)")
+                                        .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    if isCurrent {
+                                        Text("正在播放")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(8)
+                            .background(
+                                isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
+                                in: .rect(cornerRadius: 12, style: .continuous)
+                            )
+                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var collapsibleUGCSeasonSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    isSeriesExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("\(video.ugcSeasonTitle ?? "系列合集")（共 \(video.ugcSeasonEpisodes.count) 集）")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: isSeriesExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+
+            if isSeriesExpanded {
+                LazyVStack(spacing: 10) {
+                    ForEach(video.ugcSeasonEpisodes) { ep in
+                        let isCurrent = ep.bvid == video.bvid
+                        Button {
+                            onSelectUGCEpisode?(ep)
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                CoverView(
+                                    assetName: ep.cover ?? video.pic,
+                                    duration: ep.duration > 0 ? TimeInterval(ep.duration) : nil
+                                )
+                                .frame(width: 112)
+                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                .overlay {
+                                    if isCurrent {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(ep.title)
+                                        .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    if isCurrent {
+                                        Text("正在播放")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(8)
+                            .background(
+                                isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
+                                in: .rect(cornerRadius: 12, style: .continuous)
+                            )
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var pgcEpisodesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("本季剧集（共 \(pgcEpisodes.count) 集）")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+
+            LazyVStack(spacing: 10) {
+                ForEach(pgcEpisodes) { ep in
+                    let isCurrent = ep.id == currentPGCEpisodeID
+                    Button {
+                        onSelectPGCEpisode?(ep)
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            CoverView(
+                                assetName: ep.coverURL?.absoluteString ?? video.pic,
+                                duration: ep.durationSeconds.map { TimeInterval($0) }
+                            )
+                            .frame(width: 112)
+                            .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                            .overlay {
+                                if isCurrent {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(ep.displayTitle)
+                                    .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                                    .foregroundStyle(isCurrent ? Color.accentColor : Color.white)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                HStack(spacing: 6) {
+                                    if let badge = ep.badge, !badge.isEmpty {
+                                        Text(badge)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.pink.opacity(0.85), in: .capsule)
+                                    }
+                                    if isCurrent {
+                                        Text("正在播放")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(8)
+                        .background(
+                            isCurrent ? Color.accentColor.opacity(0.14) : Color.white.opacity(0.06),
+                            in: .rect(cornerRadius: 12, style: .continuous)
+                        )
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -266,17 +465,31 @@ struct PlayerInfoPanel: View {
         .accessibilityIdentifier("info.restart")
     }
 
-    private var downloadButton: some View {
-        Button(action: onDownload) {
-            Label("离线下载", systemImage: "arrow.down.circle")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+    @ViewBuilder
+    private var secondaryActionButton: some View {
+        if let onOpenProgram {
+            Button(action: onOpenProgram) {
+                Label("前往节目", systemImage: "tv")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityIdentifier("info.openProgram")
+        } else {
+            Button(action: onDownload) {
+                Label("离线下载", systemImage: "arrow.down.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityIdentifier("info.download")
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityIdentifier("info.download")
     }
 }
 
@@ -442,6 +655,7 @@ struct PlayerCommentsPanel: View {
     let onBlockReplyAuthor: (ReplyMember) -> Void
     let onRetry: () -> Void
     let onSelectReply: (Reply) -> Void
+    let onTapRootReply: () -> Void
     let onLoadMore: () -> Void
 
     private var visibleReplies: [Reply] {
@@ -452,7 +666,8 @@ struct PlayerCommentsPanel: View {
     }
 
     var body: some View {
-        ScrollView {
+        ZStack(alignment: .bottomTrailing) {
+            ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 // 1. 互动按钮行放入 ScrollView 内，随内容自然滚动（不置顶）
                 interactionBar
@@ -562,9 +777,24 @@ struct PlayerCommentsPanel: View {
                     }
                 }
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 76)
         }
         .contentMargins(.top, topContentInset, for: .scrollContent)
+
+            // 评论区右下角固定液态玻璃根回复悬浮按钮
+            Button(action: onTapRootReply) {
+                Image(systemName: "arrowshape.turn.up.left.2.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 50, height: 50)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .padding(.trailing, 18)
+            .padding(.bottom, 18)
+            .accessibilityLabel("发表评论")
+            .accessibilityIdentifier("comments.rootReply")
+        }
     }
 
     private var interactionBar: some View {
@@ -669,10 +899,26 @@ struct PlayerCommentsPanel: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.55))
                 }
-                Text(reply.content.message)
+                BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 19)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.9))
                     .multilineTextAlignment(.leading)
+
+                if !reply.content.pictures.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(reply.content.pictures, id: \.self) { url in
+                                BilibiliImage(source: url.absoluteString) {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(Color.white.opacity(0.08))
+                                }
+                                .frame(width: 84, height: 84)
+                                .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
+                }
 
                 HStack(spacing: 12) {
                     if reply.like > 0 {
@@ -699,10 +945,16 @@ struct PlayerCommentsPanel: View {
                 if !visiblePreviews.isEmpty || reply.subReplyCount > 0 {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(visiblePreviews.prefix(2)) { sub in
-                            Text("\(Text("\(sub.member.uname)：").fontWeight(.medium).foregroundStyle(.white.opacity(0.75)))\(Text(sub.content.message).foregroundStyle(.white.opacity(0.65)))")
-                                .font(.caption)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
+                            HStack(alignment: .top, spacing: 0) {
+                                Text("\(sub.member.uname)：")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                BiliRichTextView(text: sub.content.message, emotes: sub.content.emotes, emoteSize: 15)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                            }
                         }
                         if reply.subReplyCount > 0 {
                             HStack(spacing: 2) {

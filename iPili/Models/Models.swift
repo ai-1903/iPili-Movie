@@ -32,14 +32,27 @@ nonisolated struct Dimension: Hashable, Sendable {
     let height: Int
 }
 
-/// 对应分 P 信息 `PageItem`（cid / page / part / duration）。
+/// 对应分 P 信息 `PageItem`（cid / page / part / duration / first_frame）。
 nonisolated struct VideoPage: Identifiable, Hashable, Sendable {
     let cid: Int
     let page: Int
     let part: String
     let duration: Int
+    var firstFrame: String? = nil
 
     var id: Int { cid }
+}
+
+/// 对应 UP 主合集分集 `ugc_season.sections[].episodes[]`。
+nonisolated struct UGCSeasonEpisode: Identifiable, Hashable, Sendable {
+    let bvid: String
+    let aid: Int
+    let cid: Int
+    let title: String
+    let cover: String?
+    let duration: Int
+
+    var id: String { "\(bvid)#\(cid)" }
 }
 
 /// 对应 `VideoDetailData`（以及推荐 / 相关视频条目）。`pubdate` 为秒级时间戳，`duration` 为秒。
@@ -57,6 +70,8 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     let stat: VideoStat
     let dimension: Dimension
     var pages: [VideoPage] = []
+    var ugcSeasonTitle: String? = nil
+    var ugcSeasonEpisodes: [UGCSeasonEpisode] = []
 
     var id: String { bvid }
     var publishedAt: Date { Date(timeIntervalSince1970: TimeInterval(pubdate)) }
@@ -143,6 +158,8 @@ nonisolated struct ReplyMember: Hashable, Sendable {
 
 nonisolated struct ReplyContent: Hashable, Sendable {
     let message: String
+    var emotes: [String: URL] = [:]
+    var pictures: [URL] = []
 }
 
 nonisolated struct Reply: Identifiable, Hashable, Sendable {

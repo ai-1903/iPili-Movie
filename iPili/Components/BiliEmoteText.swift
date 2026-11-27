@@ -1,0 +1,183 @@
+//
+//  BiliEmoteText.swift
+//  iPili
+//
+//  内嵌 B 站表情的富文本渲染组件（复用于私信、评论区、评论详情与动态流）：
+//  - 纯函数 `BiliRichTextParser.segments(in:emotes:)` 拆分文本与 `[表情]` Token，便于单测
+//  - `EmoteImageCache` 异步拉取并按行高缩放缓存表情图，借助 SwiftUI 原生 `Text` + `Image` 实现自然换行。
+//
+
+import Foundation
+import Observation
+import SwiftUI
+
+#if os(iOS)
+import UIKit
+typealias PlatformEmoteImage = UIImage
+#elseif os(macOS)
+import AppKit
+typealias PlatformEmoteImage = NSImage
+#endif
+
+nonisolated enum BiliRichTextSegment: Equatable, Hashable, Sendable {
+    case text(String)
+    case emote(name: String, url: URL)
+}
+
+nonisolated enum BiliRichTextParser {
+    /// 将包含 `[表情名]` 的正文拆分为纯文本与表情片段。
+    static func segments(in text: String, emotes: [String: URL]) -> [BiliRichTextSegment] {
+        guard !text.isEmpty, !emotes.isEmpty else {
+            return text.isEmpty ? [] : [.text(text)]
+        }
+
+        var result: [BiliRichTextSegment] = []
+        var buffer = ""
+        var index = text.startIndex
+
+        while index < text.endIndex {
+            if text[index] == "[",
+               let close = text[text.index(after: index)...].firstIndex(of: "]") {
+                let candidate = String(text[index...close])
+                if let url = emotes[candidate] {
+                    if !buffer.isEmpty {
+                        result.append(.text(buffer))
+                        buffer.removeAll(keepingCapacity: true)
+                    }
+                    result.append(.emote(name: candidate, url: url))
+                    index = text.index(after: close)
+                    continue
+                }
+            }
+            buffer.append(text[index])
+            index = text.index(after: index)
+        }
+
+        if !buffer.isEmpty {
+            result.append(.text(buffer))
+        }
+        return result
+    }
+}
+
+@MainActor @Observable
+final class EmoteImageCache {
+    static let shared = EmoteImageCache()
+
+    /// 缓存已缩放至行内尺寸的表情图片（key 为 `"<url>|<pointSize>"`）。
+    private(set) var images: [String: PlatformEmoteImage] = [:]
+    /// 全局已知表情名 -> URL 映射（由 EmoteService 或评论响应持续补充，便于渲染未附带 emote 字典的场景）。
+    private(set) var knownEmotes: [String: URL] = [:]
+
+    @ObservationIgnored private var inFlight: Set<String> = []
+    @ObservationIgnored private let session: URLSession
+
+    private init() {
+        let config = URLSessionConfiguration.default
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 128 * 1024 * 1024)
+        self.session = URLSession(configuration: config)
+    }
+
+    func register(_ emotes: [String: URL]) {
+        for (name, url) in emotes where knownEmotes[name] == nil {
+            knownEmotes[name] = url
+        }
+    }
+
+    func image(for url: URL, pointSize: CGFloat) -> PlatformEmoteImage? {
+        let key = cacheKey(url: url, pointSize: pointSize)
+        if let cached = images[key] {
+            return cached
+        }
+        loadIfNeeded(url: url, pointSize: pointSize, key: key)
+        return nil
+    }
+
+    private func cacheKey(url: URL, pointSize: CGFloat) -> String {
+        "\(url.absoluteString)|\(Int(pointSize.rounded()))"
+    }
+
+    private func loadIfNeeded(url: URL, pointSize: CGFloat, key: String) {
+        guard !inFlight.contains(key) else { return }
+        inFlight.insert(key)
+        Task { [weak self] in
+            defer { self?.inFlight.remove(key) }
+            guard let self else { return }
+            var req = URLRequest(url: url)
+            req.setValue(BilibiliConstants.referer, forHTTPHeaderField: "Referer")
+            req.setValue(BilibiliConstants.pcUserAgent, forHTTPHeaderField: "User-Agent")
+            guard let (data, response) = try? await session.data(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            guard let rendered = Self.renderScaled(data: data, pointSize: pointSize) else { return }
+            self.images[key] = rendered
+        }
+    }
+
+    private static func renderScaled(data: Data, pointSize: CGFloat) -> PlatformEmoteImage? {
+        #if os(iOS)
+        guard let source = UIImage(data: data) else { return nil }
+        let target = CGSize(width: pointSize, height: pointSize)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: target, format: format)
+        return renderer.image { _ in
+            source.draw(in: CGRect(origin: .zero, size: target))
+        }
+        #elseif os(macOS)
+        guard let source = NSImage(data: data) else { return nil }
+        let target = NSSize(width: pointSize, height: pointSize)
+        let out = NSImage(size: target)
+        out.lockFocus()
+        source.draw(in: NSRect(origin: .zero, size: target), from: .zero, operation: .copy, fraction: 1.0)
+        out.unlockFocus()
+        return out
+        #endif
+    }
+}
+
+/// 支持 B 站 `[表情]` 图文混排的原生 `Text` 视图。
+struct BiliRichTextView: View {
+    let text: String
+    var emotes: [String: URL] = [:]
+    var emoteSize: CGFloat = 20
+
+    private var cache: EmoteImageCache { EmoteImageCache.shared }
+
+    var body: some View {
+        let merged = mergedEmoteMap()
+        let segments = BiliRichTextParser.segments(in: text, emotes: merged)
+        composedText(segments)
+            .onAppear {
+                if !emotes.isEmpty {
+                    cache.register(emotes)
+                }
+            }
+    }
+
+    private func mergedEmoteMap() -> [String: URL] {
+        guard text.contains("[") else { return [:] }
+        if emotes.isEmpty { return cache.knownEmotes }
+        if cache.knownEmotes.isEmpty { return emotes }
+        return cache.knownEmotes.merging(emotes) { _, explicit in explicit }
+    }
+
+    private func composedText(_ segments: [BiliRichTextSegment]) -> Text {
+        segments.reduce(Text("")) { partial, segment in
+            switch segment {
+            case .text(let chunk):
+                return Text("\(partial)\(Text(chunk))")
+            case .emote(let name, let url):
+                if let img = cache.image(for: url, pointSize: emoteSize) {
+                    #if os(iOS)
+                    return Text("\(partial)\(Text(Image(uiImage: img)).baselineOffset(-3))")
+                    #elseif os(macOS)
+                    return Text("\(partial)\(Text(Image(nsImage: img)).baselineOffset(-3))")
+                    #endif
+                } else {
+                    return Text("\(partial)\(Text(name))")
+                }
+            }
+        }
+    }
+}

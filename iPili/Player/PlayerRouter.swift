@@ -2,10 +2,16 @@
 //  PlayerRouter.swift
 //  iPili
 //
-//  管理播放器的多层级视频栈，支持逐级返回、历史续播、离线本地文件播放与路径菜单跳回。
+//  管理播放器的多层级视频栈，支持普通稿件、历史续播、离线本地文件与 PGC 番剧/影视播放。
 //
 
 import SwiftUI
+
+struct PGCPlaybackContext: Hashable, Sendable {
+    let seasonID: Int?
+    let episodeID: Int
+    let season: PGCSeason?
+}
 
 struct VideoHistoryEntry: Identifiable, Hashable, Sendable {
     let id = UUID()
@@ -14,6 +20,7 @@ struct VideoHistoryEntry: Identifiable, Hashable, Sendable {
     var resume: PlaybackKey? = nil
     var resumeSeconds: Int? = nil
     var localFileURL: URL? = nil
+    var pgcContext: PGCPlaybackContext? = nil
 }
 
 @Observable
@@ -42,6 +49,16 @@ final class PlayerRouter {
         stack = [VideoHistoryEntry(bvid: bvid, title: title)]
     }
 
+    func openPGC(seasonID: Int?, episodeID: Int, title: String, season: PGCSeason? = nil) {
+        stack = [
+            VideoHistoryEntry(
+                bvid: "ep:\(episodeID)",
+                title: title,
+                pgcContext: PGCPlaybackContext(seasonID: seasonID, episodeID: episodeID, season: season)
+            )
+        ]
+    }
+
     func open(_ entry: HistoryEntry) {
         guard let key = entry.playbackKey else { return }
         stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
@@ -54,6 +71,10 @@ final class PlayerRouter {
 
     func push(_ video: Video) {
         stack.append(VideoHistoryEntry(bvid: video.bvid, title: video.title))
+    }
+
+    func push(bvid: String, title: String) {
+        stack.append(VideoHistoryEntry(bvid: bvid, title: title))
     }
 
     /// 返回上一层级；若已在第一层则关闭播放器回到原列表。

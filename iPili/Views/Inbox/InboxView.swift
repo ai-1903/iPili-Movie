@@ -1,22 +1,18 @@
 import SwiftUI
 
 /// 收件箱主页面（参考图 5 iOS 信息样式）：
-/// - 顶部导航：左返回，右三点 Menu（已读全部、通讯录、系统消息筛选、回复我的、@我、收到的赞）
-/// - 置顶区：3 列大圆形头像 + 晕影 + 名称 + 右上 45° 带描边蓝色未读气泡
-/// - 列表区：统一圆形头像、右滑已读、左滑免打扰/置顶/删除、特别关注黄底黑字胶囊
-/// - 支持双指下滑多选并在右下角展示「已读」按钮批量已读；底部收起常规 TabBar。
+/// - 单一导航路由回调（杜绝导航栈重入）
+/// - 无置顶时消除顶部无意义留白
+/// - 「系统消息」模式下将系统通知整合为单个可点击会话条目，分组名称为「系统消息」
+/// - 双指下滑多选：左上角临时变为蓝色背景 checkmark（仅完成退出多选），底部左「已读」右「trash」删除。
 struct InboxView: View {
-    enum Route: Hashable {
-        case conversation(Conversation)
-        case contacts
-        case notifications(NotificationKind)
-    }
-
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
 
+    let onNavigate: (HomeDestination) -> Void
+
     @State private var conversations: [Conversation] = []
-    @State private var systemNotifications: [InboxNotification] = []
+    @State private var latestSystemNotification: InboxNotification?
     @State private var nextCursor: ConversationCursor?
     @State private var isLoadingMore = false
     @State private var state: LoadState<[Conversation]> = .loading
@@ -28,8 +24,8 @@ struct InboxView: View {
     @State private var editMode: EditMode = .inactive
     #endif
     @State private var pendingDelete: Conversation?
+    @State private var showBatchDeleteConfirm = false
     @State private var showReadAllConfirm = false
-    @State private var activeRoute: Route?
 
     private var filteredConversations: [Conversation] {
         let base = isFilteringSystem ? conversations.filter(\.isOfficial) : conversations
@@ -72,84 +68,27 @@ struct InboxView: View {
                     .selectionDisabled(true)
                 }
 
-                if isFilteringSystem && !systemNotifications.isEmpty {
-                    Section("系统通知") {
-                        ForEach(systemNotifications) { item in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(item.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if let date = item.date {
-                                        Text(date, format: .relative(presentation: .named))
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                if let summary = item.summary, !summary.isEmpty {
-                                    Text(summary)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(3)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                    .selectionDisabled(true)
-                }
-
-                if regularConversations.isEmpty && pinnedConversations.isEmpty && (!isFilteringSystem || systemNotifications.isEmpty) {
+                if regularConversations.isEmpty && pinnedConversations.isEmpty && !isFilteringSystem {
                     ContentUnavailableView(
-                        isFilteringSystem ? "暂无系统消息" : "暂无私信消息",
-                        systemImage: isFilteringSystem ? "bell" : "tray",
-                        description: Text(isFilteringSystem ? "未找到官号私信或系统通知" : "收到私信后会显示在这里")
+                        "暂无私信消息",
+                        systemImage: "tray",
+                        description: Text("收到私信后会显示在这里")
                     )
                     .listRowSeparator(.hidden)
                     .selectionDisabled(true)
-                } else {
-                    Section(isFilteringSystem ? "官号会话" : "") {
+                } else if isFilteringSystem {
+                    // 系统消息模式：系统通知整合为一个独立会话入口，官号会话统一归入「系统消息」分组
+                    Section("系统消息") {
+                        systemNotificationConsolidatedRow
+                            .selectionDisabled(true)
+
                         ForEach(regularConversations) { item in
-                            conversationRow(item)
-                                .tag(item.id)
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        Task { await markRead(item) }
-                                    } label: {
-                                        Label("已读", systemImage: "checkmark.message")
-                                    }
-                                    .tint(.blue)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button(role: .destructive) {
-                                        pendingDelete = item
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
-                                    }
-
-                                    Button {
-                                        Task { await togglePin(item) }
-                                    } label: {
-                                        Label(item.isPinned ? "取消置顶" : "置顶",
-                                              systemImage: item.isPinned ? "pin.slash" : "pin")
-                                    }
-                                    .tint(.orange)
-
-                                    Button {
-                                        Task { await toggleMute(item) }
-                                    } label: {
-                                        Label(item.isMuted ? "取消免打扰" : "免打扰",
-                                              systemImage: item.isMuted ? "bell" : "bell.slash")
-                                    }
-                                    .tint(.indigo)
-                                }
-                                .onAppear {
-                                    if item.id == conversations.last?.id, nextCursor != nil {
-                                        Task { await loadMore() }
-                                    }
-                                }
+                            conversationListItem(item)
                         }
+                    }
+                } else {
+                    ForEach(regularConversations) { item in
+                        conversationListItem(item)
                     }
                 }
 
@@ -164,6 +103,7 @@ struct InboxView: View {
                 }
             }
             .listStyle(.plain)
+            .contentMargins(.top, 0, for: .scrollContent)
             #if os(iOS)
             .environment(\.editMode, $editMode)
             #endif
@@ -171,20 +111,38 @@ struct InboxView: View {
         .navigationTitle(isFilteringSystem ? "系统消息" : "消息")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isSelecting)
         .toolbarVisibility(.hidden, for: .tabBar)
         .searchable(text: $searchText, prompt: "搜索消息")
         .scrollDismissesKeyboard(.immediately)
         #endif
         .toolbar {
+            #if os(iOS)
+            if isSelecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        exitSelectionMode()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Color.blue, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("完成选择")
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            #endif
+
             ToolbarItem(placement: .topBarTrailing) {
                 moreMenu
             }
 
             #if os(iOS)
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
-
             if isSelecting {
-                ToolbarSpacer(.fixed, placement: .bottomBar)
+                // 多选底部栏：左「已读」、右「trash」删除
                 ToolbarItem(placement: .bottomBar) {
                     Button("已读") {
                         Task { await markSelectedRead() }
@@ -192,38 +150,21 @@ struct InboxView: View {
                     .fontWeight(.semibold)
                     .disabled(selectedIDs.isEmpty)
                 }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button(role: .destructive) {
+                        showBatchDeleteConfirm = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .tint(.red)
+                    .disabled(selectedIDs.isEmpty)
+                    .accessibilityLabel("删除所选会话")
+                }
+            } else {
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
             }
             #endif
-        }
-        .navigationDestination(for: Route.self) { route in
-            switch route {
-            case .conversation(let item):
-                ConversationDetailView(conversation: item) { acknowledgedID in
-                    if let idx = conversations.firstIndex(where: { $0.id == acknowledgedID }) {
-                        conversations[idx].unread = 0
-                    }
-                    Task { await uiState.refreshUnread(using: services) }
-                }
-            case .contacts:
-                ContactsView(initialTab: .following)
-            case .notifications(let kind):
-                NotificationFeedView(kind: kind)
-            }
-        }
-        .navigationDestination(item: $activeRoute) { route in
-            switch route {
-            case .conversation(let item):
-                ConversationDetailView(conversation: item) { acknowledgedID in
-                    if let idx = conversations.firstIndex(where: { $0.id == acknowledgedID }) {
-                        conversations[idx].unread = 0
-                    }
-                    Task { await uiState.refreshUnread(using: services) }
-                }
-            case .contacts:
-                ContactsView(initialTab: .following)
-            case .notifications(let kind):
-                NotificationFeedView(kind: kind)
-            }
         }
         .confirmationDialog("已读全部消息", isPresented: $showReadAllConfirm, titleVisibility: .visible) {
             Button("全部标为已读") {
@@ -239,10 +180,135 @@ struct InboxView: View {
             }
             Button("取消", role: .cancel) {}
         }
+        .confirmationDialog("删除所选对话", isPresented: $showBatchDeleteConfirm, titleVisibility: .visible) {
+            Button("删除选中的 \(selectedIDs.count) 个对话", role: .destructive) {
+                Task { await removeSelected() }
+            }
+            Button("取消", role: .cancel) {}
+        }
         .refreshable { await loadInitial() }
+        .onChange(of: uiState.acknowledgedConversationIDs) { _, ids in
+            guard !ids.isEmpty else { return }
+            for idx in conversations.indices where ids.contains(conversations[idx].id) {
+                conversations[idx].unread = 0
+            }
+        }
         .task(id: services.accountGeneration) {
             await loadInitial()
         }
+    }
+
+    // MARK: - 整合为单个会话的系统通知入口
+
+    private var systemNotificationConsolidatedRow: some View {
+        Button {
+            onNavigate(.notifications(.system))
+        } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill((uiState.inboxUnread?.system ?? 0) > 0 ? Color.blue : Color.clear)
+                    .frame(width: 9, height: 9)
+
+                ZStack {
+                    Circle()
+                        .fill(Color.blue.opacity(0.15))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.blue)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("系统通知")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let date = latestSystemNotification?.date {
+                            Text(date, format: .relative(presentation: .named))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        let preview: String = {
+                            if let latest = latestSystemNotification {
+                                let parts = [latest.title, latest.summary].compactMap { $0 }.filter { !$0.isEmpty }
+                                return parts.isEmpty ? "查看全部系统通知" : parts.joined(separator: "：")
+                            }
+                            return "点击查看 BiliBili 系统通知"
+                        }()
+                        Text(preview)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+
+                        Spacer(minLength: 4)
+
+                        if let sysUnread = uiState.inboxUnread?.system, sysUnread > 0 {
+                            Text(sysUnread > 99 ? "99+" : "\(sysUnread)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.blue, in: .capsule)
+                        }
+                    }
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 单行会话及滑动操作
+
+    private func conversationListItem(_ item: Conversation) -> some View {
+        conversationRow(item)
+            .tag(item.id)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button {
+                    Task { await markRead(item) }
+                } label: {
+                    Label("已读", systemImage: "checkmark.message")
+                }
+                .tint(.blue)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    pendingDelete = item
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+
+                Button {
+                    Task { await togglePin(item) }
+                } label: {
+                    Label(item.isPinned ? "取消置顶" : "置顶",
+                          systemImage: item.isPinned ? "pin.slash" : "pin")
+                }
+                .tint(.orange)
+
+                Button {
+                    Task { await toggleMute(item) }
+                } label: {
+                    Label(item.isMuted ? "取消免打扰" : "免打扰",
+                          systemImage: item.isMuted ? "bell" : "bell.slash")
+                }
+                .tint(.indigo)
+            }
+            .onAppear {
+                if item.id == conversations.last?.id, nextCursor != nil {
+                    Task { await loadMore() }
+                }
+            }
     }
 
     // MARK: - 顶部三列置顶大头像网格（带晕影与右上 45° 带描边蓝点）
@@ -255,7 +321,11 @@ struct InboxView: View {
         ]
         return LazyVGrid(columns: columns, spacing: 18) {
             ForEach(pinnedConversations) { item in
-                NavigationLink(value: Route.conversation(item)) {
+                Button {
+                    if !isSelecting {
+                        onNavigate(.conversation(item))
+                    }
+                } label: {
                     PinnedAvatarTile(conversation: item)
                 }
                 .buttonStyle(.plain)
@@ -281,7 +351,11 @@ struct InboxView: View {
     // MARK: - 消息列表单行（圆形头像 + 左侧未读蓝点 + 特别关注黄色胶囊）
 
     private func conversationRow(_ item: Conversation) -> some View {
-        NavigationLink(value: Route.conversation(item)) {
+        Button {
+            if !isSelecting {
+                onNavigate(.conversation(item))
+            }
+        } label: {
             HStack(spacing: 12) {
                 Circle()
                     .fill(item.unread > 0 && !item.isMuted ? Color.blue : Color.clear)
@@ -334,9 +408,17 @@ struct InboxView: View {
                         }
                     }
                 }
+
+                if !isSelecting {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(.vertical, 4)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 右上角更多菜单
@@ -350,7 +432,7 @@ struct InboxView: View {
             }
 
             Button {
-                activeRoute = .contacts
+                onNavigate(.contacts)
             } label: {
                 Label("通讯录", systemImage: "person.2")
             }
@@ -359,8 +441,8 @@ struct InboxView: View {
                 withAnimation(.snappy) {
                     isFilteringSystem.toggle()
                 }
-                if isFilteringSystem && systemNotifications.isEmpty {
-                    Task { await loadSystemNotifications() }
+                if isFilteringSystem && latestSystemNotification == nil {
+                    Task { await loadSystemNotificationSummary() }
                 }
             } label: {
                 Label(isFilteringSystem ? "查看全部消息" : "系统消息",
@@ -370,19 +452,19 @@ struct InboxView: View {
             Divider()
 
             Button {
-                activeRoute = .notifications(.replies)
+                onNavigate(.notifications(.replies))
             } label: {
                 Label(badgeLabel("回复我的", count: uiState.inboxUnread?.replies), systemImage: "bubble.left")
             }
 
             Button {
-                activeRoute = .notifications(.mentions)
+                onNavigate(.notifications(.mentions))
             } label: {
                 Label(badgeLabel("@我", count: uiState.inboxUnread?.mentions), systemImage: "at")
             }
 
             Button {
-                activeRoute = .notifications(.likes)
+                onNavigate(.notifications(.likes))
             } label: {
                 Label(badgeLabel("收到的赞", count: uiState.inboxUnread?.likes), systemImage: "heart")
             }
@@ -397,6 +479,15 @@ struct InboxView: View {
             return "\(title) (\(count))"
         }
         return title
+    }
+
+    private func exitSelectionMode() {
+        selectedIDs.removeAll()
+        #if os(iOS)
+        withAnimation(.snappy) {
+            editMode = .inactive
+        }
+        #endif
     }
 
     // MARK: - 数据与操作
@@ -427,9 +518,9 @@ struct InboxView: View {
         }
     }
 
-    private func loadSystemNotifications() async {
+    private func loadSystemNotificationSummary() async {
         if let page = try? await services.inbox.notifications(.system, after: nil) {
-            systemNotifications = page.items
+            latestSystemNotification = page.items.first
         }
     }
 
@@ -464,12 +555,27 @@ struct InboxView: View {
                 conversations[idx].unread = 0
             }
         }
-        selectedIDs.removeAll()
-        #if os(iOS)
-        editMode = .inactive
-        #endif
+        exitSelectionMode()
         await uiState.refreshUnread(using: services)
         uiState.showToast("已标为已读")
+    }
+
+    private func removeSelected() async {
+        let targets = conversations.filter { selectedIDs.contains($0.id) }
+        var removedIDs: Set<Conversation.ID> = []
+        for item in targets {
+            if (try? await services.inbox.removeConversation(item.id)) != nil {
+                removedIDs.insert(item.id)
+            }
+        }
+        conversations.removeAll { removedIDs.contains($0.id) }
+        state = .loaded(conversations)
+        exitSelectionMode()
+        if !removedIDs.isEmpty {
+            uiState.showToast("已删除 \(removedIDs.count) 个对话")
+        } else {
+            uiState.showToast("删除对话失败")
+        }
     }
 
     private func markAllRead() async {

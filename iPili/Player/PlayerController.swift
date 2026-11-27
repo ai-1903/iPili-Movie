@@ -18,6 +18,9 @@ final class PlayerController: NSObject {
     let player = AVPlayer()
 
     var isPlaying = false
+    /// 视频流已就绪且 AVPlayer 真正处于播放状态（非缓冲等待期），供弹幕层避免起播闪烁。
+    var isReadyToPlay = false
+    var isActuallyPlaying = false
     var currentTime: Double = 0
     var duration: Double = 0
     var isUnavailable = false
@@ -175,6 +178,8 @@ final class PlayerController: NSObject {
     private func startItem(url: URL) {
         statusCancellable?.cancel()
         isUnavailable = false
+        isReadyToPlay = false
+        isActuallyPlaying = false
         if pendingSeekTime == nil {
             currentTime = 0
         }
@@ -200,6 +205,8 @@ final class PlayerController: NSObject {
                 guard let self else { return }
                 switch status {
                 case .readyToPlay:
+                    self.isReadyToPlay = true
+                    self.isActuallyPlaying = (self.player.timeControlStatus == .playing)
                     let seconds = item.duration.seconds
                     if seconds.isFinite && seconds > 0 {
                         self.duration = seconds
@@ -249,6 +256,8 @@ final class PlayerController: NSObject {
     private func markUnavailable() {
         player.replaceCurrentItem(with: nil)
         isPlaying = false
+        isReadyToPlay = false
+        isActuallyPlaying = false
         currentTime = 0
         duration = 0
         isUnavailable = true
@@ -351,7 +360,9 @@ final class PlayerController: NSObject {
         rateCancellable = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                self?.isPlaying = (status == .playing || status == .waitingToPlayAtSpecifiedRate)
+                guard let self else { return }
+                self.isPlaying = (status == .playing || status == .waitingToPlayAtSpecifiedRate)
+                self.isActuallyPlaying = (status == .playing) && self.isReadyToPlay
             }
     }
 

@@ -14,7 +14,6 @@ struct RootView: View {
 
     @State private var searchText = ""
     @State private var submittedQuery = ""
-    @State private var isSearchFieldPresented = false
     @State private var playerRouter = PlayerRouter()
     @State private var searchHistory = SearchHistoryStore()
 
@@ -27,10 +26,10 @@ struct RootView: View {
                     HomeView()
                 }
                 Tab("动态", systemImage: "bubble.left.and.bubble.right") {
-                    PlaceholderTab(title: "动态", systemImage: "bubble.left.and.bubble.right")
+                    DynamicsView()
                 }
                 Tab("番剧", systemImage: "movieclapper") {
-                    PlaceholderTab(title: "番剧", systemImage: "movieclapper")
+                    BangumiView()
                 }
                 Tab("资料库", systemImage: "rectangle.stack") {
                     LibraryView()
@@ -43,7 +42,6 @@ struct RootView: View {
                             historyStore: searchHistory,
                             onSelectHistory: { keyword in
                                 KeyboardHelper.dismiss()
-                                isSearchFieldPresented = false
                                 searchText = keyword
                                 submittedQuery = keyword
                                 searchHistory.record(keyword)
@@ -51,7 +49,7 @@ struct RootView: View {
                         )
                         .navigationTitle("搜索")
                     }
-                    .searchable(text: $searchText, isPresented: $isSearchFieldPresented, prompt: "搜索视频或 UP 主")
+                    .searchable(text: $searchText, prompt: "搜索视频或 UP 主")
                     .onSubmit(of: .search) {
                         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                         submittedQuery = trimmed
@@ -62,7 +60,9 @@ struct RootView: View {
                     }
                     .onChange(of: searchText) { _, newValue in
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if trimmed.isEmpty || trimmed != submittedQuery {
+                        if trimmed.isEmpty {
+                            submittedQuery = ""
+                        } else if !submittedQuery.isEmpty && trimmed != submittedQuery {
                             submittedQuery = ""
                         }
                     }
@@ -96,29 +96,20 @@ struct RootView: View {
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
             VideoPlayerScreen(router: playerRouter)
         }
+        .sheet(item: Binding(
+            get: { uiState.presentedProgramSeasonID.map { IdentifiableSeasonID(id: $0) } },
+            set: { uiState.presentedProgramSeasonID = $0?.id }
+        )) { wrapped in
+            NavigationStack {
+                BangumiDetailView(seasonID: wrapped.id, showCloseButton: true)
+            }
+            .environment(playerRouter)
+        }
     }
 }
 
-/// 后续阶段才实现的入口，统一使用系统空状态，并补全右上角「用户」按钮。
-private struct PlaceholderTab: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView {
-                Label(title, systemImage: systemImage)
-            } description: {
-                Text("该功能将在后续阶段提供")
-            }
-            .navigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    AccountToolbarButton()
-                }
-            }
-        }
-    }
+private struct IdentifiableSeasonID: Identifiable {
+    let id: Int
 }
 
 #Preview {

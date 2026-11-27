@@ -10,20 +10,48 @@ nonisolated struct DynamicsCursor: Hashable, Sendable {
     fileprivate let generation: Int
 }
 
+nonisolated final class DynamicPostBox: Sendable {
+    let value: DynamicPost
+    init(_ value: DynamicPost) { self.value = value }
+}
+
+nonisolated struct FollowedUpItem: Identifiable, Hashable, Sendable {
+    let mid: Int
+    let name: String
+    let avatarURL: URL?
+    let hasUpdate: Bool
+    var id: Int { mid }
+}
+
 nonisolated struct DynamicPost: Identifiable, Sendable {
     let id: String
     let kind: String
     let authorID: Int?
     let authorName: String?
+    let authorFaceURL: URL?
+    let authorIsVIP: Bool
+    let pubAction: String?
+    let pubTimeText: String?
     let publishedAt: Date?
     let text: String
+    let emotes: [String: URL]
     let images: [URL]
     let videoID: String?
     let episodeID: Int?
+    let seasonID: Int?
+    let mediaTitle: String?
+    let mediaCoverURL: URL?
+    let mediaDurationText: String?
+    let mediaPlayText: String?
+    let mediaJumpURL: URL?
     let originalID: String?
+    let originPost: DynamicPostBox?
     let topicID: String?
     let topicName: String?
-    let isLiked: Bool?
+    var isLiked: Bool?
+    var likeCount: Int
+    var commentCount: Int
+    var forwardCount: Int
     let commentID: String?
     let commentType: Int?
 
@@ -35,18 +63,73 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
         let author = modules["module_author"]
         let dynamic = modules["module_dynamic"]
         let major = dynamic["major"]
+        let stat = modules["module_stat"]
+
         authorID = author["mid"].int
         authorName = author["name"].text
+        authorFaceURL = author["face"].mediaURL
+        authorIsVIP = author["vip"]["status"].int == 1
+        pubAction = author["pub_action"].text
+        pubTimeText = author["pub_time"].text
         publishedAt = author["pub_ts"].epoch
+
         text = major["opus"]["summary"]["text"].text ?? dynamic["desc"]["text"].text ?? ""
+
+        // 解析富文本节点中的 B 站表情
+        var parsedEmotes: [String: URL] = [:]
+        let richNodes = (major["opus"]["summary"]["rich_text_nodes"].items ?? [])
+            + (dynamic["desc"]["rich_text_nodes"].items ?? [])
+        for node in richNodes {
+            let emoji = node["emoji"]
+            if let key = emoji["text"].text,
+               let url = emoji["gif_url"].mediaURL ?? emoji["icon_url"].mediaURL {
+                parsedEmotes[key] = url
+            }
+        }
+        emotes = parsedEmotes
+
         images = (major["opus"]["pics"].items ?? major["draw"]["items"].items ?? [])
             .compactMap { $0["url"].mediaURL ?? $0["src"].mediaURL }
-        videoID = major["archive"]["bvid"].text ?? major["ugc_season"]["bvid"].text
-        episodeID = major["pgc"]["epid"].int
+
+        let archive = major["archive"]
+        let pgc = major["pgc"]
+        let ugcSeason = major["ugc_season"]
+        let article = major["article"]
+        let opus = major["opus"]
+
+        videoID = archive["bvid"].text ?? ugcSeason["bvid"].text
+        episodeID = pgc["epid"].int
+        seasonID = pgc["season_id"].int
+
+        mediaTitle = archive["title"].text
+            ?? pgc["title"].text
+            ?? ugcSeason["title"].text
+            ?? article["title"].text
+            ?? opus["title"].text
+        mediaCoverURL = archive["cover"].mediaURL
+            ?? pgc["cover"].mediaURL
+            ?? ugcSeason["cover"].mediaURL
+            ?? article["covers"].items?.first?.mediaURL
+        mediaDurationText = archive["duration_text"].text ?? ugcSeason["duration_text"].text
+        mediaPlayText = archive["stat"]["play"].text ?? pgc["stat"]["play"].text
+        mediaJumpURL = archive["jump_url"].mediaURL
+            ?? pgc["jump_url"].mediaURL
+            ?? article["jump_url"].mediaURL
+            ?? opus["jump_url"].mediaURL
+
         originalID = row["orig"]["id_str"].text
+        if let orig = DynamicPost(row["orig"]) {
+            originPost = DynamicPostBox(orig)
+        } else {
+            originPost = nil
+        }
+
         topicID = dynamic["topic"]["id"].integer.map(String.init)
         topicName = dynamic["topic"]["name"].text
-        isLiked = modules["module_stat"]["like"]["status"].flag
+        isLiked = stat["like"]["status"].flag
+        likeCount = stat["like"]["count"].int ?? 0
+        commentCount = stat["comment"]["count"].int ?? 0
+        forwardCount = stat["forward"]["count"].int ?? 0
         commentID = row["basic"]["comment_id_str"].text
         commentType = row["basic"]["comment_type"].int
     }
@@ -102,6 +185,7 @@ nonisolated protocol DynamicsAPI: Sendable {
     func subReplies(for post: DynamicPost, root: Int, page: Int) async throws -> CursorPage<Reply, Int>
     func addReply(to post: DynamicPost, text: String, root: Int?, parent: Int?) async throws
     func mentions(matching keyword: String) async throws -> [DynamicMention]
+    func followedUps() async throws -> [FollowedUpItem]
     func publish(_ draft: DynamicDraft) async throws
     func remove(id: String) async throws
     func setPinned(_ pinned: Bool, id: String) async throws
@@ -163,6 +247,28 @@ nonisolated struct DynamicsService: DynamicsAPI {
                 ? DynamicsCursor(feed: feed, offset: token, generation: generation) : nil
         }
         return CursorPage(items: posts, next: next)
+    }
+
+    func followedUps() async throws -> [FollowedUpItem] {
+        let session = try await api.account.snapshot()
+        let result = try await api.request(
+            "/x/polymer/web-dynamic/v1/portal",
+            query: ["up_list_more": "1", "web_location": "333.1365"],
+            expectedGeneration: session.generation
+        )
+        let rows = result["up_list"].items ?? []
+        var seen = Set<Int>()
+        return rows.compactMap { row -> FollowedUpItem? in
+            guard let mid = row["mid"].int, mid > 0,
+                  let name = row["uname"].text,
+                  seen.insert(mid).inserted else { return nil }
+            return FollowedUpItem(
+                mid: mid,
+                name: name,
+                avatarURL: row["face"].mediaURL,
+                hasUpdate: row["has_update"].flag ?? false
+            )
+        }
     }
 
     func detail(id: String) async throws -> DynamicPost {
@@ -283,7 +389,7 @@ nonisolated struct DynamicsService: DynamicsAPI {
         let result = try await api.request(root == nil ? "/x/v2/reply" : "/x/v2/reply/reply", query: query)
         let rows = result["replies"].items ?? []
         var seen = Set<Int>()
-        let replies = rows.compactMap(Self.decodeReply).filter { seen.insert($0.id).inserted }
+        let replies = rows.compactMap(BilibiliVideoRepository.parseBiliJSONReply).filter { seen.insert($0.id).inserted }
         let total = result["page"]["count"].int
         let more = !rows.isEmpty && (total.map { page * 20 < $0 } ?? (rows.count >= 20))
         return CursorPage(items: replies, next: more ? page + 1 : nil)
@@ -293,20 +399,6 @@ nonisolated struct DynamicsService: DynamicsAPI {
         guard let id = post.commentID, let type = post.commentType, type > 0 else { throw ServiceError.unavailable }
         try validate(id)
         return ["oid": id, "type": String(type)]
-    }
-
-    private static func decodeReply(_ row: BiliJSON) -> Reply? {
-        guard let id = row["rpid"].int else { return nil }
-        let member = row["member"]
-        return Reply(
-            rpid: id, ctime: row["ctime"].int ?? 0, like: row["like"].int ?? 0,
-            member: ReplyMember(mid: member["mid"].text ?? member["mid"].integer.map(String.init) ?? "",
-                                uname: member["uname"].text ?? "", avatar: member["avatar"].text),
-            content: ReplyContent(message: row["content"]["message"].text ?? ""),
-            location: row["reply_control"]["location"].text,
-            subReplyCount: row["rcount"].int ?? 0,
-            previewReplies: (row["replies"].items ?? []).compactMap(decodeReply)
-        )
     }
 
     private func validate(_ id: String) throws {

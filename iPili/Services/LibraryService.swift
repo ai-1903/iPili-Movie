@@ -216,6 +216,7 @@ nonisolated protocol BlockingAPI: Sendable {
 actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI, BlockingAPI {
     private let api: SignedInAPI
     private var pending: Set<String> = []
+    private var relationCache: [String: VideoRelation] = [:]
     private var blockedSnapshot: (generation: Int, ids: Set<Int>)?
     private var blockRevision = 0
 
@@ -293,40 +294,129 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
     private func relation(for video: VideoKey, generation: Int) async throws -> VideoRelation {
         let data = try await api.request("/x/web-interface/archive/relation", query: ["bvid": video.bvid],
                                          expectedGeneration: generation)
-        return VideoRelation(attention: data["attention"].flag ?? false,
-                             favorite: data["favorite"].flag ?? false,
-                             like: data["like"].flag ?? false,
-                             dislike: data["dislike"].flag ?? false,
-                             coin: data["coin"].int ?? 0)
+        let rel = VideoRelation(attention: data["attention"].flag ?? false,
+                                favorite: data["favorite"].flag ?? false,
+                                like: data["like"].flag ?? false,
+                                dislike: data["dislike"].flag ?? false,
+                                coin: data["coin"].int ?? 0)
+        relationCache["\(generation):\(video.aid)"] = rel
+        return rel
+    }
+
+    /// 确定性视频互动状态迁移（避免写后立即读 `/archive/relation` 命中 B 站读缓存旧值导致状态回弹）。
+    nonisolated static func applyLikeTransition(_ liked: Bool, to current: VideoRelation) -> VideoRelation {
+        var next = current
+        next.like = liked
+        if liked { next.dislike = false }
+        return next
+    }
+
+    nonisolated static func applyDislikeTransition(_ disliked: Bool, to current: VideoRelation) -> VideoRelation {
+        var next = current
+        next.dislike = disliked
+        if disliked { next.like = false }
+        return next
+    }
+
+    nonisolated static func applyCoinTransition(_ amount: CoinAmount, alsoLike: Bool, to current: VideoRelation) -> VideoRelation {
+        var next = current
+        next.coin = min(2, next.coin + amount.rawValue)
+        if alsoLike {
+            next.like = true
+            next.dislike = false
+        }
+        return next
     }
 
     func setLiked(_ liked: Bool, for video: VideoKey) async throws -> VideoRelation {
-        try await mutate(for: video, path: "/x/web-interface/archive/like",
-                         fields: ["aid": String(video.aid), "like": liked ? "1" : "2"])
+        guard video.aid > 0, !video.bvid.isEmpty else { throw ServiceError.invalidInput }
+        let generation = try await api.account.snapshot().generation
+        let pendingKey = "\(generation):like:\(video.aid)"
+        guard pending.insert(pendingKey).inserted else { throw ServiceError.unavailable }
+        defer { pending.remove(pendingKey) }
+
+        let cacheKey = "\(generation):\(video.aid)"
+        let baseline: VideoRelation
+        if let cached = relationCache[cacheKey] {
+            baseline = cached
+        } else {
+            baseline = (try? await relation(for: video, generation: generation)) ?? VideoRelation()
+        }
+
+        do {
+            _ = try await api.request(
+                "/x/web-interface/archive/like",
+                form: ["aid": String(video.aid), "like": liked ? "1" : "2"],
+                expectedGeneration: generation
+            )
+        } catch ServiceError.rejected(let code, _) where (liked && code == 65006) || (!liked && code == 65004) {
+            // 幂等状态：服务端已处于目标点赞状态
+        }
+
+        let updated = Self.applyLikeTransition(liked, to: baseline)
+        relationCache[cacheKey] = updated
+        return updated
     }
 
     func setDisliked(_ disliked: Bool, for video: VideoKey) async throws -> VideoRelation {
         guard video.aid > 0, !video.bvid.isEmpty else { throw ServiceError.invalidInput }
         let generation = try await api.account.snapshot().generation
-        let id = "\(generation):dislike:\(video.aid)"
-        guard pending.insert(id).inserted else { throw ServiceError.unavailable }
-        defer { pending.remove(id) }
-        _ = try await api.appPost(
-            "/x/v2/view/dislike",
-            host: .app,
-            fields: ["aid": String(video.aid), "dislike": disliked ? "0" : "1"],
-            expectedGeneration: generation
-        )
-        do { return try await relation(for: video, generation: generation) }
-        catch is CancellationError { throw CancellationError() }
-        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
-        catch { throw ServiceError.outcomeUnknown }
+        let pendingKey = "\(generation):dislike:\(video.aid)"
+        guard pending.insert(pendingKey).inserted else { throw ServiceError.unavailable }
+        defer { pending.remove(pendingKey) }
+
+        let cacheKey = "\(generation):\(video.aid)"
+        let baseline: VideoRelation
+        if let cached = relationCache[cacheKey] {
+            baseline = cached
+        } else {
+            baseline = (try? await relation(for: video, generation: generation)) ?? VideoRelation()
+        }
+
+        do {
+            _ = try await api.appPost(
+                "/x/v2/view/dislike",
+                host: .app,
+                fields: ["aid": String(video.aid), "dislike": disliked ? "0" : "1"],
+                expectedGeneration: generation
+            )
+        } catch ServiceError.rejected(let code, _) where (disliked && code == 65006) || (!disliked && code == 65004) {
+            // 幂等状态
+        }
+
+        let updated = Self.applyDislikeTransition(disliked, to: baseline)
+        relationCache[cacheKey] = updated
+        return updated
     }
 
     func addCoins(_ amount: CoinAmount, alsoLike: Bool, to video: VideoKey) async throws -> VideoRelation {
-        try await mutate(for: video, path: "/x/web-interface/coin/add",
-                         fields: ["aid": String(video.aid), "multiply": String(amount.rawValue),
-                                  "select_like": alsoLike ? "1" : "0"])
+        guard video.aid > 0, !video.bvid.isEmpty else { throw ServiceError.invalidInput }
+        let generation = try await api.account.snapshot().generation
+        let pendingKey = "\(generation):coin:\(video.aid)"
+        guard pending.insert(pendingKey).inserted else { throw ServiceError.unavailable }
+        defer { pending.remove(pendingKey) }
+
+        let cacheKey = "\(generation):\(video.aid)"
+        let baseline: VideoRelation
+        if let cached = relationCache[cacheKey] {
+            baseline = cached
+        } else {
+            baseline = (try? await relation(for: video, generation: generation)) ?? VideoRelation()
+        }
+
+        _ = try await api.request(
+            "/x/web-interface/coin/add",
+            form: [
+                "aid": String(video.aid),
+                "multiply": String(amount.rawValue),
+                "select_like": alsoLike ? "1" : "0",
+            ],
+            expectedGeneration: generation
+        )
+
+        let updated = Self.applyCoinTransition(amount, alsoLike: alsoLike, to: baseline)
+        relationCache[cacheKey] = updated
+        return updated
     }
 
     func setFollowing(_ following: Bool, mid: Int) async throws {

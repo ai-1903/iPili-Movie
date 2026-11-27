@@ -9,6 +9,9 @@ final class AppUIState {
     var forceLoginSheet = false
     var blockedMIDs: Set<Int> = []
     var inboxUnread: InboxUnread?
+    var acknowledgedConversationIDs: Set<Conversation.ID> = []
+    /// 从播放器「前往节目」跳回展示对应番剧详情页的 seasonID。
+    var presentedProgramSeasonID: Int? = nil
     var toastMessage: String?
 
     @ObservationIgnored private var pendingPostLoginAction: (() -> Void)?

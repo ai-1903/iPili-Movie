@@ -18,7 +18,7 @@ struct AccountToolbarButton: View {
                         .scaledToFit()
                         .foregroundStyle(.secondary)
                 }
-                .frame(width: 26, height: 26)
+                .frame(width: 32, height: 32)
                 .clipShape(Circle())
             } else {
                 Image(systemName: "person.crop.circle")
