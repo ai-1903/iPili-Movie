@@ -107,6 +107,32 @@ actor BilibiliAPIClient {
         return data
     }
 
+    func mobileDanmakuSegment(cid: Int, segmentIndex: Int) async throws -> Data {
+        guard cid > 0, segmentIndex > 0 else { throw BilibiliAPIError.invalidURL }
+        let endpoint = URL(string: "https://app.bilibili.com/bilibili.community.service.dm.v1.DM/DmSegMobile")!
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/grpc", forHTTPHeaderField: "content-type")
+        request.setValue("identity", forHTTPHeaderField: "grpc-accept-encoding")
+        request.setValue("trailers", forHTTPHeaderField: "te")
+        request.httpBody = DanmakuProtobufDecoder.mobileSegmentRequest(cid: cid, segmentIndex: segmentIndex)
+
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else {
+            throw BilibiliAPIError.invalidHTTPStatus(-1)
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            throw BilibiliAPIError.invalidHTTPStatus(response.statusCode)
+        }
+        if let status = response.value(forHTTPHeaderField: "grpc-status"), status != "0" {
+            throw BilibiliAPIError.emptyData
+        }
+        guard let payload = DanmakuProtobufDecoder.mobileSegmentPayload(data) else {
+            throw BilibiliAPIError.emptyData
+        }
+        return payload
+    }
+
     /// 直接请求完整外部 URL（如字幕 JSON 文件）。
     func fetchExternalData(from url: URL) async throws -> Data {
         var request = URLRequest(url: url)

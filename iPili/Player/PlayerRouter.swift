@@ -29,6 +29,67 @@ final class PlayerRouter {
     /// 播放层级栈；非空时展示播放器，最后一个为当前视频。
     var stack: [VideoHistoryEntry] = []
 
+    @ObservationIgnored private var replyVideos: [String: Task<Video, Error>] = [:]
+
+    func replyVideo(bvid: String, repository: any VideoRepository) async throws -> Video {
+        if let request = replyVideos[bvid] { return try await request.value }
+        let request = Task { try await repository.videoDetail(bvid: bvid) }
+        replyVideos[bvid] = request
+        do {
+            return try await request.value
+        } catch {
+            replyVideos[bvid] = nil
+            throw error
+        }
+    }
+
+    private var pipRoute: VideoHistoryEntry?
+    @ObservationIgnored private var pipPlayback: PlayerController?
+    @ObservationIgnored private var pipRestorationCompletion: (@Sendable (Bool) -> Void)?
+    private(set) var presentationGeneration = 0
+
+    func suspendForPiP(_ controller: PlayerController, key: PlaybackKey?) {
+        guard stack.count > 1, var route = current else { return }
+        route.resume = key
+        pipRoute = route
+        pipPlayback = controller
+        dismiss()
+    }
+
+    func restoreFromPiP(completion: @escaping @Sendable (Bool) -> Void) {
+        guard var route = pipRoute, let playback = pipPlayback else {
+            completion(isPresented)
+            return
+        }
+        let seconds = playback.currentTime
+        route.resumeSeconds = seconds.isFinite ? Int(max(0, seconds)) : nil
+        pipRestorationCompletion = completion
+        presentationGeneration += 1
+        stack = [route]
+    }
+
+    var restoringPiPController: PlayerController? {
+        current?.id == pipRoute?.id ? pipPlayback : nil
+    }
+
+    func completePiPRestoration() {
+        guard restoringPiPController != nil else { return }
+        let completion = pipRestorationCompletion
+        pipRestorationCompletion = nil
+        completion?(true)
+    }
+
+    func finishPiP() {
+        if let playback = pipPlayback, restoringPiPController == nil {
+            playback.historyRecorder.flush(.leaving)
+            playback.pause()
+        }
+        pipRestorationCompletion?(false)
+        pipRestorationCompletion = nil
+        pipRoute = nil
+        pipPlayback = nil
+    }
+
     var isPresented: Bool {
         get { !stack.isEmpty }
         set { if !newValue { stack.removeAll() } }

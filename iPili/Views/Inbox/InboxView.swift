@@ -390,13 +390,6 @@ struct InboxView: View {
                             Image(systemName: "bell.slash.fill")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
-                        } else if item.unread > 0 {
-                            Text(item.unread > 99 ? "99+" : "\(item.unread)")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.blue, in: .capsule)
                         }
                     }
                 }
@@ -461,8 +454,21 @@ struct InboxView: View {
                 Label(badgeLabel("收到的赞", count: uiState.inboxUnread?.likes), systemImage: "heart")
             }
         } label: {
+            let count = uiState.inboxUnread?.interactionBadgeCount ?? 0
             Image(systemName: "ellipsis")
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text(count, format: .number)
+                            .font(.caption2.bold().monospacedDigit())
+                            .padding(.horizontal, 4)
+                            .background(.blue, in: .capsule)
+                            .foregroundStyle(.white)
+                            .fixedSize()
+                            .offset(x: 9, y: -8)
+                    }
+                }
                 .accessibilityLabel("更多消息选项")
+                .accessibilityValue(count.formatted())
         }
     }
 

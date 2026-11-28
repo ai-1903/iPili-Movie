@@ -243,6 +243,12 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
     // MARK: - 弹幕分片（6 分钟一片，Protobuf）
 
     func danmakuSegment(cid: Int, segmentIndex: Int) async throws -> [DanmakuItem] {
+        if let mobile = try? await client.mobileDanmakuSegment(cid: cid, segmentIndex: max(1, segmentIndex)) {
+            let reply = DanmakuProtobufDecoder.decode(mobile)
+            if reply.isClosed { return [] }
+            if !reply.items.isEmpty { return reply.items }
+        }
+        try Task.checkCancellation()
         let params: [String: String] = [
             "type": "1",
             "oid": String(cid),

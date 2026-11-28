@@ -357,6 +357,7 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
     var danmakuScrollDuration: Double = 7.5
     var danmakuStaticDuration: Double = 4.5
     var danmakuLineHeight: Double = 1.35
+    var danmakuAvoidOverlap: Bool = false
     var danmakuMergeDuplicates: Bool = true
 
     // 评论（对齐 reply_settings）
@@ -547,6 +548,7 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
         danmakuScrollDuration = dec(.danmakuScrollDuration, d.danmakuScrollDuration)
         danmakuStaticDuration = dec(.danmakuStaticDuration, d.danmakuStaticDuration)
         danmakuLineHeight = dec(.danmakuLineHeight, d.danmakuLineHeight)
+        danmakuAvoidOverlap = dec(.danmakuAvoidOverlap, d.danmakuAvoidOverlap)
         danmakuMergeDuplicates = dec(.danmakuMergeDuplicates, d.danmakuMergeDuplicates)
         showVideoReply = dec(.showVideoReply, d.showVideoReply)
         showBangumiReply = dec(.showBangumiReply, d.showBangumiReply)
@@ -696,6 +698,7 @@ final class SettingsStore {
         preferences.danmakuScrollDuration = d.danmakuScrollDuration
         preferences.danmakuStaticDuration = d.danmakuStaticDuration
         preferences.danmakuLineHeight = d.danmakuLineHeight
+        preferences.danmakuAvoidOverlap = d.danmakuAvoidOverlap
         preferences.danmakuMergeDuplicates = d.danmakuMergeDuplicates
         save()
     }

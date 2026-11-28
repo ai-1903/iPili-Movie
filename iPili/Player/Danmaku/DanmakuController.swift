@@ -29,9 +29,8 @@ final class DanmakuController {
 
     static let segmentDurationSeconds: Double = 360.0
     static let trackHeight: CGFloat = 25.0
-    static let maxActiveCount = 120
-    /// 最长飘屏时间（9s），用于重开弹幕时回溯重建当前画面。
-    static let maxLookbackWindowSeconds: Double = 9.0
+    /// 最长飘屏时间（15s），用于重开弹幕时回溯重建当前画面。
+    static let maxLookbackWindowSeconds: Double = 15.0
 
     private(set) var activeSprites: [ActiveSprite] = []
     private(set) var loadedCount: Int = 0
@@ -60,7 +59,9 @@ final class DanmakuController {
     @ObservationIgnored private var pendingRebuildTime: Double?
 
     /// 记录各滚动轨道最后一条弹幕的调度信息（用于防重叠碰撞检测）
-    @ObservationIgnored private var scrollTrackStates: [Int: (spawnTime: Double, duration: Double, width: CGFloat)] = [:]
+    @ObservationIgnored private var segmentRetryAfter: [Int: Date] = [:]
+    @ObservationIgnored private var overflowTrack = 0
+    @ObservationIgnored private var scrollTrackStates: [Int: (spawnTime: Double, duration: Double, width: CGFloat, mode: DanmakuMode)] = [:]
     /// 记录顶/底固定轨道的过期媒体时间
     @ObservationIgnored private var topTrackExpiry: [Int: Double] = [:]
     @ObservationIgnored private var bottomTrackExpiry: [Int: Double] = [:]
@@ -98,6 +99,7 @@ final class DanmakuController {
     func reset() {
         currentCID = 0
         loadedSegments.removeAll()
+        segmentRetryAfter.removeAll()
         loadingSegments.removeAll()
         buckets.removeAll()
         seenIDs.removeAll()
@@ -110,12 +112,13 @@ final class DanmakuController {
     func clearScreen(at mediaTime: Double) {
         activeSprites.removeAll()
         scrollTrackStates.removeAll()
+        overflowTrack = 0
         topTrackExpiry.removeAll()
         bottomTrackExpiry.removeAll()
         lastEmittedBucket = Int(floor(mediaTime * 10.0)) - 1
     }
 
-    /// 关闭弹幕后重新打开、或首次就绪时：回溯最近 9 秒窗口并以每条弹幕真实时间点 `progressSeconds`
+    /// 关闭弹幕后重新打开、或首次就绪时：回溯可能仍在屏内的窗口并以每条弹幕真实时间点 `progressSeconds`
     /// 确定性重建当前时间点在屏的弹幕及其位置（与从 0 秒连续播放至该时刻一致）。
     func rebuildScreen(at mediaTime: Double, canvasSize: CGSize) {
         lastCanvasSize = canvasSize
@@ -136,7 +139,7 @@ final class DanmakuController {
 
         let areaRatio = max(0.25, min(1.0, preferences.danmakuShowArea))
         let rowHeight = effectiveTrackHeight
-        let maxScrollTracks = max(3, min(18, Int((canvasSize.height * areaRatio) / rowHeight)))
+        let maxScrollTracks = max(1, Int((canvasSize.height * areaRatio) / rowHeight))
         let maxFixedTracks = max(2, min(5, Int((canvasSize.height * min(0.5, areaRatio)) / rowHeight)))
 
         if startBucket <= currentBucket {
@@ -145,9 +148,6 @@ final class DanmakuController {
                 for item in items {
                     let spawnTime = item.progressSeconds
                     guard spawnTime <= mediaTime else { continue }
-                    // 清理在 spawnTime 时刻已离开屏幕的旧弹幕，释放名额
-                    activeSprites.removeAll { $0.spawnMediaTime + $0.duration <= spawnTime }
-                    guard activeSprites.count < Self.maxActiveCount else { break }
                     spawn(
                         item: item,
                         at: spawnTime,
@@ -173,6 +173,7 @@ final class DanmakuController {
         canvasSize: CGSize
     ) {
         lastCanvasSize = canvasSize
+        if pendingRebuildTime != nil { pendingRebuildTime = mediaTime }
         guard isEnabled, currentCID > 0, canvasSize.width > 40, canvasSize.height > 40 else {
             if !activeSprites.isEmpty {
                 activeSprites.removeAll()
@@ -196,13 +197,12 @@ final class DanmakuController {
 
         let areaRatio = max(0.25, min(1.0, preferences.danmakuShowArea))
         let rowHeight = effectiveTrackHeight
-        let maxScrollTracks = max(3, min(18, Int((canvasSize.height * areaRatio) / rowHeight)))
+        let maxScrollTracks = max(1, Int((canvasSize.height * areaRatio) / rowHeight))
         let maxFixedTracks = max(2, min(5, Int((canvasSize.height * min(0.5, areaRatio)) / rowHeight)))
 
         for bucket in (lastEmittedBucket + 1)...currentBucket {
             guard let items = buckets[bucket] else { continue }
             for item in items {
-                guard activeSprites.count < Self.maxActiveCount else { break }
                 let spawnTime = min(mediaTime, max(0, item.progressSeconds))
                 spawn(
                     item: item,
@@ -262,10 +262,11 @@ final class DanmakuController {
                 newWidth: textWidth,
                 newDuration: baseDuration,
                 canvasWidth: canvasWidth,
-                maxTracks: maxScrollTracks
+                maxTracks: maxScrollTracks,
+                mode: item.mode
             ) else { return }
 
-            scrollTrackStates[track] = (mediaTime, baseDuration, textWidth)
+            scrollTrackStates[track] = (mediaTime, baseDuration, textWidth, item.mode)
             activeSprites.append(ActiveSprite(
                 id: item.id,
                 content: item.content,
@@ -324,7 +325,8 @@ final class DanmakuController {
         newWidth: CGFloat,
         newDuration: Double,
         canvasWidth: CGFloat,
-        maxTracks: Int
+        maxTracks: Int,
+        mode: DanmakuMode
     ) -> Int? {
         let newSpeed = (canvasWidth + newWidth) / CGFloat(newDuration)
         for track in 0..<maxTracks {
@@ -333,7 +335,7 @@ final class DanmakuController {
             if elapsed >= prev.duration {
                 return track
             }
-            guard elapsed > 0 else { continue }
+            guard elapsed > 0, prev.mode == mode else { continue }
 
             let prevSpeed = (canvasWidth + prev.width) / CGFloat(prev.duration)
             let prevTailX = canvasWidth + prev.width - prevSpeed * CGFloat(elapsed)
@@ -344,7 +346,10 @@ final class DanmakuController {
                 return track
             }
         }
-        return nil
+        guard !preferences.danmakuAvoidOverlap else { return nil }
+        let track = overflowTrack % maxTracks
+        overflowTrack = (track + 1) % maxTracks
+        return track
     }
 
     private func allocateFixedTrack(at now: Double, expiryMap: [Int: Double], maxTracks: Int) -> Int? {
@@ -372,6 +377,7 @@ final class DanmakuController {
     private func loadSegmentIfNeeded(_ segmentIndex: Int) {
         guard currentCID > 0,
               let repository,
+              (segmentRetryAfter[segmentIndex] ?? .distantPast) <= Date(),
               !loadedSegments.contains(segmentIndex),
               !loadingSegments.contains(segmentIndex) else { return }
 
@@ -379,9 +385,14 @@ final class DanmakuController {
         loadingSegments.insert(segmentIndex)
 
         Task { [weak self] in
-            let items = (try? await repository.danmakuSegment(cid: targetCID, segmentIndex: segmentIndex)) ?? []
+            let items = try? await repository.danmakuSegment(cid: targetCID, segmentIndex: segmentIndex)
             guard let self, self.currentCID == targetCID else { return }
             self.loadingSegments.remove(segmentIndex)
+            guard let items else {
+                self.segmentRetryAfter[segmentIndex] = Date().addingTimeInterval(2)
+                return
+            }
+            self.segmentRetryAfter[segmentIndex] = nil
             self.loadedSegments.insert(segmentIndex)
 
             var touchedBuckets: Set<Int> = []

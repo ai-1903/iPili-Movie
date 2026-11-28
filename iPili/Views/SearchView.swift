@@ -31,6 +31,12 @@ struct SearchView: View {
     @State private var suggestions: [String] = []
     @State private var didLoadDiscovery = false
 
+    private var hasActiveFilters: Bool {
+        let supportsSort = filter.category == .video || filter.category == .article
+        return filter.category != .video || (supportsSort && filter.sort != .totalrank)
+            || (filter.category == .video && filter.hasActiveDetailFilters)
+    }
+
     private var searchTaskKey: String {
         "\(submittedQuery)|\(filter.category.rawValue)|\(filter.sort.rawValue)|\(filter.pubTime.rawValue)|\(filter.duration.rawValue)|\(filter.zone.rawValue)|\(Int(filter.customStartDate.timeIntervalSince1970))|\(Int(filter.customEndDate.timeIntervalSince1970))"
     }
@@ -82,48 +88,40 @@ struct SearchView: View {
         }
         .toolbar {
             if !submittedQuery.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showFilterSheet = true
-                    } label: {
-                        Image(systemName: filter.hasActiveDetailFilters
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "line.3.horizontal.decrease")
-                    }
-                    .accessibilityLabel("筛选")
-                }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        ForEach(SearchCategory.allCases) { category in
-                            Button {
-                                filter.category = category
-                            } label: {
-                                if filter.category == category {
-                                    Label(category.label, systemImage: "checkmark")
-                                } else {
-                                    Text(category.label)
+                        Picker("类别", selection: $filter.category) {
+                            ForEach(SearchCategory.allCases) { Text($0.label).tag($0) }
+                        }
+                        if filter.category == .video || filter.category == .article {
+                            Picker("排序", selection: $filter.sort) {
+                                ForEach(SearchSortOrder.allCases) { Text($0.label).tag($0) }
+                            }
+                        }
+                        if filter.category == .video {
+                            Picker("发布时间", selection: $filter.pubTime) {
+                                ForEach(SearchPubTimePreset.allCases.filter { $0 != .custom || filter.pubTime == .custom }) {
+                                    Text($0.label).tag($0)
                                 }
+                            }
+                            Picker("时长", selection: $filter.duration) {
+                                ForEach(SearchDurationFilter.allCases) { Text($0.label).tag($0) }
+                            }
+                            Picker("分区", selection: $filter.zone) {
+                                ForEach(SearchZoneFilter.allCases) { Text($0.label).tag($0) }
+                            }
+                            Button("自定义日期", systemImage: "calendar") {
+                                showFilterSheet = true
+                            }
+                        }
+                        if hasActiveFilters {
+                            Button("重置筛选", systemImage: "arrow.counterclockwise") {
+                                filter = SearchFilterState()
                             }
                         }
                     } label: {
-                        Text(filter.category.label)
-                    }
-
-                    Menu {
-                        ForEach(SearchSortOrder.allCases) { order in
-                            Button {
-                                filter.sort = order
-                            } label: {
-                                if filter.sort == order {
-                                    Label(order.label, systemImage: "checkmark")
-                                } else {
-                                    Text(order.label)
-                                }
-                            }
-                        }
-                    } label: {
-                        Text(filter.sort.label)
+                        Label("筛选", systemImage: hasActiveFilters
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                     }
                 }
             }
@@ -529,9 +527,10 @@ struct SearchView: View {
         state = .loading
         do {
             let payload = try await SearchService.shared.search(keyword: submittedQuery, filter: filter, page: 1)
+            guard !Task.isCancelled else { return }
             state = .loaded(payload)
         } catch {
-            if !isCancellationError(error) {
+            if !Task.isCancelled && !isCancellationError(error) {
                 state = .failed
             }
         }
@@ -559,7 +558,9 @@ private struct SearchFilterSheet: View {
 
     init(filter: Binding<SearchFilterState>) {
         _filter = filter
-        _draft = State(initialValue: filter.wrappedValue)
+        var initial = filter.wrappedValue
+        initial.pubTime = .custom
+        _draft = State(initialValue: initial)
     }
 
     var body: some View {

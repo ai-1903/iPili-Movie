@@ -95,6 +95,14 @@ struct DanmakuOverlayView: View {
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
             canvasSize = newSize
+            if playerController.isReadyToPlay && playerController.isDanmakuEnabled {
+                danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: newSize)
+            }
+        }
+        .onChange(of: danmakuController.preferences.danmakuAvoidOverlap) { _, _ in
+            if playerController.isReadyToPlay && playerController.isDanmakuEnabled {
+                danmakuController.rebuildScreen(at: playerController.currentTime, canvasSize: canvasSize)
+            }
         }
         .onChange(of: playerController.currentTime) { _, newTime in
             anchorMediaTime = newTime

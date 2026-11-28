@@ -23,6 +23,8 @@ struct ReplyDetailSheet: View {
     @Environment(AppUIState.self) private var uiState: AppUIState?
     @Environment(\.dismiss) private var dismiss
 
+    @Environment(PlayerRouter.self) private var playerRouter: PlayerRouter?
+
     let aid: Int
     var commentType: Int = 1
     let rootReply: Reply
@@ -231,15 +233,14 @@ struct ReplyDetailSheet: View {
                 rootRPID: rootReply.rpid,
                 dialogID: req.dialogID,
                 focusRPID: req.focusRPID,
+                onOpenVideo: openReplyVideo,
                 onTapReply: { target in
                     dialogRequest = nil
                     selectTarget(target)
                 }
             )
         }
-        .fullScreenCover(item: $lightboxPayload) { payload in
-            ImageLightboxView(payload: payload)
-        }
+        .imageLightbox(item: $lightboxPayload)
         .task(id: rootReply.rpid) {
             async let loadTask: Void = loadFirstPage()
             async let emoteTask: Void = EmoteStore.shared.loadIfNeeded(using: services)
@@ -349,7 +350,7 @@ struct ReplyDetailSheet: View {
                 }
             }
 
-            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
+            ReplyRichContentView(content: item.content, emoteSize: 18, onOpenVideo: openReplyVideo)
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.88))
                 .multilineTextAlignment(.leading)
@@ -391,6 +392,15 @@ struct ReplyDetailSheet: View {
         }
     }
 
+    private func openReplyVideo(_ video: Video) {
+        dismiss()
+        if playerRouter?.isPresented == true {
+            playerRouter?.push(video)
+        } else {
+            playerRouter?.open(video)
+        }
+    }
+
     private func replyPicturesStrip(_ urls: [URL]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -407,6 +417,7 @@ struct ReplyDetailSheet: View {
                         .clipShape(.rect(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .imageLightboxSource(url)
                 }
             }
         }
@@ -559,6 +570,7 @@ private struct ReplyDialogSheet: View {
     let rootRPID: Int
     let dialogID: Int
     let focusRPID: Int
+    let onOpenVideo: (Video) -> Void
     let onTapReply: (Reply) -> Void
 
     @State private var items: [Reply] = []
@@ -582,10 +594,10 @@ private struct ReplyDialogSheet: View {
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 ForEach(items) { item in
                                     let isFocused = item.rpid == focusRPID
-                                    Button {
-                                        onTapReply(item)
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 6) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Button {
+                                            onTapReply(item)
+                                        } label: {
                                             HStack(alignment: .top, spacing: 10) {
                                                 AvatarView(assetName: item.member.avatar, size: 32)
                                                 VStack(alignment: .leading, spacing: 2) {
@@ -606,17 +618,19 @@ private struct ReplyDialogSheet: View {
                                                     }
                                                 }
                                             }
-                                            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.white.opacity(0.92))
-                                                .multilineTextAlignment(.leading)
                                         }
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 12)
-                                        .background(isFocused ? Color.accentColor.opacity(0.16) : Color.clear)
-                                        .contentShape(.rect)
+                                        .buttonStyle(.plain)
+                                        ReplyRichContentView(content: item.content, emoteSize: 18) { video in
+                                            dismiss()
+                                            onOpenVideo(video)
+                                        }
+                                        .font(.subheadline)
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .multilineTextAlignment(.leading)
                                     }
-                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                                    .background(isFocused ? Color.accentColor.opacity(0.16) : Color.clear)
                                     .id(item.rpid)
 
                                     Divider().overlay(Color.white.opacity(0.08))
