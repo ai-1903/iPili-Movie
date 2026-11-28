@@ -233,9 +233,28 @@ private struct PlayerPlaybackSettingsDetailView: View {
                 }
             }
 
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("重要信息")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    #if os(iOS)
+                    Text("iOS 内建的动态软件和硬件系统将协助 \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone") 以更低能耗播放视频。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    #else
+                    Text("iOS 内建的动态软件和硬件系统将协助 Mac 以更低能耗播放视频。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    #endif
+                }
+                .padding(.vertical, 2)
+            }
+
             Section("画质与音频") {
                 Toggle("超分辨率增强", isOn: $settings.preferences.superResolutionEnabled)
                     .foregroundStyle(.white)
+                    .disabled(true)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -250,17 +269,6 @@ private struct PlayerPlaybackSettingsDetailView: View {
                         .onChange(of: settings.preferences.playerVolume) { _, newValue in
                             playerController.setVolume(Float(newValue))
                         }
-                }
-
-                NavigationLink {
-                    SettingsValuePickerPage(
-                        title: "解码设置",
-                        options: DecoderPreference.allCases.map { ($0, $0.label, nil) },
-                        selection: $settings.preferences.preferredDecoder
-                    )
-                } label: {
-                    LabeledContent("解码设置", value: settings.preferences.preferredDecoder.label)
-                        .foregroundStyle(.white)
                 }
 
                 NavigationLink {

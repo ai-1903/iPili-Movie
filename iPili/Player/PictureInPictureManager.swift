@@ -98,6 +98,7 @@ final class PictureInPictureManager: NSObject {
         let shouldAuto = autoPiPOnBackground
             && (router?.isPresented == true)
             && !playerController.isUnavailable
+            && playerController.isPlaying
         pipController?.canStartPictureInPictureAutomaticallyFromInline = shouldAuto
         #endif
     }
@@ -383,9 +384,9 @@ extension PictureInPictureManager: AVPictureInPictureControllerDelegate {
             self.isPiPActive = false
             self.playerController.isPiPActive = false
             self.restoreLayerToInlineContainerIfMounted()
-            // 若用户已离开播放页面且手动关闭了画中画（未触发返回播放页），自动暂停后台音频释放资源
+            // 若用户已离开播放页面且手动关闭了画中画（未触发返回播放页），彻底释放播放项避免幽灵音频残留
             if self.router?.isPresented != true {
-                self.playerController.pause()
+                self.playerController.stopAndUnload()
             }
             self.updateAutoStartFromInline()
         }

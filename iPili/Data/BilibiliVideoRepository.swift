@@ -143,7 +143,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
 
         let acceptQuality = dto.acceptQuality ?? []
         let acceptDesc = dto.acceptDescription ?? []
-        let actualQuality = dto.quality ?? quality ?? acceptQuality.first ?? 64
+        let actualQuality = dto.selectedDashQuality ?? dto.quality ?? quality ?? acceptQuality.first ?? 64
 
         return PlayInfo(
             url: mainURL,
@@ -152,14 +152,27 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             quality: actualQuality,
             acceptQuality: acceptQuality,
             acceptDesc: acceptDesc,
-            subtitles: subtitles
+            subtitles: subtitles,
+            dash: dto.dashSource
         )
     }
 
     private func fetchPlayURL(bvid: String, cid: Int, quality: Int?) async throws -> PlayURLDTO {
         let targetQN = String(quality ?? 80)
-        // 优先请求单文件 MP4（platform=html5&high_quality=1），原生 AVPlayer 零依赖直接播放
-        var html5Params: [String: String] = [
+        // 参考 PiliPlus `lib/http/video.dart`：优先请求 DASH（fnval=4048）获取 1080P/1080P+/4K，同时保留 durl 兜底与 AirPlay 直连
+        let dashParams: [String: String] = [
+            "bvid": bvid,
+            "cid": String(cid),
+            "qn": targetQN,
+            "fnval": BilibiliDashParser.dashFnval,
+            "fnver": "0",
+            "fourk": "1",
+            "gaia_source": "pre-load",
+            "isGaiaAvoided": "true",
+            "web_location": "1315873",
+            "try_look": "1",
+        ]
+        let durlParams: [String: String] = [
             "bvid": bvid,
             "cid": String(cid),
             "qn": targetQN,
@@ -168,29 +181,67 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             "fourk": "1",
             "platform": "html5",
             "high_quality": "1",
+            "try_look": "1",
         ]
+
         if let api = accountAPI, let snapshot = try? await api.account.snapshot() {
-            let data = try await api.request("/x/player/wbi/playurl", query: html5Params,
-                                             signed: true, expectedGeneration: snapshot.generation)
-            if data["durl"].items?.first?["url"].text != nil { return PlayURLDTO(data) }
-            var fallback = html5Params
+            async let dashResult = try? api.request(
+                "/x/player/wbi/playurl",
+                query: dashParams,
+                signed: true,
+                expectedGeneration: snapshot.generation
+            )
+            async let durlResult = try? api.request(
+                "/x/player/wbi/playurl",
+                query: durlParams,
+                signed: true,
+                expectedGeneration: snapshot.generation
+            )
+            let (dashData, durlData) = await (dashResult, durlResult)
+            if let dashData {
+                let dto = PlayURLDTO(dashData, preferredQuality: quality, fallbackDurlJSON: durlData)
+                if dto.dashSource != nil || dto.durl?.first?.url != nil {
+                    return dto
+                }
+            }
+            if let durlData {
+                return PlayURLDTO(durlData, preferredQuality: quality)
+            }
+            var fallback = durlParams
             fallback.removeValue(forKey: "platform")
-            return try await PlayURLDTO(api.request("/x/player/wbi/playurl", query: fallback,
-                                                   signed: true, expectedGeneration: snapshot.generation))
-        }
-        if let dto: PlayURLDTO = try? await client.getData(
-            path: "/x/player/wbi/playurl",
-            params: html5Params,
-            signWBI: true
-        ), let url = dto.durl?.first?.url, !url.isEmpty {
-            return dto
+            return try await PlayURLDTO(
+                api.request("/x/player/wbi/playurl", query: fallback, signed: true, expectedGeneration: snapshot.generation),
+                preferredQuality: quality
+            )
         }
 
-        // 回退：不带 platform=html5 再请求 MP4 durl
-        html5Params.removeValue(forKey: "platform")
+        // 游客态：并发请求 DASH 与 durl
+        async let guestDash: PlayURLDTO? = try? client.getData(
+            path: "/x/player/wbi/playurl",
+            params: dashParams,
+            signWBI: true
+        )
+        async let guestDurl: PlayURLDTO? = try? client.getData(
+            path: "/x/player/wbi/playurl",
+            params: durlParams,
+            signWBI: true
+        )
+        let (dashDTO, durlDTO) = await (guestDash, guestDurl)
+        if let dashDTO {
+            let resolved = dashDTO.resolvingDash(preferredQuality: quality, fallbackDurl: durlDTO?.durl)
+            if resolved.dashSource != nil || resolved.durl?.first?.url != nil {
+                return resolved
+            }
+        }
+        if let durlDTO, let url = durlDTO.durl?.first?.url, !url.isEmpty {
+            return durlDTO
+        }
+
+        var fallback = durlParams
+        fallback.removeValue(forKey: "platform")
         return try await client.getData(
             path: "/x/player/wbi/playurl",
-            params: html5Params,
+            params: fallback,
             signWBI: true
         )
     }
@@ -849,14 +900,64 @@ private nonisolated struct PlayURLDTO: Decodable, Sendable {
     let acceptQuality: [Int]?
     let acceptDescription: [String]?
     let durl: [DurlDTO]?
+    let dash: DashContainerDTO?
+    var dashSource: DashPlaybackSource? = nil
+    var selectedDashQuality: Int? = nil
 
-    init(_ data: BiliJSON) {
+    init(_ data: BiliJSON, preferredQuality: Int? = nil, fallbackDurlJSON: BiliJSON? = nil) {
         quality = data["quality"].int
         acceptQuality = data["accept_quality"].items?.compactMap(\.int)
         acceptDescription = data["accept_description"].items?.compactMap(\.text)
-        durl = data["durl"].items?.map {
+        let directDurl = data["durl"].items?.map {
             DurlDTO(url: $0["url"].text, backupURL: $0["backup_url"].items?.compactMap(\.text))
         }
+        let fallbackDurl = fallbackDurlJSON?["durl"].items?.map {
+            DurlDTO(url: $0["url"].text, backupURL: $0["backup_url"].items?.compactMap(\.text))
+        }
+        durl = (directDurl?.isEmpty == false) ? directDurl : fallbackDurl
+        dash = nil
+        if let picked = BilibiliDashParser.selectSource(from: data, preferredQuality: preferredQuality) {
+            dashSource = picked.source
+            selectedDashQuality = picked.actualQuality
+        }
+    }
+
+    func resolvingDash(preferredQuality: Int?, fallbackDurl: [DurlDTO]?) -> PlayURLDTO {
+        var copy = self
+        if copy.durl == nil || copy.durl?.isEmpty == true {
+            copy = PlayURLDTO(
+                quality: quality,
+                acceptQuality: acceptQuality,
+                acceptDescription: acceptDescription,
+                durl: fallbackDurl,
+                dash: dash,
+                dashSource: nil,
+                selectedDashQuality: nil
+            )
+        }
+        if let dash, let picked = dash.selectSource(preferredQuality: preferredQuality ?? quality) {
+            copy.dashSource = picked.source
+            copy.selectedDashQuality = picked.actualQuality
+        }
+        return copy
+    }
+
+    init(
+        quality: Int?,
+        acceptQuality: [Int]?,
+        acceptDescription: [String]?,
+        durl: [DurlDTO]?,
+        dash: DashContainerDTO?,
+        dashSource: DashPlaybackSource?,
+        selectedDashQuality: Int?
+    ) {
+        self.quality = quality
+        self.acceptQuality = acceptQuality
+        self.acceptDescription = acceptDescription
+        self.durl = durl
+        self.dash = dash
+        self.dashSource = dashSource
+        self.selectedDashQuality = selectedDashQuality
     }
 
     enum CodingKeys: String, CodingKey {
@@ -864,7 +965,82 @@ private nonisolated struct PlayURLDTO: Decodable, Sendable {
         case acceptQuality = "accept_quality"
         case acceptDescription = "accept_description"
         case durl
+        case dash
     }
+}
+
+private nonisolated struct DashContainerDTO: Decodable, Sendable {
+    let duration: Double?
+    let video: [DashStreamDTO]?
+    let audio: [DashStreamDTO]?
+
+    func selectSource(preferredQuality: Int?) -> (source: DashPlaybackSource, actualQuality: Int)? {
+        let videos = (video ?? []).compactMap(\.toDomain)
+        guard !videos.isEmpty else { return nil }
+        let compatible = videos.filter(BilibiliDashParser.isAVPlayerCompatibleVideo)
+        let pool = compatible.isEmpty ? videos : compatible
+        let target = preferredQuality ?? 80
+        let uniqueQNs = Array(Set(pool.map(\.id))).sorted(by: >)
+        let chosenQN = uniqueQNs.contains(target)
+            ? target
+            : (uniqueQNs.first(where: { $0 <= target }) ?? uniqueQNs.first ?? target)
+        let candidates = pool.filter { $0.id == chosenQN }
+        let chosenVideo = candidates.first(where: { $0.codecs.lowercased().hasPrefix("hev") || $0.codecs.lowercased().hasPrefix("hvc") })
+            ?? candidates.first(where: { $0.codecs.lowercased().hasPrefix("avc") })
+            ?? candidates[0]
+        let audios = (audio ?? []).compactMap(\.toDomain)
+        let aacAudios = audios.filter { $0.codecs.lowercased().hasPrefix("mp4a") || [30216, 30232, 30280].contains($0.id) }
+        let chosenAudio = (aacAudios.isEmpty ? audios : aacAudios).max(by: { $0.bandwidth < $1.bandwidth })
+        return (
+            DashPlaybackSource(durationSeconds: max(duration ?? 1, 1), video: chosenVideo, audio: chosenAudio),
+            chosenQN
+        )
+    }
+}
+
+private nonisolated struct DashStreamDTO: Decodable, Sendable {
+    let id: Int?
+    let baseUrl: String?
+    let base_url: String?
+    let backupUrl: [String]?
+    let backup_url: [String]?
+    let bandwidth: Int?
+    let codecs: String?
+    let width: Int?
+    let height: Int?
+    let frameRate: String?
+    let frame_rate: String?
+    let mimeType: String?
+    let mime_type: String?
+    let SegmentBase: SegmentBaseDTO?
+    let segment_base: SegmentBaseDTO?
+
+    var toDomain: DashMediaStream? {
+        guard let id,
+              let url = BilibiliConstants.normalizedHTTPSURL(from: baseUrl ?? base_url) else { return nil }
+        let backups = (backupUrl ?? backup_url ?? []).compactMap { BilibiliConstants.normalizedHTTPSURL(from: $0) }
+        let seg = SegmentBase ?? segment_base
+        return DashMediaStream(
+            id: id,
+            url: url,
+            backupURLs: backups,
+            bandwidth: bandwidth ?? 0,
+            codecs: codecs ?? "",
+            width: width ?? 0,
+            height: height ?? 0,
+            frameRate: frameRate ?? frame_rate ?? "",
+            initRange: seg?.Initialization ?? seg?.initialization ?? "",
+            indexRange: seg?.indexRange ?? seg?.index_range ?? "",
+            mimeType: mimeType ?? mime_type ?? ""
+        )
+    }
+}
+
+private nonisolated struct SegmentBaseDTO: Decodable, Sendable {
+    let Initialization: String?
+    let initialization: String?
+    let indexRange: String?
+    let index_range: String?
 }
 
 private nonisolated struct DurlDTO: Decodable, Sendable {

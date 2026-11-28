@@ -157,9 +157,16 @@ nonisolated struct SearchFilterState: Equatable, Sendable {
             "keyword": keyword,
             "page": String(max(1, page)),
             "page_size": "20",
+            "platform": "pc",
+            "web_location": "1430654",
         ]
-        if category == .video || category == .article {
+        if category == .video {
             if sort != .totalrank {
+                params["order"] = sort.rawValue
+            }
+        } else if category == .article {
+            // 专栏搜索不支持按弹幕(dm)/收藏(stow)排序，避免发送非法 order 参数导致空结果
+            if sort == .click || sort == .pubdate {
                 params["order"] = sort.rawValue
             }
         }
@@ -407,6 +414,10 @@ actor SearchService {
         }
 
         let resultNode = json["data"]["result"]
+        if resultNode.items == nil, resultNode[category.rawValue].items == nil,
+           let voucher = json["data"]["v_voucher"].text, !voucher.isEmpty {
+            throw ServiceError.unavailable
+        }
         let rows: [BiliJSON]
         if let direct = resultNode.items {
             rows = direct

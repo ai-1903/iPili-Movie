@@ -54,10 +54,18 @@ final class PlayerController: NSObject {
     }
 
     let historyRecorder = PlaybackHistoryRecorder()
+    static let playbackDidStartNotification = Notification.Name("iPili.PlayerController.playbackDidStart")
+    @ObservationIgnored let instanceID = UUID()
+    @ObservationIgnored private var playbackToken = UUID()
+    @ObservationIgnored private var crossPlayerObserver: NSObjectProtocol?
     @ObservationIgnored private var endCancellable: AnyCancellable?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusCancellable: AnyCancellable?
     @ObservationIgnored private var rateCancellable: AnyCancellable?
+    @ObservationIgnored private var externalPlaybackCancellable: AnyCancellable?
+    @ObservationIgnored private var activeDashLoader: DashToHLSResourceLoader?
+    @ObservationIgnored private var isUsingDashStream = false
+    @ObservationIgnored private var switchedToDurlForAirPlay = false
     @ObservationIgnored var onManualPiPStarted: (() -> Void)?
     @ObservationIgnored var onPiPStopped: (() -> Void)?
     @ObservationIgnored var onRestorePiP: ((@escaping @Sendable (Bool) -> Void) -> Void)?
@@ -86,6 +94,9 @@ final class PlayerController: NSObject {
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
         }
+        if let crossPlayerObserver {
+            NotificationCenter.default.removeObserver(crossPlayerObserver)
+        }
     }
 
     var currentSubtitleText: String? {
@@ -98,6 +109,7 @@ final class PlayerController: NSObject {
     func load(bvid: String, cid: Int, info: PlayInfo, resumeAt seconds: Int? = nil, autoplay: Bool = true, unavailableReason: String? = nil) {
         let key = "\(bvid)#\(cid)"
         guard loadedKey != key || isUnavailable || seconds != nil || !isPlaying else { return }
+        playbackToken = UUID()
         loadedKey = key
         loadedBVID = bvid
         loadedCID = cid
@@ -111,12 +123,16 @@ final class PlayerController: NSObject {
         pendingSeekTime = seconds.flatMap { $0 > 0 ? Double($0) : nil }
         shouldResumeAfterLoad = autoplay
         seekGeneration &+= 1
-        startWithCandidates(info.candidateURLs)
+        startWithPlayInfo(info)
     }
 
     func retry() {
         pendingSeekTime = currentTime > 1 ? currentTime : nil
-        startWithCandidates(playInfo?.candidateURLs ?? [])
+        if let info = playInfo {
+            startWithPlayInfo(info)
+        } else {
+            startWithCandidates([])
+        }
     }
 
     /// 切换清晰度并保持当前播放进度、倍速与播放态。
@@ -149,22 +165,24 @@ final class PlayerController: NSObject {
         defer { isSwitchingQuality = false }
 
         let cid = loadedCID
+        let token = playbackToken
         let resumeTime = currentTime
         let resumePlaying = isPlaying
         let previousSubtitles = playInfo?.subtitles ?? []
 
         do {
             var newInfo = try await fetch()
-            guard !Task.isCancelled, loadedBVID == bvid, loadedCID == cid else { return }
+            guard !Task.isCancelled, token == playbackToken, loadedBVID == bvid, loadedCID == cid else { return }
             // 保留已缓存的字幕 cues，避免切换画质后重新下载字幕
             if !previousSubtitles.isEmpty {
                 newInfo.subtitles = previousSubtitles
             }
+            playbackToken = UUID()
             playInfo = newInfo
             selectedQuality = newInfo.quality
             pendingSeekTime = resumeTime > 0.5 ? resumeTime : nil
             shouldResumeAfterLoad = resumePlaying
-            startWithCandidates(newInfo.candidateURLs)
+            startWithPlayInfo(newInfo)
         } catch {
             // 切换失败时保持原流继续播放
         }
@@ -188,9 +206,28 @@ final class PlayerController: NSObject {
         }
     }
 
+    private func startWithPlayInfo(_ info: PlayInfo) {
+        candidateURLs = info.candidateURLs
+        candidateIndex = 0
+        switchedToDurlForAirPlay = false
+
+        // 本机播放优先使用 DASH（1080P/1080P+/4K）；AirPlay 活跃时直接走标准 HTTPS 直连流（durl）
+        if let dash = info.dash, !player.isExternalPlaybackActive {
+            startDashItem(dash)
+            return
+        }
+        if let dash = info.dash, player.isExternalPlaybackActive, info.candidateURLs.isEmpty {
+            startDashItem(dash)
+            return
+        }
+        startWithCandidates(info.candidateURLs)
+    }
+
     private func startWithCandidates(_ urls: [URL]) {
         candidateURLs = urls
         candidateIndex = 0
+        isUsingDashStream = false
+        activeDashLoader = nil
         guard !urls.isEmpty else {
             markUnavailable()
             return
@@ -198,15 +235,17 @@ final class PlayerController: NSObject {
         startItem(url: urls[0])
     }
 
-    private func startItem(url: URL) {
-        statusCancellable?.cancel()
-        isUnavailable = false
-        isReadyToPlay = false
-        isActuallyPlaying = false
-        if pendingSeekTime == nil {
-            currentTime = 0
-        }
+    private func startDashItem(_ dash: DashPlaybackSource) {
+        let loader = DashToHLSResourceLoader(source: dash)
+        activeDashLoader = loader
+        isUsingDashStream = true
+        let asset = loader.makeAsset()
+        startPlayerItem(AVPlayerItem(asset: asset))
+    }
 
+    private func startItem(url: URL) {
+        isUsingDashStream = false
+        activeDashLoader = nil
         let item: AVPlayerItem
         if url.isFileURL {
             item = AVPlayerItem(url: url)
@@ -217,11 +256,25 @@ final class PlayerController: NSObject {
             )
             item = AVPlayerItem(asset: asset)
         }
+        startPlayerItem(item)
+    }
+
+    private func startPlayerItem(_ item: AVPlayerItem) {
+        statusCancellable?.cancel()
+        endCancellable?.cancel()
+        let token = playbackToken
+        isUnavailable = false
+        isReadyToPlay = false
+        isActuallyPlaying = false
+        if pendingSeekTime == nil {
+            currentTime = 0
+        }
+
         player.replaceCurrentItem(with: item)
         endCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self else { return }
+                guard let self, token == self.playbackToken, self.player.currentItem === item else { return }
                 self.historyRecorder.flush(.completed)
                 self.onPlaybackEnded?()
             }
@@ -229,7 +282,7 @@ final class PlayerController: NSObject {
         statusCancellable = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                guard let self else { return }
+                guard let self, token == self.playbackToken, self.player.currentItem === item else { return }
                 switch status {
                 case .readyToPlay:
                     self.isReadyToPlay = true
@@ -248,22 +301,32 @@ final class PlayerController: NSObject {
                         self.player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                             let controller = self
                             Task { @MainActor in
-                                guard let controller else { return }
+                                guard let controller,
+                                      token == controller.playbackToken,
+                                      controller.player.currentItem === item else { return }
                                 if controller.shouldResumeAfterLoad {
-                                    controller.player.play()
-                                    controller.player.rate = controller.playbackRate
+                                    controller.startPlaybackWithNotification()
                                 } else {
                                     controller.player.pause()
                                 }
                             }
                         }
                     } else if self.shouldResumeAfterLoad {
-                        self.player.play()
-                        self.player.rate = self.playbackRate
+                        self.startPlaybackWithNotification()
                     }
                 case .failed:
-                    // 优先尝试备用流地址（backup_url）
-                    if self.candidateIndex + 1 < self.candidateURLs.count {
+                    // DASH 播放失败时自动无缝回退到 durl 候选流
+                    if self.isUsingDashStream {
+                        self.isUsingDashStream = false
+                        self.activeDashLoader = nil
+                        if !self.candidateURLs.isEmpty {
+                            self.candidateIndex = 0
+                            self.startItem(url: self.candidateURLs[0])
+                        } else {
+                            self.markUnavailable()
+                        }
+                    } else if self.candidateIndex + 1 < self.candidateURLs.count {
+                        // 优先尝试备用流地址（backup_url）
                         self.candidateIndex += 1
                         self.startItem(url: self.candidateURLs[self.candidateIndex])
                     } else {
@@ -275,9 +338,14 @@ final class PlayerController: NSObject {
             }
 
         if pendingSeekTime == nil && shouldResumeAfterLoad {
-            player.play()
-            player.rate = playbackRate
+            startPlaybackWithNotification()
         }
+    }
+
+    private func startPlaybackWithNotification() {
+        NotificationCenter.default.post(name: Self.playbackDidStartNotification, object: instanceID)
+        player.play()
+        player.rate = playbackRate
     }
 
     private func markUnavailable() {
@@ -294,13 +362,14 @@ final class PlayerController: NSObject {
 
     func togglePlayPause() {
         if isPlaying {
+            shouldResumeAfterLoad = false
             player.pause()
         } else {
             if duration > 0 && currentTime >= duration - 0.2 {
                 seek(to: 0)
             }
-            player.play()
-            player.rate = playbackRate
+            shouldResumeAfterLoad = true
+            startPlaybackWithNotification()
         }
     }
 
@@ -312,8 +381,8 @@ final class PlayerController: NSObject {
 
     func restartFromBeginning() {
         seek(to: 0)
-        player.play()
-        player.rate = playbackRate
+        shouldResumeAfterLoad = true
+        startPlaybackWithNotification()
     }
 
     func beginScrubbing() {
@@ -375,7 +444,38 @@ final class PlayerController: NSObject {
     }
 
     func pause() {
+        shouldResumeAfterLoad = false
         player.pause()
+    }
+
+    /// 彻底停止当前音视频并释放 AVPlayerItem，防止旧视频缓冲/回调在后台残留出声。
+    func stopAndUnload() {
+        playbackToken = UUID()
+        shouldResumeAfterLoad = false
+        pendingSeekTime = nil
+        statusCancellable?.cancel()
+        statusCancellable = nil
+        endCancellable?.cancel()
+        endCancellable = nil
+        activeDashLoader = nil
+        isUsingDashStream = false
+        switchedToDurlForAirPlay = false
+        candidateURLs = []
+        candidateIndex = 0
+        loadedKey = nil
+        loadedBVID = nil
+        loadedCID = 0
+        activeBVID = nil
+        activeCID = 0
+        onPlaybackEnded = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        isReadyToPlay = false
+        isActuallyPlaying = false
+        isSwitchingQuality = false
+        currentTime = 0
+        duration = 0
     }
 
     private func configureAudioSession() {
@@ -409,6 +509,43 @@ final class PlayerController: NSObject {
                     self.isReadyToPlay = true
                 }
                 self.isActuallyPlaying = (status == .playing) && self.isReadyToPlay
+            }
+
+        crossPlayerObserver = NotificationCenter.default.addObserver(
+            forName: Self.playbackDidStartNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let senderID = notification.object as? UUID
+            Task { @MainActor [weak self] in
+                guard let self, senderID != self.instanceID else { return }
+                self.pause()
+            }
+        }
+
+        // AirPlay 激活时自动从虚拟 DASH 流切到标准 HTTPS 直连流（durl），断开后切回 DASH
+        externalPlaybackCancellable = player.publisher(for: \.isExternalPlaybackActive)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isExternal in
+                guard let self, let info = self.playInfo else { return }
+                if isExternal, self.isUsingDashStream, !info.candidateURLs.isEmpty {
+                    let resumeTime = self.currentTime
+                    let wasPlaying = self.isPlaying
+                    self.switchedToDurlForAirPlay = true
+                    self.playbackToken = UUID()
+                    self.pendingSeekTime = resumeTime > 0.5 ? resumeTime : nil
+                    self.shouldResumeAfterLoad = wasPlaying
+                    self.startWithCandidates(info.candidateURLs)
+                } else if !isExternal, self.switchedToDurlForAirPlay, let dash = info.dash {
+                    let resumeTime = self.currentTime
+                    let wasPlaying = self.isPlaying
+                    self.switchedToDurlForAirPlay = false
+                    self.playbackToken = UUID()
+                    self.pendingSeekTime = resumeTime > 0.5 ? resumeTime : nil
+                    self.shouldResumeAfterLoad = wasPlaying
+                    self.startDashItem(dash)
+                }
             }
     }
 

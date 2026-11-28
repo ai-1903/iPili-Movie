@@ -59,18 +59,27 @@ struct VideoContextMenu: View {
     }
 }
 
-/// 首页推荐卡片：大封面 + 头像 + 标题 + 元信息。
-/// 长按菜单仅挂载在封面图片区域，确保长按时只有封面悬浮，不让下方文字区域整卡浮起。
-struct VideoCard<MenuContent: View>: View {
-    let video: Video
+/// 通用 Today 风格视频卡片组件（无标题底色：16:9 圆角封面 + 可选头像 + 标题 + 元信息）。
+/// 供 Today 首页推荐（`VideoCard`）与消息页视频卡片共用。
+struct TodayStyleVideoCard<MenuContent: View>: View {
+    let coverURLString: String?
+    let duration: TimeInterval?
+    let title: String
+    var subtitle: String? = nil
+    var avatarURLString: String? = nil
+    var showAvatar: Bool = false
     var sourceBadgeText: String? = nil
+    var attachText: String? = nil
+    var playCount: Int? = nil
+    var danmakuCount: Int? = nil
+    var publishedAt: Date? = nil
     let onTap: () -> Void
     var onTapAuthor: (() -> Void)? = nil
     @ViewBuilder let coverContextMenu: () -> MenuContent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
+            CoverView(assetName: coverURLString, duration: duration)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contextMenu {
                     coverContextMenu()
@@ -78,14 +87,16 @@ struct VideoCard<MenuContent: View>: View {
                 .onTapGesture(perform: onTap)
 
             HStack(alignment: .top, spacing: 10) {
-                if let onTapAuthor, video.owner.mid > 0 {
-                    Button(action: onTapAuthor) {
-                        AvatarView(assetName: video.owner.face, size: 36)
+                if showAvatar {
+                    if let onTapAuthor {
+                        Button(action: onTapAuthor) {
+                            AvatarView(assetName: avatarURLString, size: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("查看 \(subtitle ?? "作者") 主页")
+                    } else {
+                        AvatarView(assetName: avatarURLString, size: 36)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("查看 \(video.owner.name) 主页")
-                } else {
-                    AvatarView(assetName: video.owner.face, size: 36)
                 }
 
                 Button(action: onTap) {
@@ -98,19 +109,32 @@ struct VideoCard<MenuContent: View>: View {
                                 .padding(.vertical, 3)
                                 .background(Color.accentColor.opacity(0.12), in: .capsule)
                         }
-                        Text(video.title)
+                        Text(title)
                             .font(.headline)
                             .foregroundStyle(.primary)
                             .lineLimit(3)
                             .multilineTextAlignment(.leading)
-                        Text(video.owner.name)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        HStack(spacing: 12) {
-                            VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
-                            Text(video.publishedAt, format: .relative(presentation: .named))
-                                .font(.caption).foregroundStyle(.secondary)
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        if let attachText, !attachText.isEmpty {
+                            Text(attachText)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        if let playCount, let danmakuCount {
+                            HStack(spacing: 12) {
+                                VideoStatsView(playCount: playCount, danmakuCount: danmakuCount)
+                                if let publishedAt {
+                                    Text(publishedAt, format: .relative(presentation: .named))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,6 +143,33 @@ struct VideoCard<MenuContent: View>: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// 首页推荐卡片：复用通用 Today 风格视频卡片组件。
+struct VideoCard<MenuContent: View>: View {
+    let video: Video
+    var sourceBadgeText: String? = nil
+    let onTap: () -> Void
+    var onTapAuthor: (() -> Void)? = nil
+    @ViewBuilder let coverContextMenu: () -> MenuContent
+
+    var body: some View {
+        TodayStyleVideoCard(
+            coverURLString: video.pic,
+            duration: TimeInterval(video.duration),
+            title: video.title,
+            subtitle: video.owner.name,
+            avatarURLString: video.owner.face,
+            showAvatar: true,
+            sourceBadgeText: sourceBadgeText,
+            playCount: video.stat.view,
+            danmakuCount: video.stat.danmaku,
+            publishedAt: video.publishedAt,
+            onTap: onTap,
+            onTapAuthor: video.owner.mid > 0 ? onTapAuthor : nil,
+            coverContextMenu: coverContextMenu
+        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(sourceBadgeText.map { "\($0)，" } ?? "")\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
     }

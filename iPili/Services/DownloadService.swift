@@ -119,16 +119,23 @@ actor DownloadService: DownloadsAPI {
         var transfer: UUID?
     }
 
+    private enum SourceMedia: Sendable {
+        case single(URL)
+        case dash(video: DashMediaStream, audio: DashMediaStream?)
+    }
+
     private struct Source: Sendable {
-        let url: URL
+        let media: SourceMedia
         let option: DownloadOption
     }
 
     private let api: SignedInAPI
     private let directory: URL
     private let session: URLSession
+    private let dashSession: URLSession
     private let events: AsyncStream<MediaDownloadDelegate.Event>
     private var records: [UUID: Record] = [:]
+    private var dashTasks: [UUID: Task<Void, Never>] = [:]
     private var observers: [UUID: (mid: Int?, generation: Int, stream: AsyncStream<[DownloadItem]>.Continuation)] = [:]
     private var activeMID: Int?
     private var activeGeneration = -1
@@ -153,6 +160,11 @@ actor DownloadService: DownloadsAPI {
         let delegate = MediaDownloadDelegate(staging: directory.appendingPathComponent("staging"),
                                              continuation: channel.continuation)
         self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        let dashConfig = URLSessionConfiguration.default
+        dashConfig.httpShouldSetCookies = false
+        dashConfig.httpCookieStorage = nil
+        dashConfig.timeoutIntervalForRequest = 30
+        self.dashSession = URLSession(configuration: dashConfig)
         if let data = try? Data(contentsOf: directory.appendingPathComponent("tasks.json")),
            let stored = try? JSONDecoder().decode([UUID: Record].self, from: data) {
             self.records = stored
@@ -235,9 +247,52 @@ actor DownloadService: DownloadsAPI {
     private func removeObserver(_ token: UUID) { observers.removeValue(forKey: token) }
 
     func options(for key: PlaybackKey) async throws -> [DownloadOption] {
+        guard key.cid > 0, key.video.aid > 0 else { throw ServiceError.invalidInput }
         let account = try await api.account.snapshot()
+
+        // 参考 PiliPlus `lib/http/download.dart`：请求 fnval=4048 获取完整 1080P+ / 1080P60 / 4K / HDR 等 DASH 清晰度列表
+        if let data = try? await api.request("/x/player/wbi/playurl", query: [
+            "bvid": key.video.bvid,
+            "cid": String(key.cid),
+            "qn": "127",
+            "fnval": BilibiliDashParser.dashFnval,
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ], signed: true, expectedGeneration: account.generation) {
+            let dash = data["dash"]
+            let allVideos = BilibiliDashParser.parseVideos(from: dash)
+            let compatibleVideos = allVideos.filter(BilibiliDashParser.isAVPlayerCompatibleVideo)
+            let videoPool = compatibleVideos.isEmpty ? allVideos : compatibleVideos
+            if !videoPool.isEmpty {
+                let audios = BilibiliDashParser.parseAudios(from: dash)
+                let bestAudioBandwidth = audios.max(by: { $0.bandwidth < $1.bandwidth })?.bandwidth ?? 0
+                let duration = dash["duration"].double ?? Double(dash["duration"].int ?? 0)
+                let supportFormats = data["support_formats"].items ?? []
+                let acceptQuality = (data["accept_quality"].items ?? []).compactMap(\.int)
+                let acceptDesc = (data["accept_description"].items ?? []).map { $0.text ?? "" }
+
+                let uniqueQNs = Array(Set(videoPool.map(\.id))).sorted(by: >)
+                var options: [DownloadOption] = []
+                for qn in uniqueQNs {
+                    guard let sample = videoPool.first(where: { $0.id == qn }) else { continue }
+                    let formatTitle = supportFormats.first(where: { $0["quality"].int == qn })?["new_description"].text
+                        ?? supportFormats.first(where: { $0["quality"].int == qn })?["display_desc"].text
+                        ?? (acceptQuality.firstIndex(of: qn).flatMap { acceptDesc.indices.contains($0) ? acceptDesc[$0] : nil })
+                        ?? Self.fallbackQualityTitle(for: qn)
+                    let estBytes: Int64? = duration > 0 && sample.bandwidth > 0
+                        ? Int64(Double(sample.bandwidth + bestAudioBandwidth) * duration / 8.0)
+                        : nil
+                    options.append(DownloadOption(quality: qn, title: formatTitle, estimatedBytes: estBytes))
+                }
+                if !options.isEmpty {
+                    return options
+                }
+            }
+        }
+
+        // 回退：传统单文件 MP4 探测
         var options: [DownloadOption] = []
-        // A server may downgrade a request. Only advertise the actual, complete MP4 variants.
         for quality in [80, 64, 32, 16] {
             do {
                 let candidate = try await source(key, quality: quality, generation: account.generation)
@@ -245,6 +300,22 @@ actor DownloadService: DownloadsAPI {
             } catch ServiceError.unavailable { continue }
         }
         return options
+    }
+
+    private static func fallbackQualityTitle(for qn: Int) -> String {
+        switch qn {
+        case 127: return "8K 超高清"
+        case 126: return "杜比视界"
+        case 125: return "HDR 真彩色"
+        case 120: return "4K 超清"
+        case 116: return "1080P60 高帧率"
+        case 112: return "1080P+ 高码率"
+        case 80: return "1080P 高清"
+        case 64: return "720P 高清"
+        case 32: return "480P 清晰"
+        case 16: return "360P 流畅"
+        default: return "\(qn)P"
+        }
     }
 
     func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String? = nil, coverURL: URL? = nil) async throws -> UUID {
@@ -273,6 +344,7 @@ actor DownloadService: DownloadsAPI {
         record.item.phase = .paused
         record.item.progress = nil
         try save(record)
+        dashTasks.removeValue(forKey: id)?.cancel()
         await cancel(transfer)
     }
 
@@ -292,6 +364,7 @@ actor DownloadService: DownloadsAPI {
         do { try persist() }
         catch { records[id] = record; throw error }
         publish()
+        dashTasks.removeValue(forKey: id)?.cancel()
         await cancel(record.transfer)
         do { try FileManager.default.removeItem(at: fileURL(id)) }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {}
@@ -314,16 +387,40 @@ actor DownloadService: DownloadsAPI {
 
     private func source(_ key: PlaybackKey, quality: Int, generation: Int) async throws -> Source {
         guard key.cid > 0, key.video.aid > 0 else { throw ServiceError.invalidInput }
+
+        // 1. 优先请求 DASH（fnval=4048）支持 1080P / 1080P+ / 1080P60 / 4K / HDR 下载
+        if let dashData = try? await api.request("/x/player/wbi/playurl", query: [
+            "bvid": key.video.bvid,
+            "cid": String(key.cid),
+            "qn": String(quality),
+            "fnval": BilibiliDashParser.dashFnval,
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ], signed: true, expectedGeneration: generation),
+           let picked = BilibiliDashParser.selectSource(from: dashData, preferredQuality: quality) {
+            let title = dashData["support_formats"].items?.first(where: { $0["quality"].int == picked.actualQuality })?["new_description"].text
+                ?? Self.fallbackQualityTitle(for: picked.actualQuality)
+            let estBytes: Int64? = picked.source.durationSeconds > 0 && picked.source.video.bandwidth > 0
+                ? Int64(Double(picked.source.video.bandwidth + (picked.source.audio?.bandwidth ?? 0)) * picked.source.durationSeconds / 8.0)
+                : nil
+            return Source(
+                media: .dash(video: picked.source.video, audio: picked.source.audio),
+                option: DownloadOption(quality: picked.actualQuality, title: title, estimatedBytes: estBytes)
+            )
+        }
+
+        // 2. 回退至传统单文件 MP4
         let data = try await api.request("/x/player/wbi/playurl", query: [
             "bvid": key.video.bvid, "cid": String(key.cid), "qn": String(quality), "fnval": "1",
             "platform": "html5", "high_quality": "1", "fourk": "1"
         ], signed: true, expectedGeneration: generation)
         guard let segments = data["durl"].items, segments.count == 1,
               let first = segments.first, let url = first["url"].mediaURL, url.scheme == "https",
-              let quality = data["quality"].int else { throw ServiceError.unavailable }
-        let title = data["support_formats"].items?.first(where: { $0["quality"].int == quality })?["new_description"].text
-        return Source(url: url, option: DownloadOption(quality: quality, title: title ?? String(quality),
-                                                       estimatedBytes: first["size"].integer))
+              let actualQuality = data["quality"].int else { throw ServiceError.unavailable }
+        let title = data["support_formats"].items?.first(where: { $0["quality"].int == actualQuality })?["new_description"].text
+        return Source(media: .single(url), option: DownloadOption(quality: actualQuality, title: title ?? String(actualQuality),
+                                                                  estimatedBytes: first["size"].integer))
     }
 
     private func start(_ id: UUID, generation: Int) async throws {
@@ -335,25 +432,188 @@ actor DownloadService: DownloadsAPI {
         do {
             let source = try await source(record.item.key, quality: record.item.quality, generation: generation)
             guard var current = records[id], current.transfer == transfer else { return }
-            guard source.option.quality == record.item.quality else { throw ServiceError.unavailable }
             if let required = source.option.estimatedBytes,
                let available = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                     .volumeAvailableCapacityForImportantUsage, required > available {
                 throw ServiceError.insufficientStorage
             }
-            var request = URLRequest(url: source.url)
-            request.httpShouldHandleCookies = false
-            for (name, value) in BilibiliConstants.mediaHeaders { request.setValue(value, forHTTPHeaderField: name) }
-            let task = session.downloadTask(with: request)
-            task.taskDescription = transfer.uuidString
-            current.item.phase = .downloading
-            do { try save(current) }
-            catch { task.cancel(); throw error }
-            task.resume()
+            switch source.media {
+            case .single(let url):
+                var request = URLRequest(url: url)
+                request.httpShouldHandleCookies = false
+                for (name, value) in BilibiliConstants.mediaHeaders { request.setValue(value, forHTTPHeaderField: name) }
+                let task = session.downloadTask(with: request)
+                task.taskDescription = transfer.uuidString
+                current.item.phase = .downloading
+                do { try save(current) }
+                catch { task.cancel(); throw error }
+                task.resume()
+
+            case .dash(let videoStream, let audioStream):
+                current.item.phase = .downloading
+                current.item.progress = 0
+                try save(current)
+                dashTasks[id]?.cancel()
+                dashTasks[id] = Task { [weak self] in
+                    await self?.runDashDownload(id: id, transfer: transfer, video: videoStream, audio: audioStream)
+                }
+            }
         } catch {
             fail(id, transfer: transfer)
             throw error
         }
+    }
+
+    /// 下载 DASH 视频轨 + 音频轨，并通过 AVMutableComposition + AVAssetExportPresetPassthrough 无损封装为本地 MP4。
+    private func runDashDownload(id: UUID, transfer: UUID, video: DashMediaStream, audio: DashMediaStream?) async {
+        let stagingDir = directory.appendingPathComponent("staging", isDirectory: true)
+        let videoTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_v.m4s")
+        let audioTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_a.m4s")
+        let muxedTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_muxed.mp4")
+
+        defer {
+            dashTasks.removeValue(forKey: id)
+            try? FileManager.default.removeItem(at: videoTemp)
+            try? FileManager.default.removeItem(at: audioTemp)
+            try? FileManager.default.removeItem(at: muxedTemp)
+        }
+
+        do {
+            try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            let videoWeight = audio != nil ? 0.80 : 0.95
+
+            try await downloadDashTrack(stream: video, destination: videoTemp) { [weak self] frac in
+                await self?.updateProgress(id: id, transfer: transfer, progress: frac * videoWeight)
+            }
+            try Task.checkCancellation()
+
+            if let audio {
+                try await downloadDashTrack(stream: audio, destination: audioTemp) { [weak self] frac in
+                    await self?.updateProgress(id: id, transfer: transfer, progress: videoWeight + frac * 0.15)
+                }
+                try Task.checkCancellation()
+                try await muxTracks(videoURL: videoTemp, audioURL: audioTemp, outputURL: muxedTemp)
+            } else {
+                try FileManager.default.moveItem(at: videoTemp, to: muxedTemp)
+            }
+
+            try Task.checkCancellation()
+            guard var current = records[id], current.transfer == transfer else { return }
+            let target = fileURL(id)
+            if FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.removeItem(at: target)
+            }
+            try FileManager.default.moveItem(at: muxedTemp, to: target)
+            current.transfer = nil
+            current.item.phase = .completed
+            current.item.progress = 1
+            try save(current)
+        } catch is CancellationError {
+            return
+        } catch {
+            fail(id, transfer: transfer)
+        }
+    }
+
+    private func updateProgress(id: UUID, transfer: UUID, progress: Double) {
+        guard var current = records[id], current.transfer == transfer else { return }
+        current.item.progress = min(max(progress, 0), 0.99)
+        records[id] = current
+        publish()
+    }
+
+    private func downloadDashTrack(
+        stream: DashMediaStream,
+        destination: URL,
+        onProgress: @escaping @Sendable (Double) async -> Void
+    ) async throws {
+        var lastError: Error = ServiceError.unavailable
+        for candidateURL in stream.allURLs {
+            do {
+                var request = URLRequest(url: candidateURL)
+                request.httpShouldHandleCookies = false
+                for (name, value) in BilibiliConstants.mediaHeaders {
+                    request.setValue(value, forHTTPHeaderField: name)
+                }
+                let (bytes, response) = try await dashSession.bytes(for: request)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    throw ServiceError.unavailable
+                }
+                let expected = http.expectedContentLength
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                FileManager.default.createFile(atPath: destination.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: destination)
+                defer { try? handle.close() }
+
+                var buffer = Data()
+                buffer.reserveCapacity(256 * 1024)
+                var written: Int64 = 0
+                var lastReported: Double = -0.02
+
+                for try await byte in bytes {
+                    try Task.checkCancellation()
+                    buffer.append(byte)
+                    if buffer.count >= 256 * 1024 {
+                        try handle.write(contentsOf: buffer)
+                        written += Int64(buffer.count)
+                        buffer.removeAll(keepingCapacity: true)
+                        if expected > 0 {
+                            let frac = min(1.0, Double(written) / Double(expected))
+                            if frac - lastReported >= 0.02 {
+                                lastReported = frac
+                                await onProgress(frac)
+                            }
+                        }
+                    }
+                }
+                if !buffer.isEmpty {
+                    try handle.write(contentsOf: buffer)
+                    written += Int64(buffer.count)
+                }
+                guard written > 0 else { throw ServiceError.unavailable }
+                await onProgress(1.0)
+                return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error
+                continue
+            }
+        }
+        throw lastError
+    }
+
+    private func muxTracks(videoURL: URL, audioURL: URL, outputURL: URL) async throws {
+        let composition = AVMutableComposition()
+        let videoAsset = AVURLAsset(url: videoURL)
+        let audioAsset = AVURLAsset(url: audioURL)
+
+        let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
+        guard let srcVideo = videoTracks.first else { throw ServiceError.unavailable }
+        let videoDur = try await videoAsset.load(.duration)
+
+        if let compVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            try compVideo.insertTimeRange(CMTimeRange(start: .zero, duration: videoDur), of: srcVideo, at: .zero)
+        }
+
+        if let srcAudio = try await audioAsset.loadTracks(withMediaType: .audio).first,
+           let compAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            let audioDur = try await audioAsset.load(.duration)
+            let insertDur = CMTimeMinimum(videoDur, audioDur)
+            try compAudio.insertTimeRange(CMTimeRange(start: .zero, duration: insertDur), of: srcAudio, at: .zero)
+        }
+
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try FileManager.default.removeItem(at: outputURL)
+        }
+
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw ServiceError.unavailable
+        }
+        exporter.shouldOptimizeForNetworkUse = true
+        try await exporter.export(to: outputURL, as: .mp4)
     }
 
     private func receive(_ event: MediaDownloadDelegate.Event) async {

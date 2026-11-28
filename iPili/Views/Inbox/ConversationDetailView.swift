@@ -246,58 +246,26 @@ struct ConversationDetailView: View {
             }
 
         case .videoCard(let card):
-            Button {
-                if let bvid = card.bvid, !bvid.isEmpty {
-                    playerRouter.open(bvid: bvid, title: card.title)
-                }
-            } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    ZStack(alignment: .bottomLeading) {
-                        CoverView(assetName: card.coverURL?.absoluteString)
-                            .frame(maxWidth: .infinity)
-                        if card.durationSeconds > 0 {
-                            Text(Format.duration(TimeInterval(card.durationSeconds)))
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(.black.opacity(0.65), in: .rect(cornerRadius: 5))
-                                .padding(8)
-                        }
+            TodayStyleVideoCard(
+                coverURLString: card.coverURL?.absoluteString,
+                duration: card.durationSeconds > 0 ? TimeInterval(card.durationSeconds) : nil,
+                title: card.title,
+                attachText: card.attachText,
+                onTap: {
+                    if let bvid = card.bvid, !bvid.isEmpty {
+                        playerRouter.open(bvid: bvid, title: card.title)
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(card.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .multilineTextAlignment(.leading)
-
-                        if let attach = card.attachText, !attach.isEmpty {
-                            Text(attach)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
-                        }
-                    }
-                    .padding(12)
+                },
+                coverContextMenu: {
+                    videoMessageContextMenu(
+                        bvid: card.bvid,
+                        aid: card.aid,
+                        title: card.title,
+                        coverURL: card.coverURL
+                    )
                 }
-                .frame(maxWidth: 420)
-                .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
-                .clipShape(.rect(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contextMenu {
-                videoMessageContextMenu(
-                    bvid: card.bvid,
-                    aid: card.aid,
-                    title: card.title,
-                    coverURL: card.coverURL
-                )
-            }
+            )
+            .frame(maxWidth: 360)
 
         case .pictureCard(let imageURL, let jumpURL):
             Button {

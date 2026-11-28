@@ -60,6 +60,14 @@ struct PlayerInfoPanel: View {
 
     private var isPGCMode: Bool { onOpenProgram != nil }
 
+    private var isPadLandscape: Bool {
+        #if os(iOS)
+        return isLandscape && UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         ScrollView {
             if isLandscape {
@@ -131,7 +139,7 @@ struct PlayerInfoPanel: View {
                 .frame(width: 180)
             }
 
-            if !isPGCMode && !video.staff.isEmpty {
+            if !isPGCMode {
                 upSection
             }
 
@@ -432,7 +440,19 @@ struct PlayerInfoPanel: View {
                 .accessibilityIdentifier("info.follow")
         }
         .padding(12)
-        .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 14))
+        .background {
+            if isPadLandscape {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+            }
+        }
     }
 
     /// 合作视频单成员块：头像 + 用户名 + 认证标记 + 合作职责胶囊 + 粉丝数 + 独立关注按钮。
@@ -476,7 +496,19 @@ struct PlayerInfoPanel: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 14))
+        .background {
+            if isPadLandscape {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+            }
+        }
     }
 
     private func followPillButton(isFollowing: Bool, action: @escaping () -> Void) -> some View {

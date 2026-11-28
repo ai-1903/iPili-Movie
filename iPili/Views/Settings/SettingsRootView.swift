@@ -350,6 +350,7 @@ private struct PlayerSettingsPage: View {
             Section("播放与后台") {
                 Toggle("进入详情页自动播放", isOn: $settings.preferences.autoplay)
                 Toggle("提前初始化播放器", isOn: $settings.preferences.preInitPlayer)
+                    .disabled(true)
                 NavigationLink {
                     SettingsToggleSubpage(
                         title: "后台播放",
@@ -359,12 +360,14 @@ private struct PlayerSettingsPage: View {
                         Section {
                             Toggle("后台画中画（PiP）", isOn: $settings.preferences.autoPiPOnBackground)
                             Toggle("后台音频服务", isOn: $settings.preferences.enableBackgroundAudioService)
+                                .disabled(true)
                         }
                     }
                 } label: {
                     LabeledContent("后台播放", value: settings.preferences.backgroundPlayback ? "已开启" : "关闭")
                 }
                 Toggle("播放器设置仅对当前生效", isOn: $settings.preferences.tempPlayerConfig)
+                    .disabled(true)
             }
 
             Section("手势与进度控制") {
@@ -413,9 +416,13 @@ private struct PlayerSettingsPage: View {
                 }
 
                 Toggle("左右侧滑动调节亮度/音量", isOn: $settings.preferences.enableSlideVolumeBrightness)
+                    .disabled(true)
                 Toggle("中间滑动进入/退出全屏", isOn: $settings.preferences.enableSlideFullscreen)
+                    .disabled(true)
                 Toggle("全屏手势反向", isOn: $settings.preferences.fullscreenGestureReverse)
+                    .disabled(true)
                 Toggle("启用双指缩小视频", isOn: $settings.preferences.enablePinchResizeVideo)
+                    .disabled(true)
 
                 NavigationLink {
                     SettingsToggleSubpage(
@@ -460,22 +467,22 @@ private struct PlayerSettingsPage: View {
                     LabeledContent("底部进度条展示", value: settings.preferences.bottomProgressBehavior.label)
                 }
 
-                Toggle("自动全屏", isOn: $settings.preferences.autoEnterFullscreen)
-                Toggle("自动退出全屏", isOn: $settings.preferences.autoExitFullscreen)
-                Toggle("全屏显示锁定按钮", isOn: $settings.preferences.showFsLockBtn)
-                Toggle("全屏显示截图按钮", isOn: $settings.preferences.showFsScreenshotBtn)
-                Toggle("全屏显示电池电量", isOn: $settings.preferences.showFsBatteryLevel)
-                Toggle("全屏展示点赞/投币/收藏按钮", isOn: $settings.preferences.showFsActionItems)
-                Toggle("滑动跳转预览视频缩略图", isOn: $settings.preferences.showSeekPreview)
-                Toggle("显示高能进度条", isOn: $settings.preferences.showHighEnergyProgressBar)
-                Toggle("显示同时在看人数", isOn: $settings.preferences.showOnlineWatchingCount)
-                Toggle("默认展开视频简介", isOn: $settings.preferences.alwaysExpandIntro)
-                Toggle("显示视频警告/争议信息", isOn: $settings.preferences.showVideoArgueMsg)
-                Toggle("显示视频分段信息", isOn: $settings.preferences.showVideoChapters)
-                Toggle("显示继续播放分 P 提示", isOn: $settings.preferences.showContinuePlayingPartTip)
-                Toggle("倒序播放从首集开始", isOn: $settings.preferences.reversePlayFromFirst)
-                Toggle("延长播放控件显示时间（30s）", isOn: $settings.preferences.longShowControls)
-                Toggle("竖屏扩大展示", isOn: $settings.preferences.enableVerticalExpand)
+                Toggle("自动全屏", isOn: $settings.preferences.autoEnterFullscreen).disabled(true)
+                Toggle("自动退出全屏", isOn: $settings.preferences.autoExitFullscreen).disabled(true)
+                Toggle("全屏显示锁定按钮", isOn: $settings.preferences.showFsLockBtn).disabled(true)
+                Toggle("全屏显示截图按钮", isOn: $settings.preferences.showFsScreenshotBtn).disabled(true)
+                Toggle("全屏显示电池电量", isOn: $settings.preferences.showFsBatteryLevel).disabled(true)
+                Toggle("全屏展示点赞/投币/收藏按钮", isOn: $settings.preferences.showFsActionItems).disabled(true)
+                Toggle("滑动跳转预览视频缩略图", isOn: $settings.preferences.showSeekPreview).disabled(true)
+                Toggle("显示高能进度条", isOn: $settings.preferences.showHighEnergyProgressBar).disabled(true)
+                Toggle("显示同时在看人数", isOn: $settings.preferences.showOnlineWatchingCount).disabled(true)
+                Toggle("默认展开视频简介", isOn: $settings.preferences.alwaysExpandIntro).disabled(true)
+                Toggle("显示视频警告/争议信息", isOn: $settings.preferences.showVideoArgueMsg).disabled(true)
+                Toggle("显示视频分段信息", isOn: $settings.preferences.showVideoChapters).disabled(true)
+                Toggle("显示继续播放分 P 提示", isOn: $settings.preferences.showContinuePlayingPartTip).disabled(true)
+                Toggle("倒序播放从首集开始", isOn: $settings.preferences.reversePlayFromFirst).disabled(true)
+                Toggle("延长播放控件显示时间（30s）", isOn: $settings.preferences.longShowControls).disabled(true)
+                Toggle("竖屏扩大展示", isOn: $settings.preferences.enableVerticalExpand).disabled(true)
             }
 
             Section("字幕") {
@@ -500,6 +507,7 @@ private struct PlayerSettingsPage: View {
                 }
 
                 Toggle("启用拖拽字幕调整底部边距", isOn: $settings.preferences.enableDragSubtitle)
+                    .disabled(true)
             }
         }
         .navigationTitle("播放器")
@@ -733,11 +741,29 @@ private struct VideoPlaybackSettingsPage: View {
         (80, "流畅", nil),
     ]
 
+    private var deviceDisplayName: String {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #else
+        "Mac"
+        #endif
+    }
+
     var body: some View {
         @Bindable var settings = services.settings
         Form {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("重要信息")
+                        .font(.headline)
+                    Text("iOS 内建的动态软件和硬件系统将协助 \(deviceDisplayName) 以更低能耗播放视频。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+
             Section("画质与音质") {
-                Toggle("开启硬解", isOn: $settings.preferences.enableHardwareDecode)
                 Toggle("免登录 1080P", isOn: $settings.preferences.enableGuest1080P)
 
                 NavigationLink {
@@ -763,18 +789,21 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("蜂窝网络音质", value: audioQualities.first(where: { $0.0 == settings.preferences.cellularAudioQuality })?.1 ?? "\(settings.preferences.cellularAudioQuality)")
                 }
+                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(title: "直播默认画质", options: liveQualities, selection: $settings.preferences.liveQuality)
                 } label: {
                     LabeledContent("直播默认画质", value: liveQualities.first(where: { $0.0 == settings.preferences.liveQuality })?.1 ?? "\(settings.preferences.liveQuality)")
                 }
+                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(title: "蜂窝直播默认画质", options: liveQualities, selection: $settings.preferences.cellularLiveQuality)
                 } label: {
                     LabeledContent("蜂窝直播画质", value: liveQualities.first(where: { $0.0 == settings.preferences.cellularLiveQuality })?.1 ?? "\(settings.preferences.cellularLiveQuality)")
                 }
+                .disabled(true)
             }
 
             Section("编码、CDN 与缓冲") {
@@ -797,16 +826,7 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("蜂窝首选解码格式", value: settings.preferences.cellularPreferredCodec.label)
                 }
-
-                NavigationLink {
-                    SettingsValuePickerPage(
-                        title: "解码设置",
-                        options: DecoderPreference.allCases.map { ($0, $0.label, nil) },
-                        selection: $settings.preferences.preferredDecoder
-                    )
-                } label: {
-                    LabeledContent("解码模式", value: settings.preferences.preferredDecoder.label)
-                }
+                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(
@@ -817,8 +837,10 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("CDN 设置", value: settings.preferences.cdnService)
                 }
+                .disabled(true)
 
                 Toggle("音频不跟随 CDN 设置", isOn: $settings.preferences.disableAudioCDN)
+                    .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(
@@ -829,6 +851,7 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("缓冲大小", value: "\(settings.preferences.bufferSizeMB) MB")
                 }
+                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(
@@ -839,12 +862,14 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("缓冲时长", value: "\(settings.preferences.bufferSeconds) 秒")
                 }
+                .disabled(true)
             }
 
             Section("续播、顺序与跳过") {
                 Toggle("记忆上次播放进度", isOn: $settings.preferences.rememberPlaybackPosition)
                 Toggle("分 P / 合集自动连播", isOn: $settings.preferences.autoPlayNextEpisode)
                 Toggle("空降助手（跳过恰饭/片头片尾）", isOn: $settings.preferences.enableSponsorBlock)
+                    .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(
@@ -855,6 +880,7 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("番剧片头/片尾跳过", value: settings.preferences.pgcSkipType.label)
                 }
+                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(

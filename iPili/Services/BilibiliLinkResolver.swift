@@ -176,7 +176,7 @@ nonisolated enum BilibiliLinkParser {
     }
 }
 
-// MARK: - 剪贴板视频探测控制器（严格限定：冷启动进入 Today 或真正后台恢复至前台且位于 Today）
+// MARK: - 剪贴板视频探测控制器（每个前台周期至多触发一次；冷启动或下拉刷新后旧剪贴板不再保留）
 
 @MainActor
 @Observable
@@ -186,23 +186,38 @@ final class ClipboardVideoMonitor {
     /// 用于驱动 Today 顶部新识别视频的浮现过渡动画。
     var appearanceGeneration: Int = 0
 
+    private static let persistedChangeCountKey = "iPili.clipboard.lastProcessedChangeCount"
+
     @ObservationIgnored private var hasCheckedColdStart = false
     @ObservationIgnored private var didEnterBackground = false
+    /// 本次前台周期是否已经执行过一次剪贴板识别（严格保证一个前台周期至多一次）。
+    @ObservationIgnored private var hasCheckedInCurrentForegroundCycle = false
+    /// 本次回前台时若不在 Today，则记为待补检；首次切回 Today 时触发一次后立即清空。
+    @ObservationIgnored private var pendingCheckOnReturningToToday = false
     @ObservationIgnored private var lastProcessedChangeCount: Int? = nil
     @ObservationIgnored private var lastResolvedBVID: String? = nil
     @ObservationIgnored private var activeTask: Task<Void, Never>? = nil
 
-    /// 供 Today 首次出现时调用：仅触发一次冷启动检测（前台切 Tab 返回 Today 绝不触发）。
+    init() {
+        // 读取跨冷启动持久化的已处理 changeCount，保证关后台冷启动后旧剪贴板内容不会再次滞留显示
+        if UserDefaults.standard.object(forKey: Self.persistedChangeCountKey) != nil {
+            lastProcessedChangeCount = UserDefaults.standard.integer(forKey: Self.persistedChangeCountKey)
+        }
+    }
+
+    /// 供 Today 首次出现时调用：仅触发一次冷启动检测。
     func handleTodayColdStartIfNeeded(repository: any VideoRepository) {
         guard !hasCheckedColdStart else { return }
         hasCheckedColdStart = true
+        hasCheckedInCurrentForegroundCycle = true
+        pendingCheckOnReturningToToday = false
         triggerClipboardCheck(repository: repository)
     }
 
     /// 监听全局 `scenePhase` 变迁：
-    /// - 仅在真正进入 `.background` 后重新回到 `.active`，且当前正处于 Today 页面时才触发一次读取；
-    /// - 短暂 `.inactive`（通知中心/控制中心/权限弹窗）不设置 `didEnterBackground`，因此绝不误触发；
-    /// - 回到前台时若不在 Today，不补触发（避免从其他 Tab 返回首页时触发）。
+    /// - 仅在真正进入 `.background` 后重新回到 `.active` 时开启新的前台周期；
+    /// - 若回前台时已在 Today，立即触发本周期唯一一次识别；
+    /// - 若回前台时不在 Today，则记为待补检，待本周期内首次返回 Today 时触发（一个前台周期仍至多一次）。
     func handleScenePhaseChange(
         _ newPhase: ScenePhase,
         isCurrentlyOnToday: Bool,
@@ -214,8 +229,13 @@ final class ClipboardVideoMonitor {
         case .active:
             guard didEnterBackground else { return }
             didEnterBackground = false
+            hasCheckedInCurrentForegroundCycle = false
             if isCurrentlyOnToday {
+                pendingCheckOnReturningToToday = false
+                hasCheckedInCurrentForegroundCycle = true
                 triggerClipboardCheck(repository: repository)
+            } else {
+                pendingCheckOnReturningToToday = true
             }
         case .inactive:
             break
@@ -224,10 +244,36 @@ final class ClipboardVideoMonitor {
         }
     }
 
+    /// 供 RootView 在用户切回 Today 或关闭播放器回到 Today 时调用：
+    /// 若本次前台周期尚未识别且存在待补检标记，则触发本周期唯一一次剪贴板识别。
+    func handleReturnedToTodayIfNeeded(repository: any VideoRepository) {
+        guard pendingCheckOnReturningToToday, !hasCheckedInCurrentForegroundCycle else { return }
+        pendingCheckOnReturningToToday = false
+        hasCheckedInCurrentForegroundCycle = true
+        triggerClipboardCheck(repository: repository)
+    }
+
+    /// 首页下拉刷新时将已识别的剪贴板卡片一并刷新走，不再始终保留。
+    func clearOnRefresh() {
+        activeTask?.cancel()
+        activeTask = nil
+        lastResolvedBVID = nil
+        if detectedVideo != nil {
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.3)) {
+                detectedVideo = nil
+            }
+        }
+    }
+
     func dismissDetectedVideo() {
         withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.35)) {
             detectedVideo = nil
         }
+    }
+
+    private func recordProcessedChangeCount(_ count: Int) {
+        lastProcessedChangeCount = count
+        UserDefaults.standard.set(count, forKey: Self.persistedChangeCountKey)
     }
 
     private func triggerClipboardCheck(repository: any VideoRepository) {
@@ -238,12 +284,12 @@ final class ClipboardVideoMonitor {
             return
         }
         guard pasteboard.hasStrings else {
-            lastProcessedChangeCount = currentCount
+            recordProcessedChangeCount(currentCount)
             return
         }
         // 仅在真正满足触发条件且剪贴板有变化时读取一次字符串
         let rawText = pasteboard.string
-        lastProcessedChangeCount = currentCount
+        recordProcessedChangeCount(currentCount)
         #elseif os(macOS)
         let pasteboard = NSPasteboard.general
         let currentCount = pasteboard.changeCount
@@ -251,7 +297,7 @@ final class ClipboardVideoMonitor {
             return
         }
         let rawText = pasteboard.string(forType: .string)
-        lastProcessedChangeCount = currentCount
+        recordProcessedChangeCount(currentCount)
         #else
         let rawText: String? = nil
         #endif

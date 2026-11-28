@@ -88,6 +88,7 @@
         "INFOPLIST_FILE": "AppInfo.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "iPili 视频",
         "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍摄照片并附加到评论或提取图片中的文本",
+        "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "用于将视频封面与图片保存到系统相册",
         "INFOPLIST_KEY_NSPhotoLibraryUsageDescription": "用于创建和更新 iPili 相册。选择有限访问即可保存图片",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",

@@ -26,6 +26,15 @@ struct InboxView: View {
     @State private var pendingDelete: Conversation?
     @State private var showBatchDeleteConfirm = false
     @State private var showReadAllConfirm = false
+    @State private var selectedPadConversation: Conversation? = nil
+
+    private var isPadSplitLayout: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
 
     private var filteredConversations: [Conversation] {
         let base = isFilteringSystem ? conversations.filter(\.isOfficial) : conversations
@@ -56,59 +65,8 @@ struct InboxView: View {
     }
 
     var body: some View {
-        LoadableContent(state: state, retry: { Task { await loadInitial() } }) { _ in
-            List(selection: $selectedIDs) {
-                if !pinnedConversations.isEmpty {
-                    Section {
-                        pinnedGrid
-                            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 12, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                    .selectionDisabled(true)
-                }
-
-                if regularConversations.isEmpty && pinnedConversations.isEmpty && !isFilteringSystem {
-                    ContentUnavailableView(
-                        "暂无私信消息",
-                        systemImage: "tray",
-                        description: Text("收到私信后会显示在这里")
-                    )
-                    .listRowSeparator(.hidden)
-                    .selectionDisabled(true)
-                } else if isFilteringSystem {
-                    // 系统消息模式：系统通知整合为一个独立会话入口，官号会话统一归入「系统消息」分组
-                    Section("系统消息") {
-                        systemNotificationConsolidatedRow
-                            .selectionDisabled(true)
-
-                        ForEach(regularConversations) { item in
-                            conversationListItem(item)
-                        }
-                    }
-                } else {
-                    ForEach(regularConversations) { item in
-                        conversationListItem(item)
-                    }
-                }
-
-                if isLoadingMore {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                        Spacer()
-                    }
-                    .listRowSeparator(.hidden)
-                    .selectionDisabled(true)
-                }
-            }
-            .listStyle(.plain)
-            .contentMargins(.top, 0, for: .scrollContent)
-            #if os(iOS)
-            .environment(\.editMode, $editMode)
-            #endif
-        }
-        .navigationTitle(isFilteringSystem ? "系统消息" : "消息")
+        inboxRootContent
+            .navigationTitle(isFilteringSystem ? "系统消息" : "消息")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
@@ -303,6 +261,115 @@ struct InboxView: View {
             }
     }
 
+    // MARK: - 根视图（iPadOS 恒定双栏 / iPhone 单栏列表）
+
+    @ViewBuilder
+    private var inboxRootContent: some View {
+        if isPadSplitLayout {
+            padSplitContent
+        } else {
+            inboxListContent
+        }
+    }
+
+    private var padSplitContent: some View {
+        GeometryReader { geo in
+            let leftWidth = min(330, max(260, geo.size.width * 0.35))
+            HStack(spacing: 0) {
+                inboxListContent
+                    .frame(width: leftWidth)
+
+                Divider()
+
+                padDetailPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var padDetailPane: some View {
+        if let active = selectedPadConversation {
+            ConversationDetailView(conversation: active) { _ in
+                if let idx = conversations.firstIndex(where: { $0.id == active.id }) {
+                    conversations[idx].unread = 0
+                }
+            }
+            .id(active.id)
+        } else {
+            ContentUnavailableView(
+                "选择一个会话",
+                systemImage: "bubble.left.and.bubble.right",
+                description: Text("在左侧列表中选择聊天对象即可查看消息")
+            )
+        }
+    }
+
+    // MARK: - 左侧会话列表内容（iPadOS 与 iPhone 共用）
+
+    private var inboxListContent: some View {
+        LoadableContent(state: state, retry: { Task { await loadInitial() } }) { _ in
+            List(selection: $selectedIDs) {
+                if !pinnedConversations.isEmpty {
+                    Section {
+                        pinnedGrid
+                            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 12, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                    .selectionDisabled(true)
+                }
+
+                if regularConversations.isEmpty && pinnedConversations.isEmpty && !isFilteringSystem {
+                    ContentUnavailableView(
+                        "暂无私信消息",
+                        systemImage: "tray",
+                        description: Text("收到私信后会显示在这里")
+                    )
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled(true)
+                } else if isFilteringSystem {
+                    // 系统消息模式：系统通知整合为一个独立会话入口，官号会话统一归入「系统消息」分组
+                    Section("系统消息") {
+                        systemNotificationConsolidatedRow
+                            .selectionDisabled(true)
+
+                        ForEach(regularConversations) { item in
+                            conversationListItem(item)
+                        }
+                    }
+                } else {
+                    ForEach(regularConversations) { item in
+                        conversationListItem(item)
+                    }
+                }
+
+                if isLoadingMore {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled(true)
+                }
+            }
+            .listStyle(.plain)
+            .contentMargins(.top, 0, for: .scrollContent)
+            #if os(iOS)
+            .environment(\.editMode, $editMode)
+            #endif
+        }
+    }
+
+    private func openConversation(_ item: Conversation) {
+        if isPadSplitLayout {
+            selectedPadConversation = item
+        } else {
+            onNavigate(.conversation(item))
+        }
+    }
+
     // MARK: - 顶部三列置顶大头像网格（带晕影与右上 45° 带描边蓝点）
 
     private var pinnedGrid: some View {
@@ -315,7 +382,7 @@ struct InboxView: View {
             ForEach(pinnedConversations) { item in
                 Button {
                     if !isSelecting {
-                        onNavigate(.conversation(item))
+                        openConversation(item)
                     }
                 } label: {
                     PinnedAvatarTile(conversation: item)
@@ -343,9 +410,10 @@ struct InboxView: View {
     // MARK: - 消息列表单行（圆形头像 + 左侧未读蓝点 + 特别关注黄色胶囊）
 
     private func conversationRow(_ item: Conversation) -> some View {
-        Button {
+        let isPadSelected = isPadSplitLayout && selectedPadConversation?.id == item.id
+        return Button {
             if !isSelecting {
-                onNavigate(.conversation(item))
+                openConversation(item)
             }
         } label: {
             HStack(spacing: 12) {
@@ -394,13 +462,18 @@ struct InboxView: View {
                     }
                 }
 
-                if !isSelecting {
+                if !isSelecting && !isPadSplitLayout {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
             }
             .padding(.vertical, 4)
+            .padding(.horizontal, isPadSelected ? 6 : 0)
+            .background(
+                isPadSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+                in: .rect(cornerRadius: 10, style: .continuous)
+            )
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -498,6 +571,9 @@ struct InboxView: View {
             conversations = page.items
             nextCursor = page.next
             state = .loaded(conversations)
+            if isPadSplitLayout && selectedPadConversation == nil {
+                selectedPadConversation = conversations.first(where: { !$0.isPinned }) ?? conversations.first
+            }
             await uiState.refreshUnread(using: services)
         } catch {
             state = .failed
