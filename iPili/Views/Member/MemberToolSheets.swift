@@ -79,7 +79,7 @@ struct MemberSearchView: View {
         }
         .navigationTitle("搜索 \(username)")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .searchable(text: $query, prompt: "搜索视频或动态")
         .onSubmit(of: .search) {
@@ -317,7 +317,7 @@ struct MemberWebArchiveView: View {
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
                                     .background(
-                                        selectedTID == tag.tid ? Color.accentColor : Color(.secondarySystemFill),
+                                        selectedTID == tag.tid ? Color.accentColor : Color.platformSecondaryFill,
                                         in: .capsule
                                     )
                             }
@@ -384,10 +384,10 @@ struct MemberWebArchiveView: View {
         }
         .navigationTitle("\(username) 的网页投稿")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .adaptiveTrailing) {
                 Menu {
                     ForEach(WebArchiveOrder.allCases) { order in
                         Button {
@@ -540,7 +540,7 @@ struct MemberReportSheet: View {
             }
             .navigationTitle("举报 UP 主")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -640,11 +640,11 @@ struct MemberFollowGroupSheet: View {
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .platformInsetGroupedListStyle()
             }
             .navigationTitle("设置关注分组")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -780,7 +780,7 @@ struct MemberGuardListSheet: View {
             }
             .navigationTitle("大航海舰队（\(totalCount)）")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -872,7 +872,7 @@ struct MemberUpowerRankSheet: View {
             }
             .navigationTitle("充电排行榜（\(totalCount)）")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -948,7 +948,7 @@ struct MemberReserveSheet: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(item.isFollow ? Color(.secondarySystemFill) : Color.accentColor)
+                        .tint(item.isFollow ? Color.platformSecondaryFill : Color.accentColor)
                         .foregroundStyle(item.isFollow ? Color.secondary : Color.white)
                         .disabled(busySIDs.contains(item.sid))
                     }
@@ -958,7 +958,7 @@ struct MemberReserveSheet: View {
             .listStyle(.plain)
             .navigationTitle("TA 的预约")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .sheet(item: $safariURL) { url in
                 SafariSheetView(url: url).ignoresSafeArea()
             }
@@ -1013,7 +1013,7 @@ struct MemberAudioPlayerSheet: View {
         NavigationStack {
             VStack(spacing: 20) {
                 BilibiliImage(source: audio.coverURL?.absoluteString) {
-                    RoundedRectangle(cornerRadius: 18).fill(Color(.secondarySystemFill))
+                    RoundedRectangle(cornerRadius: 18).fill(Color.platformSecondaryFill)
                 }
                 .frame(width: 200, height: 200)
                 .clipShape(.rect(cornerRadius: 18, style: .continuous))
@@ -1053,7 +1053,7 @@ struct MemberAudioPlayerSheet: View {
             .padding(.top, 24)
             .navigationTitle("音频播放")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .sheet(isPresented: $showSafari) {
                 if let url = URL(string: "https://www.bilibili.com/audio/au\(audio.id)") {
                     SafariSheetView(url: url).ignoresSafeArea()

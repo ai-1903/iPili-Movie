@@ -145,6 +145,8 @@ struct DynamicsView: View {
                             }
                         }
                         .padding(.bottom, 8)
+                        .frame(maxWidth: DeviceLayoutMode.isPadOrMac ? 740 : .infinity)
+                        .frame(maxWidth: .infinity)
 
                         Divider()
 
@@ -217,7 +219,7 @@ struct DynamicsView: View {
             .adaptiveRootTitleDisplayMode(compactDefault: .inline)
             #endif
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .adaptiveTrailing) {
                     Button {
                         uiState.requireLogin(services: services) {
                             showFilterSheet = true
@@ -231,10 +233,12 @@ struct DynamicsView: View {
                     .accessibilityLabel("筛选关注的 UP 或订阅的番")
                     .accessibilityIdentifier("toolbar.dynamicsFilter")
                 }
+                #if !os(macOS)
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountToolbarButton()
                 }
+                #endif
             }
             .sheet(isPresented: $showFilterSheet) {
                 DynamicsFilterSheet(activeFilter: $activeFilter)
@@ -515,11 +519,11 @@ struct DynamicXPostRow: View {
                             .padding(10)
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14, style: .continuous))
+                .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 14, style: .continuous))
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                        .strokeBorder(Color.platformSeparator.opacity(0.35), lineWidth: 0.5)
                 }
             }
             .buttonStyle(.plain)
@@ -544,11 +548,11 @@ struct DynamicXPostRow: View {
                         .padding(10)
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14, style: .continuous))
+                .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 14, style: .continuous))
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                        .strokeBorder(Color.platformSeparator.opacity(0.35), lineWidth: 0.5)
                 }
             }
             .buttonStyle(.plain)
@@ -577,7 +581,7 @@ struct DynamicXPostRow: View {
                     Spacer()
                 }
                 .padding(10)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12, style: .continuous))
+                .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -593,12 +597,12 @@ struct DynamicXPostRow: View {
                     onTapImages?(urls, idx)
                 } label: {
                     // 使用 Color.clear 约束严格容器宽度 + overlay 裁切，彻底避免图片超出屏幕右侧
-                    Color(.tertiarySystemFill)
+                    Color.platformTertiaryFill
                         .frame(maxWidth: .infinity)
                         .frame(height: cellHeight)
                         .overlay {
                             BilibiliImage(source: url.absoluteString) {
-                                Color(.tertiarySystemFill)
+                                Color.platformTertiaryFill
                             }
                             .scaledToFill()
                         }
@@ -635,10 +639,10 @@ struct DynamicXPostRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground).opacity(0.65), in: .rect(cornerRadius: 14, style: .continuous))
+        .background(Color.platformGroupedBackground.opacity(0.65), in: .rect(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(.separator).opacity(0.45), lineWidth: 0.75)
+                .strokeBorder(Color.platformSeparator.opacity(0.45), lineWidth: 0.75)
         }
     }
 }
@@ -730,7 +734,7 @@ private struct DynamicsFilterSheet: View {
                                 } label: {
                                     HStack(spacing: 12) {
                                         BilibiliImage(source: item.cover?.absoluteString) {
-                                            RoundedRectangle(cornerRadius: 6).fill(Color(.tertiarySystemFill))
+                                            RoundedRectangle(cornerRadius: 6).fill(Color.platformTertiaryFill)
                                         }
                                         .frame(width: 34, height: 46)
                                         .clipShape(.rect(cornerRadius: 6, style: .continuous))
@@ -766,12 +770,14 @@ private struct DynamicsFilterSheet: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .platformInsetGroupedListStyle()
             .navigationTitle("筛选动态")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜索已关注的 UP 或已订阅的番")
             .scrollDismissesKeyboard(.immediately)
+            #else
+            .searchable(text: $searchText, prompt: "搜索已关注的 UP 或已订阅的番")
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -920,7 +926,7 @@ private struct DynamicDetailSheet: View {
                                                             lightboxPayload = ImageLightboxPayload(urls: reply.content.pictures, initialIndex: idx)
                                                         } label: {
                                                             BilibiliImage(source: url.absoluteString) {
-                                                                Color(.tertiarySystemFill)
+                                                                Color.platformTertiaryFill
                                                             }
                                                             .frame(width: 84, height: 84)
                                                             .clipped()
@@ -951,6 +957,7 @@ private struct DynamicDetailSheet: View {
                     .padding(.bottom, 76)
                 }
 
+                #if !os(macOS)
                 if commentOID != nil {
                     Button {
                         showRootReplySheet = true
@@ -965,6 +972,7 @@ private struct DynamicDetailSheet: View {
                     .padding(.trailing, 18)
                     .padding(.bottom, 18)
                 }
+                #endif
             }
             .navigationTitle("动态详情")
             #if os(iOS)
@@ -975,6 +983,7 @@ private struct DynamicDetailSheet: View {
                     Button(role: .close) { dismiss() }
                 }
             }
+            #if !os(macOS)
             .sheet(item: $selectedRootReply) { root in
                 if let oid = commentOID {
                     ReplyDetailSheet(
@@ -1005,6 +1014,7 @@ private struct DynamicDetailSheet: View {
                     )
                 }
             }
+            #endif
             .imageLightbox(item: $lightboxPayload)
             .navigationDestination(item: $selectedMember) { route in
                 MemberSpaceView(
@@ -1119,9 +1129,13 @@ struct CreatorDynamicsView: View {
         .sheet(item: $selectedPostForDetail) { post in
             DynamicDetailSheet(post: post)
         }
+        #if os(iOS)
         .fullScreenCover(item: $lightboxPayload) { payload in
             ImageLightboxView(payload: payload)
         }
+        #else
+        .imageLightbox(item: $lightboxPayload)
+        #endif
         .task(id: mid) { await load() }    }
 
     private func openFromAccountSheet(_ action: @escaping () -> Void) {

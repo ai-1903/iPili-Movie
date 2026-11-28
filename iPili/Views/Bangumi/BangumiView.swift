@@ -73,6 +73,10 @@ struct BangumiView: View {
                             }
                         }
                         .padding(.vertical, 12)
+                        #if os(macOS)
+                        .frame(maxWidth: 1920)
+                        .frame(maxWidth: .infinity)
+                        #endif
                     }
                     .refreshable { await loadAll(showSpinner: false) }
                 }
@@ -80,12 +84,12 @@ struct BangumiView: View {
             .navigationTitle("番剧")
             #if os(iOS)
             .adaptiveRootTitleDisplayMode(compactDefault: .large)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountToolbarButton()
                 }
             }
+            #endif
             .navigationDestination(for: BangumiRoute.self) { route in
                 switch route {
                 case .section(let payload):
@@ -230,7 +234,7 @@ private struct BangumiPosterCard: View {
         ZStack(alignment: .topTrailing) {
             BilibiliImage(source: item.cover?.absoluteString) {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(.secondarySystemFill))
+                    .fill(Color.platformSecondaryFill)
                     .overlay {
                         Image(systemName: "movieclapper")
                             .font(.title2)
@@ -284,7 +288,7 @@ struct BangumiSectionListView: View {
                         HStack(spacing: 14) {
                             BilibiliImage(source: item.cover?.absoluteString) {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color(.secondarySystemFill))
+                                    .fill(Color.platformSecondaryFill)
                             }
                             .frame(width: 58, height: 84)
                             .clipped()

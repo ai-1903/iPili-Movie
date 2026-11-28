@@ -148,7 +148,7 @@ struct SettingsRootView: View {
         }
         .navigationTitle("设置")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         .searchable(text: $searchText, prompt: "搜索设置")
         .toolbar {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -248,7 +248,7 @@ private struct GeneralSettingsPage: View {
         }
         .navigationTitle("通用")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -334,7 +334,7 @@ private struct RecommendSettingsPage: View {
         }
         .navigationTitle("推荐")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -504,7 +504,7 @@ private struct PlayerSettingsPage: View {
         }
         .navigationTitle("播放器")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -527,7 +527,7 @@ private struct SearchSettingsPage: View {
         }
         .navigationTitle("搜索")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -591,7 +591,7 @@ struct DanmakuSettingsPage: View {
         }
         .navigationTitle("弹幕设置")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 
@@ -697,7 +697,7 @@ private struct CommentsSettingsPage: View {
         }
         .navigationTitle("评论")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -879,7 +879,7 @@ private struct VideoPlaybackSettingsPage: View {
         }
         .navigationTitle("视频播放")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -954,7 +954,7 @@ private struct BlocklistSettingsPage: View {
         }
         .navigationTitle("黑名单")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .task {
             await loadBlockedUsers()
@@ -1032,7 +1032,7 @@ private struct AppearanceSettingsPage: View {
         }
         .navigationTitle("外观")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -1094,7 +1094,7 @@ private struct PersonalizationSettingsPage: View {
         }
         .navigationTitle("个性化")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 
@@ -1163,7 +1163,7 @@ private struct SyncSettingsPage: View {
         }
         .navigationTitle("同步")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 
@@ -1239,7 +1239,7 @@ private struct MessagesSettingsPage: View {
         }
         .navigationTitle("消息")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -1295,7 +1295,7 @@ private struct AdvancedSettingsPage: View {
         }
         .navigationTitle("高级选项")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }

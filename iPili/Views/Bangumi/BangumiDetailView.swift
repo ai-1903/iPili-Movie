@@ -115,7 +115,7 @@ struct BangumiDetailView: View {
             }
             if let season = activeSeason,
                let shareURL = URL(string: "https://www.bilibili.com/bangumi/play/ss\(season.summary.id)") {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .adaptiveTrailing) {
                     ShareLink(item: shareURL, subject: Text(season.summary.title)) {
                         Image(systemName: "square.and.arrow.up")
                     }
@@ -300,6 +300,9 @@ struct BangumiDetailView: View {
                 }
             }
             .padding(.bottom, 16)
+            #if os(macOS)
+            .frame(maxWidth: 760)
+            #endif
         }
     }
 

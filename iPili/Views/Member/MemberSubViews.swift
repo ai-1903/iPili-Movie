@@ -146,7 +146,9 @@ struct MemberVideoGridCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        #if !os(macOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+        #endif
         .contextMenu {
             VideoContextMenu(
                 video: videoModel,
@@ -459,10 +461,10 @@ struct MemberSeasonSeriesDetailView: View {
         }
         .navigationTitle(item.name)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .adaptiveTrailing) {
                 Button {
                     sortAsc.toggle()
                 } label: {
@@ -724,7 +726,7 @@ struct MemberCoinLikeArchiveListView: View {
         }
         .navigationTitle(mode.title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .sheet(item: $favoriteTarget) { key in
             FavoriteFoldersSheet(videoKey: key, services: services) { _ in

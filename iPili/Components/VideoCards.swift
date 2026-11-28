@@ -71,7 +71,9 @@ struct VideoCard<MenuContent: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
+                #if !os(macOS)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                #endif
                 .contextMenu {
                     coverContextMenu()
                 }

@@ -323,7 +323,6 @@ nonisolated struct ReplyVideoReferences {
     }
 }
 
-#if !os(macOS)
 struct ReplyRichContentView: View {
     let content: ReplyContent
     let emoteSize: CGFloat
@@ -389,7 +388,20 @@ private struct ReplyVideoReferenceRow: View {
                         router?.open(video)
                     }
                 } label: {
+                    #if os(macOS)
+                    LibraryMediaRow(
+                        title: video.title,
+                        subtitle: video.owner.name,
+                        detail: nil,
+                        coverURL: video.pic.flatMap(URL.init(string:)),
+                        duration: video.duration,
+                        isPlayable: true
+                    )
+                    .padding(8)
+                    .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
+                    #else
                     RelatedVideoRow(video: video)
+                    #endif
                 }
                 .buttonStyle(.plain)
             case .empty:
@@ -437,4 +449,3 @@ private struct ReplyVideoReferenceRow: View {
         }
     }
 }
-#endif

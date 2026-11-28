@@ -97,7 +97,7 @@ struct SettingsValuePickerPage<Value: Hashable>: View {
         }
         .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -141,7 +141,7 @@ struct SettingsToggleSubpage<Content: View>: View {
         }
         .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
     }
 }
@@ -238,11 +238,11 @@ struct BlockRuleListView: View {
         }
         .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         .environment(\.editMode, $editMode)
         .toolbar {
             if editMode == .active {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .adaptiveLeading) {
                     Button(role: .confirm) {
                         selection.removeAll()
                         editMode = .inactive
@@ -261,7 +261,7 @@ struct BlockRuleListView: View {
                     .disabled(selection.isEmpty)
                 }
             } else {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .adaptiveTrailing) {
                     NavigationLink {
                         BlockRuleEditorPage(kind: kind, existing: nil)
                     } label: {
@@ -359,7 +359,7 @@ struct BlockRuleEditorPage: View {
         }
         .navigationTitle(existing == nil ? "添加规则" : "编辑规则")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -396,7 +396,7 @@ private struct NewRuleFolderPage: View {
         }
         .navigationTitle("新建文件夹")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -531,11 +531,11 @@ struct DanmakuBlocklistManagerView: View {
         }
         .navigationTitle("弹幕屏蔽词管理")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         .environment(\.editMode, $editMode)
         .toolbar {
             if editMode == .active {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .adaptiveLeading) {
                     Button(role: .confirm) {
                         selection.removeAll()
                         editMode = .inactive
@@ -554,7 +554,7 @@ struct DanmakuBlocklistManagerView: View {
                     .disabled(selection.isEmpty)
                 }
             } else {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .adaptiveTrailing) {
                     NavigationLink {
                         DanmakuRuleEditorPage(tab: selectedTab, existing: nil)
                     } label: {
@@ -681,7 +681,7 @@ private struct DanmakuRuleEditorPage: View {
         }
         .navigationTitle(existing == nil ? "添加\(tab.label)屏蔽" : "编辑\(tab.label)屏蔽")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

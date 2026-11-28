@@ -88,7 +88,7 @@ struct ConversationDetailView: View {
         #endif
         .toolbar {
             if !conversation.isOfficial && conversation.id.mid > 0 {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .adaptiveTrailing) {
                     Button {
                         selectedMember = MemberSpaceRoute(
                             mid: conversation.id.mid,
@@ -123,9 +123,13 @@ struct ConversationDetailView: View {
                 .presentationDetents([.height(340), .medium])
                 .presentationDragIndicator(.visible)
         }
+        #if os(iOS)
         .fullScreenCover(item: $lightboxPayload) { payload in
             ImageLightboxView(payload: payload)
         }
+        #else
+        .imageLightbox(item: $lightboxPayload)
+        #endif
         .task(id: conversation.id) {
             await loadLatest()
         }
@@ -183,7 +187,7 @@ struct ConversationDetailView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(
-                        message.isIncoming ? Color(.secondarySystemFill) : Color.accentColor,
+                        message.isIncoming ? Color.platformSecondaryFill : Color.accentColor,
                         in: .rect(cornerRadius: 18, style: .continuous)
                     )
 
@@ -208,7 +212,7 @@ struct ConversationDetailView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 14))
+                        .background(Color.platformTertiaryFill, in: .rect(cornerRadius: 14))
 
                 default:
                     EmptyView()
@@ -279,17 +283,19 @@ struct ConversationDetailView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
+                                .background(Color.platformTertiaryFill, in: .rect(cornerRadius: 8))
                         }
                     }
                     .padding(12)
                 }
                 .frame(maxWidth: 420)
-                .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
+                .background(Color.platformNoticeBackground, in: .rect(cornerRadius: 16, style: .continuous))
                 .clipShape(.rect(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
+            #if !os(macOS)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+            #endif
             .contextMenu {
                 videoMessageContextMenu(
                     bvid: card.bvid,
@@ -307,7 +313,7 @@ struct ConversationDetailView: View {
             } label: {
                 BilibiliImage(source: imageURL.absoluteString) {
                     RoundedRectangle(cornerRadius: 14)
-                        .fill(Color(.secondarySystemFill))
+                        .fill(Color.platformSecondaryFill)
                         .frame(height: 180)
                         .overlay { ProgressView() }
                 }
@@ -357,7 +363,9 @@ struct ConversationDetailView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    #if !os(macOS)
                     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    #endif
                     .contextMenu {
                         if let bvid = item.bvid, !bvid.isEmpty {
                             videoMessageContextMenu(
@@ -372,7 +380,7 @@ struct ConversationDetailView: View {
             }
             .padding(14)
             .frame(maxWidth: 420, alignment: .leading)
-            .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
+            .background(Color.platformNoticeBackground, in: .rect(cornerRadius: 16, style: .continuous))
 
         default:
             EmptyView()
@@ -410,12 +418,14 @@ struct ConversationDetailView: View {
             .frame(maxWidth: 236, alignment: .leading)
             .padding(10)
             .background(
-                incoming ? Color(.secondarySystemFill) : Color.accentColor,
+                incoming ? Color.platformSecondaryFill : Color.accentColor,
                 in: .rect(cornerRadius: 16, style: .continuous)
             )
         }
         .buttonStyle(.plain)
+        #if !os(macOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        #endif
         .contextMenu {
             if (card.bvid?.isEmpty == false) || (card.aid ?? 0) > 0 {
                 videoMessageContextMenu(
@@ -605,7 +615,7 @@ struct ConversationDetailView: View {
             }
             .navigationTitle("表情")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

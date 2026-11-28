@@ -66,7 +66,7 @@ struct GeetestWebSheet: View {
                 .buttonStyle(.borderedProminent)
             Button("关闭") { dismiss() }
         }
-        .background(Color(.systemBackground))
+        .background(Color.platformContentBackground)
     }
 
     private func retry() {

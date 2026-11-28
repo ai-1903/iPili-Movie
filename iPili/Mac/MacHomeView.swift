@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct MacHomeView: View {
-    let isActive: Bool
+    let refreshRequest: Int
 
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
@@ -12,14 +12,19 @@ struct MacHomeView: View {
     @State private var isLoading = false
     @State private var pageFailed = false
 
+    private let gridColumns = [
+        GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22, alignment: .top)
+    ]
+
     var body: some View {
         ScrollView {
             LoadableContent(state: state, retry: { Task { await load(refresh: true) } }) { videos in
                 let visible = videos.filter { !services.settings.blocks($0.owner.name, in: .creators) }
                 if visible.isEmpty {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle")
+                        .padding(.vertical, 80)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 22)], spacing: 28) {
+                    LazyVGrid(columns: gridColumns, spacing: 28) {
                         ForEach(visible) { video in
                             MacVideoLink(video: video)
                         }
@@ -34,22 +39,19 @@ struct MacHomeView: View {
                     .padding(.top, 24)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 1440)
+            .padding(.horizontal, 28)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 1920)
             .frame(maxWidth: .infinity)
-        }
-        .toolbar {
-            if isActive {
-                Button("刷新推荐", systemImage: "arrow.clockwise") {
-                    Task { await load(refresh: true) }
-                }
-                .disabled(isLoading)
-            }
         }
         .task {
             if page == 0 {
                 await load(refresh: true)
             }
+        }
+        .onChange(of: refreshRequest) { _, _ in
+            Task { await load(refresh: true) }
         }
     }
 

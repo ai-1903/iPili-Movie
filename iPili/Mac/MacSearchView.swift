@@ -24,11 +24,13 @@ struct MacSearchView: View {
                     if videos.isEmpty {
                         ContentUnavailableView.search(text: request.query)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 22)], spacing: 28) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22, alignment: .top)], spacing: 28) {
                             ForEach(videos) { video in
                                 MacVideoLink(video: video)
                             }
                         }
+                        .frame(maxWidth: 1920)
+                        .frame(maxWidth: .infinity)
                     }
                 }
             } else {
@@ -63,6 +65,7 @@ struct MacSearchView: View {
                 }
             }
         }
+        .frame(maxWidth: 760, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

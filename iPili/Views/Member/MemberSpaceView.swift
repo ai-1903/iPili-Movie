@@ -219,7 +219,7 @@ struct MemberSpaceView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemBackground).ignoresSafeArea())
+                .background(Color.platformContentBackground.ignoresSafeArea())
                 .transition(.opacity)
 
             case .failed:
@@ -232,7 +232,7 @@ struct MemberSpaceView: View {
                         .buttonStyle(.borderedProminent)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemBackground).ignoresSafeArea())
+                .background(Color.platformContentBackground.ignoresSafeArea())
                 .transition(.opacity)
 
             case .loaded(let data):
@@ -249,7 +249,7 @@ struct MemberSpaceView: View {
                         .ignoresSafeArea()
                     }
                     .opacity(contentVisible ? 1 : 0)
-                    .background(Color(.systemBackground).ignoresSafeArea())
+                    .background(Color.platformContentBackground.ignoresSafeArea())
                     .onAppear {
                         if !contentVisible {
                             if reduceMotion {
@@ -286,7 +286,7 @@ struct MemberSpaceView: View {
                 }
 
                 // 右上角液态玻璃连体胶囊（搜索 / 私信 / 更多菜单）
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .adaptiveTrailing) {
                     Button {
                         activeDestination = .search(mid: mid, username: displayName)
                     } label: {
@@ -2638,7 +2638,7 @@ private struct OptionalDraggableImageModifier: ViewModifier {
         if let url {
             content.draggable(OriginalImageDragItem(url: url, filename: filename)) {
                 BilibiliImage(source: url.absoluteString) {
-                    RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemFill))
+                    RoundedRectangle(cornerRadius: 12).fill(Color.platformSecondaryFill)
                 }
                 .frame(width: 120, height: 120)
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
@@ -2757,13 +2757,14 @@ private struct MemberDynamicDetailSheet: View {
             }
             .navigationTitle("动态详情")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }
                 }
             }
+            #if !os(macOS)
             .sheet(item: $selectedRootReply) { root in
                 if let oid = commentOID {
                     ReplyDetailSheet(
@@ -2790,9 +2791,14 @@ private struct MemberDynamicDetailSheet: View {
                     )
                 }
             }
+            #endif
+            #if os(iOS)
             .fullScreenCover(item: $lightboxPayload) { payload in
                 ImageLightboxView(payload: payload)
             }
+            #else
+            .imageLightbox(item: $lightboxPayload)
+            #endif
         }
         .presentationDetents([.medium, .large])
         .task {

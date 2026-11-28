@@ -45,4 +45,31 @@ extension Color {
         Color(.systemGray6)
         #endif
     }
+
+    /// 分组页面底色（iOS `systemGroupedBackground`）。
+    static var platformSystemGroupedBackground: Color {
+        #if os(macOS)
+        Color(nsColor: .windowBackgroundColor)
+        #else
+        Color(.systemGroupedBackground)
+        #endif
+    }
+
+    /// 次级填充色（iOS `secondarySystemFill`）。
+    static var platformSecondaryFill: Color {
+        #if os(macOS)
+        Color(nsColor: .quaternaryLabelColor).opacity(0.45)
+        #else
+        Color(.secondarySystemFill)
+        #endif
+    }
+
+    /// 三级填充色（iOS `tertiarySystemFill`）。
+    static var platformTertiaryFill: Color {
+        #if os(macOS)
+        Color(nsColor: .quaternaryLabelColor).opacity(0.32)
+        #else
+        Color(.tertiarySystemFill)
+        #endif
+    }
 }

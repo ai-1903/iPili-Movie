@@ -70,23 +70,26 @@ Mac 首选**同窗进入播放器详情**。主内容区域切换为移动播放
 
 ### 临时取舍（由批次 3/4 替换）
 
-- **播放**：资料库行触发的播放请求由 `MacRootView` 转交 `MacExternalLink`，用系统浏览器或访达打开，与批次 1 的 `MacVideoLink` 行为一致；批次 3 接入 `AVPlayerLayer` 后移除该中转。
-- **UP 主空间**：`MemberSpaceView` 尚未迁移，Mac 上点击合集/收藏夹作者改为在浏览器打开 `space.bilibili.com/<mid>`。
-- **账户中心**：`AccountSheetView` 尚未迁移，Mac 仍只提供扫码登录弹窗。
-- **侧栏「动态」「番剧」**：`DynamicsView` / `BangumiView` 尚未迁移，暂不出现在侧栏。
+- **播放**：资料库 / 动态 / 番剧行触发的播放请求由 `MacRootView` 转交 `MacExternalLink`，用系统浏览器或访达打开，与批次 1 的 `MacVideoLink` 行为一致；批次 3 接入 `AVPlayerLayer` 后移除该中转。
+- **动态评论回复弹窗**：`ReplyDetailSheet` 与 `RootReplyComposerSheet` 归属批次 4 评论组件迁移，macOS 动态详情先展示主楼评论列表。
+
+### 批次 2 收尾与桌面 UI 修复（2026-11-28）
+
+| 变更 | 说明 |
+| --- | --- |
+| 批次 2 剩余页面迁移 | 将 `DynamicsView`、`BangumiView`、`BangumiDetailView`、`MemberSpaceView`（含 `MemberSubViews` / `MemberToolSheets`）、`AccountSheetView`（含 `LoginSheetView` / `GeetestWebSheet` / `ContactsView` / `ConversationDetailView` / `SettingsRootView` / `SettingsComponents`）、`FavoriteFoldersSheet`、`ImageLightboxView`、`VideoCards`、`EpisodeCarouselSection` 移出 macOS 编译排除列表，补齐跨平台语义色与工具栏定位。 |
+| 侧边栏补齐与精简 | 侧栏「浏览」补齐「动态」「番剧」入口；移除「最近添加」分组下多余的「最近添加」占位条目，直接展示收藏夹/订阅合集卡片（未登录/加载中/空态仅显示不可选提示）。UP 主空间点击改为推入原生 `MemberSpaceView`，不再跳转浏览器。 |
+| 账户入口与登录弹窗 HIG 重构 | 修复已登录状态下侧栏底部 `Menu` 在 `safeAreaInset` 中异常撑高导致侧栏与右侧内容错位的问题：改为固定 36pt 高度的紧凑 `Button` + `.fixedSize(horizontal: false, vertical: true)`，点击已登录状态打开 `AccountSheetView`、未登录打开扫码弹窗，右键保留快捷退出登录菜单。重写 macOS `QRLoginSheetView`，采用 `.title2.weight(.bold)` 左上角标题与底部标准取消/刷新操作栏，消除右上角 `.glassEffect` 与默认 bordered 按钮重叠问题。 |
+| Today 刷新与超大屏适配 | 移除 Today 右上角刷新按钮，改为 `⌘R`（`FocusedValues.macRefreshAction`）触发刷新；Today / 搜索网格采用 `.adaptive(minimum: 250, maximum: 340)` 与 `1920pt` 居中阅读上限，动态顶部分段与信息流统一 `740pt` 居中列宽，番剧与详情页同步限制超大屏内容宽度。 |
 
 ### 验收记录
 
-- macOS（My Mac）与 iOS（iPhone 17 模拟器）编译通过；非 macOS 平台的工具栏定位、语义色与长按预览轮廓保持改前行为（改动都收敛在 `#if os(macOS)` / `#if !os(macOS)` 分支内）。
-- Mac 外壳用 SwiftUI 预览逐状态渲染核验：Today、资料库总览、浏览记录、收藏、已下载均正常（侧栏分组、标题随选中项更新、底部账户入口、页面内搜索进入工具栏、未登录空态与登录入口可见）。
-- iPhone 17 模拟器运行期回归（游客态）：资料库 Tab 的五行入口、最近添加登录卡片、账户按钮与五项底部标签栏均正常；进入「浏览记录」为带返回按钮的二级页，空态、登录按钮与底部搜索框正常；返回后仍停留在资料库 Tab。无崩溃、黑屏或重叠。
-- 已知既有行为（非本次改动引入，iPhone 与 iPad 原样保留）：资料库二级页沿用 `libraryBottomSearch` 隐藏 TabBar；推入该页时 UIKit 会打印一条 `searchBarPlacementBarButtonItem` 断言日志，渲染不受影响。
-- 待补：iPad 总览与侧栏同步的运行期回归，以及 Mac 窗口缩放 / 侧栏收起的交互验收。
+- macOS（`platform=macOS`）与 iOS Simulator（`generic/platform=iOS Simulator`）双端 `xcodebuild` 编译均通过（`BUILD SUCCEEDED`）；非 macOS 平台改动收敛在条件编译与跨平台辅助扩展内，未触碰 iPad `RootView` 侧边栏闪退修复。
 
 ### 下一步
 
-1. 批次 2 剩余：迁移 `DynamicsView`、`BangumiView`、`MemberSpaceView` 与 `AccountSheetView`，补齐侧栏「动态」「番剧」、UP 主空间与账户中心。
-2. 批次 3：接入 Mac 视频表面（`NSViewRepresentable` 承载 `AVPlayerLayer` + 现有控制层），移除 `MacExternalLink` 的浏览器中转，恢复播放、跳转、画质切换与进度记录。
+1. 批次 3：接入 Mac 视频表面（`NSViewRepresentable` 承载 `AVPlayerLayer` + 现有控制层），移除 `MacExternalLink` 的浏览器中转，恢复播放、跳转、画质切换与进度记录。
+2. 批次 4：迁移简介、评论（含 `ReplyDetailSheet` / `RootReplyComposerSheet`）、相关视频与选集，补齐桌面鼠标与键盘交互。
 
 ## 参考
 

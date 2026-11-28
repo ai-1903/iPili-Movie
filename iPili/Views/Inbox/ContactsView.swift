@@ -134,8 +134,8 @@ struct ContactsView: View {
         }
         .navigationTitle(pageTitle)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
+        .platformInlineNavigationTitle()
+        .platformHideTabBar()
         .searchable(text: $searchText, prompt: "搜索\(tabLabel(for: selectedTab))")
         .scrollDismissesKeyboard(.immediately)
         #endif

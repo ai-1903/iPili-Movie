@@ -26,6 +26,137 @@ struct QRLoginSheetView: View {
     private let ciContext = CIContext()
 
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
+        iosBody
+        #endif
+    }
+
+    #if os(macOS)
+    private var macBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("二维码登录")
+                    .font(.title2.weight(.bold))
+                Text("使用哔哩哔哩 App 扫码登录你的账户")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
+
+            Divider()
+
+            VStack(spacing: 16) {
+                switch phase {
+                case .loading:
+                    ProgressView("正在生成二维码...")
+                        .frame(height: 224)
+
+                case .active(let url, let scanned):
+                    VStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.white)
+                                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+
+                            if let qrImage = generateQRCode(from: url.absoluteString) {
+                                qrImage
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(14)
+                            } else {
+                                Image(systemName: "qrcode")
+                                    .font(.system(size: 64))
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                        .frame(width: 200, height: 200)
+
+                        if scanned {
+                            Label("已扫描，请在哔哩哔哩 App 内确认", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.accentColor)
+                        } else {
+                            Text("剩余有效时间 \(max(0, remainingSeconds)) 秒")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                case .succeeded:
+                    VStack(spacing: 12) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.green)
+                        Text("登录成功")
+                            .font(.title3.weight(.semibold))
+                    }
+                    .frame(height: 224)
+
+                case .failed(let reason):
+                    VStack(spacing: 12) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.red)
+                        Text("登录失败")
+                            .font(.title3.weight(.semibold))
+                        Text(reason)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                    }
+                    .frame(height: 224)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 22)
+
+            Divider()
+
+            HStack {
+                switch phase {
+                case .active:
+                    Button("刷新二维码") {
+                        attempt = UUID()
+                    }
+                case .failed:
+                    Button("重新登录") {
+                        attempt = UUID()
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .loading, .succeeded:
+                    EmptyView()
+                }
+
+                Spacer()
+
+                Button("取消", role: .cancel) {
+                    services.account.cancelQRLogin()
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+        }
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        .task(id: attempt) {
+            await runQRLoop()
+        }
+        .onDisappear {
+            services.account.cancelQRLogin()
+        }
+    }
+    #endif
+
+    private var iosBody: some View {
         VStack(spacing: 16) {
             HStack {
                 Text("二维码登录")
@@ -141,9 +272,7 @@ struct QRLoginSheetView: View {
                 .padding(.bottom, 16)
             }
         }
-        #if os(macOS)
-        .frame(width: 360, height: 380)
-        #else
+        #if !os(macOS)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
         #endif

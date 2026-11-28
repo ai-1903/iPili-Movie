@@ -80,7 +80,8 @@ struct AccountSheetView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.platformSystemGroupedBackground)
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -104,6 +105,17 @@ struct AccountSheetView: View {
                     .accessibilityLabel("关闭")
                 }
             }
+            #else
+            .navigationTitle("BiliBili 账户")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                }
+            }
+            #endif
             .navigationDestination(for: Destination.self) { dest in
                 switch dest {
                 case .settings:
@@ -156,8 +168,12 @@ struct AccountSheetView: View {
             }
             #endif
         }
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 500, minHeight: 540, idealHeight: 620)
+        #else
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
+        #endif
     }
 
     // MARK: - 用户信息卡片（头像、用户名颜色、硬币与经验）
@@ -179,7 +195,7 @@ struct AccountSheetView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(.tertiarySystemFill), in: .capsule)
+                            .background(Color.platformTertiaryFill, in: .capsule)
                     }
                 }
 
@@ -199,7 +215,7 @@ struct AccountSheetView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
+        .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 22, style: .continuous))
     }
 
     private var usernameColor: Color {
@@ -277,7 +293,7 @@ struct AccountSheetView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(Color(.secondarySystemGroupedBackground), in: .capsule)
+        .background(Color.platformGroupedBackground, in: .capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label) \(count.map(String.init) ?? "未知")")
     }
@@ -288,7 +304,7 @@ struct AccountSheetView: View {
         VStack(spacing: 0) {
             content()
         }
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
+        .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 22, style: .continuous))
     }
 
     private func groupRow(title: String, systemImage: String, tint: Color, showChevron: Bool = false) -> some View {
@@ -392,7 +408,11 @@ private struct AccountSwitcherSheetView: View {
                 LoginSheetView()
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 380, idealWidth: 420, minHeight: 360, idealHeight: 420)
+        #else
         .presentationDetents([.medium, .large])
+        #endif
     }
 
     private func switchTo(_ mid: Int) async {

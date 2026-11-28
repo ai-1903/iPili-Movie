@@ -154,7 +154,7 @@ struct LoginSheetView: View {
                             }
                         }
                     }
-                    .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 20, style: .continuous))
+                    .background(Color.platformSecondaryFill, in: .rect(cornerRadius: 20, style: .continuous))
                     .padding(.top, 26)
                     .animation(.snappy(duration: 0.25), value: showSecondField)
                     .animation(.snappy(duration: 0.2), value: method)
@@ -190,7 +190,7 @@ struct LoginSheetView: View {
                                         .font(.subheadline.weight(.medium))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 9)
-                                        .background(Color(.tertiarySystemFill), in: .capsule)
+                                        .background(Color.platformTertiaryFill, in: .capsule)
                                 }
                                 .buttonStyle(.plain)
                             }
