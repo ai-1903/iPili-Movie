@@ -351,7 +351,9 @@ final class PlayerController: NSObject {
         if pipController?.playerLayer === layer || isPiPActive { return }
         let controller = AVPictureInPictureController(playerLayer: layer)
         controller?.delegate = self
+        #if os(iOS)
         controller?.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         pipController = controller
         isPiPPossible = controller?.isPictureInPicturePossible == true
         pipAvailability = controller?.observe(\.isPictureInPicturePossible, options: [.new]) { _, change in
@@ -379,9 +381,11 @@ final class PlayerController: NSObject {
     }
 
     private func configureAudioSession() {
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback)
         try? session.setActive(true)
+        #endif
     }
 
     private func installObservers() {

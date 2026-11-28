@@ -11,7 +11,11 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
+#if os(iOS)
 struct PlayerSurfaceView: UIViewRepresentable {
     let controller: PlayerController
     var pipManager: PictureInPictureManager? = nil
@@ -84,6 +88,64 @@ struct AirPlayButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
+#elseif os(macOS)
+struct PlayerSurfaceView: NSViewRepresentable {
+    let controller: PlayerController
+
+    func makeNSView(context: Context) -> PlayerLayerNSView {
+        let view = PlayerLayerNSView()
+        view.playerLayer.player = controller.player
+        view.playerLayer.videoGravity = .resizeAspect
+        controller.attachPiP(to: view.playerLayer)
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerLayerNSView, context: Context) {
+        if nsView.playerLayer.player !== controller.player {
+            nsView.playerLayer.player = controller.player
+        }
+        controller.attachPiP(to: nsView.playerLayer)
+    }
+}
+
+final class PlayerLayerNSView: NSView {
+    let playerLayer = AVPlayerLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        playerLayer.videoGravity = .resizeAspect
+        layer?.addSublayer(playerLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.frame = bounds
+        CATransaction.commit()
+    }
+}
+
+/// macOS AirPlay 路由选择器（AVKit.AVRoutePickerView）。
+struct AirPlayButton: NSViewRepresentable {
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.isRoutePickerButtonBordered = false
+        picker.setRoutePickerButtonColor(.white, for: .normal)
+        picker.setRoutePickerButtonColor(.systemBlue, for: .active)
+        return picker
+    }
+
+    func updateNSView(_ nsView: AVRoutePickerView, context: Context) {}
+}
+#endif
 
 /// 标题超长时渐隐滚动显示；未超长时原样静态显示。
 /// 能力缺口：SwiftUI iOS SDK 无内置超长文本自动滚动修饰器。

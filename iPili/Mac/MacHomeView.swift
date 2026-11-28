@@ -84,15 +84,23 @@ struct MacHomeView: View {
 }
 
 struct MacVideoLink: View {
+    @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
+
     let video: Video
 
     var body: some View {
-        Link(destination: VideoShareHelper.videoURL(bvid: video.bvid)) {
+        Button {
+            playerRouter.open(video)
+        } label: {
             VStack(alignment: .leading, spacing: 8) {
                 CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
                 Text(video.title)
                     .font(.headline)
+                    .foregroundStyle(.primary)
                     .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
                 Text(video.owner.name)
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
@@ -102,8 +110,19 @@ struct MacVideoLink: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            VideoContextMenu(
+                video: video,
+                onWatchLater: {
+                    Task { await uiState.addWatchLater(video: video, using: services) }
+                }
+            )
+            Divider()
+            Button("在浏览器中打开", systemImage: "safari") {
+                MacExternalLink.openVideo(bvid: video.bvid)
+            }
+        }
         .accessibilityLabel(video.title)
-        .help("在浏览器中打开")
     }
 }
 #endif

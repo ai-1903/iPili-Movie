@@ -82,15 +82,15 @@ struct MacRootView: View {
         .focusedSceneValue(\.macRefreshAction, refreshActiveView)
         .onChange(of: selection) { _, newValue in
             libraryPath = NavigationPath()
+            if playerRouter.isPresented {
+                playerRouter.dismiss()
+            }
             if newValue == .search { searchFocusRequest += 1 }
         }
         .onChange(of: collectionsStore.recentCollections.map(\.id)) { _, ids in
             if case let .recentCollection(id) = selection, !ids.contains(id) {
                 selection = .today
             }
-        }
-        .onChange(of: playerRouter.stack) { _, stack in
-            handlePlaybackRequest(stack)
         }
         .sheet(isPresented: $bindableUIState.isAccountSheetPresented, onDismiss: {
             uiState.handleAccountSheetDismissed()
@@ -120,24 +120,36 @@ struct MacRootView: View {
 
     @ViewBuilder
     private var detail: some View {
-        ZStack {
-            // Today 与搜索常驻以保留滚动位置与搜索关键词
-            VStack(alignment: .leading, spacing: 0) {
-                if detailKind == .browse {
-                    pageHeader(title: pageTitle)
-                }
-                browseDetail
-            }
-            .opacity(detailKind == .browse ? 1 : 0)
-            .allowsHitTesting(detailKind == .browse)
-            .accessibilityHidden(detailKind != .browse)
+        let showingPlayer = playerRouter.isPresented
 
-            if detailKind == .dynamics {
-                DynamicsView()
-            } else if detailKind == .bangumi {
-                BangumiView()
-            } else if detailKind == .library {
-                libraryDetail
+        ZStack {
+            // 常规浏览 / 动态 / 番剧 / 资料库内容保留在底层，从播放器返回时恢复原页面与滚动位置
+            ZStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    if detailKind == .browse {
+                        pageHeader(title: pageTitle)
+                    }
+                    browseDetail
+                }
+                .opacity(detailKind == .browse ? 1 : 0)
+                .allowsHitTesting(detailKind == .browse)
+                .accessibilityHidden(detailKind != .browse)
+
+                if detailKind == .dynamics {
+                    DynamicsView()
+                } else if detailKind == .bangumi {
+                    BangumiView()
+                } else if detailKind == .library {
+                    libraryDetail
+                }
+            }
+            .opacity(showingPlayer ? 0 : 1)
+            .allowsHitTesting(!showingPlayer)
+            .accessibilityHidden(showingPlayer)
+
+            if showingPlayer {
+                MacVideoPlayerView()
+                    .transition(.opacity)
             }
         }
     }
@@ -462,18 +474,6 @@ struct MacRootView: View {
         }
         history.record(query)
         searchRequest = MacSearchView.Request(query: query)
-    }
-
-    /// 批次 2 尚未接入 Mac 原生视频表面：资料库 / 动态 / 番剧行触发的播放请求统一交给系统浏览器 / 访达，
-    /// 批次 3 接入 `AVPlayerLayer` 后替换此处。
-    private func handlePlaybackRequest(_ stack: [VideoHistoryEntry]) {
-        guard let entry = stack.last else { return }
-        if let localFileURL = entry.localFileURL {
-            MacExternalLink.openLocalFile(localFileURL)
-        } else {
-            MacExternalLink.openVideo(bvid: entry.bvid, timestamp: entry.resumeSeconds)
-        }
-        playerRouter.dismiss()
     }
 }
 

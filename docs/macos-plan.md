@@ -86,10 +86,17 @@ Mac 首选**同窗进入播放器详情**。主内容区域切换为移动播放
 
 - macOS（`platform=macOS`）与 iOS Simulator（`generic/platform=iOS Simulator`）双端 `xcodebuild` 编译均通过（`BUILD SUCCEEDED`）；非 macOS 平台改动收敛在条件编译与跨平台辅助扩展内，未触碰 iPad `RootView` 侧边栏闪退修复。
 
+### 实施进展（批次 3 · 原生播放闭环，2026-11-28）
+
+| 变更 | 说明 |
+| --- | --- |
+| Mac 视频表面与底层复用 | 将 `PlayerController`、`PlaybackHistoryRecorder`、`DanmakuController`、`DanmakuOverlayView`、`PlayerSurfaceView` 移出 macOS 编译排除列表。`PlayerSurfaceView` 在 macOS 上用 `NSViewRepresentable` 承载 `AVPlayerLayer`（`PlayerLayerNSView`）并接入 `AVRoutePickerView`（AirPlay）与画中画；`DanmakuController` 文本宽度测量在 macOS 使用 `NSFont`；`AVAudioSession` 与 iOS 专属 PiP 选项收敛进 `#if os(iOS)`。 |
+| 同窗原生播放器 | 新增 `iPili/Mac/MacVideoPlayerView.swift`，在 `MacRootView` 右栏同窗呈现视频画面、弹幕层、字幕浮层与悬停/暂停控制层，支持播放/暂停、进度条拖动、快退/快进（`←`/`→` 与 `Space`）、画质无缝切换、倍速、字幕选择、弹幕开关、音量/静音、画中画、AirPlay、窗口全屏（双击/按钮/`Esc`）、分 P 与番剧选集切换、失败重试及离开时自动保存播放进度。 |
+| 移除卡片与列表浏览器中转 | `MacHomeView` / `MacSearchView` 的 `MacVideoLink` 改为调用 `playerRouter.open(video)`（右键菜单保留「在浏览器中打开」兜底）；`MacRootView` 移除原先将 `playerRouter.stack` 重定向到浏览器的临时逻辑，返回播放器后自动恢复原页面与滚动位置，切换侧栏条目时自动收起播放器。 |
+
 ### 下一步
 
-1. 批次 3：接入 Mac 视频表面（`NSViewRepresentable` 承载 `AVPlayerLayer` + 现有控制层），移除 `MacExternalLink` 的浏览器中转，恢复播放、跳转、画质切换与进度记录。
-2. 批次 4：迁移简介、评论（含 `ReplyDetailSheet` / `RootReplyComposerSheet`）、相关视频与选集，补齐桌面鼠标与键盘交互。
+1. 批次 4：迁移简介、评论（含 `ReplyDetailSheet` / `RootReplyComposerSheet`）、相关视频与互动三联，补齐桌面侧栏面板布局与键盘焦点管理。
 
 ## 参考
 

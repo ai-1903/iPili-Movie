@@ -9,7 +9,11 @@
 import CoreGraphics
 import Foundation
 import Observation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 @Observable
 @MainActor
@@ -425,7 +429,11 @@ final class DanmakuController {
     }
 
     private static func measureWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
+        #if canImport(UIKit)
         let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+        #elseif canImport(AppKit)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        #endif
         let size = (text as NSString).size(withAttributes: [.font: font])
         return ceil(size.width) + 8
     }
