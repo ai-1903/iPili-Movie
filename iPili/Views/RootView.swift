@@ -135,11 +135,13 @@ struct RootView: View {
             Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
                 searchTabContent
             }
+            .customizationID("tab.search")
             .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
             Tab("Today", systemImage: "text.rectangle.page", value: AppTab.today) {
                 HomeView()
             }
+            .customizationID("tab.today")
             .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
             Tab("动态", systemImage: "bubble.left.and.bubble.right", value: AppTab.dynamics) {
@@ -150,6 +152,7 @@ struct RootView: View {
             Tab("番剧", systemImage: "movieclapper", value: AppTab.bangumi) {
                 BangumiView()
             }
+            .customizationID("tab.bangumi")
             .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
             TabSection("资料库") {
@@ -157,87 +160,79 @@ struct RootView: View {
                     sidebarLibraryTabHost { HistoryListView() }
                 }
                 .customizationID("tab.library.history")
-                .defaultVisibility(.hidden, for: .tabBar)
 
                 Tab("稍后再看", systemImage: "clock.badge", value: AppTab.watchLater) {
                     sidebarLibraryTabHost { WatchLaterListView() }
                 }
                 .customizationID("tab.library.watchLater")
-                .defaultVisibility(.hidden, for: .tabBar)
 
                 Tab("收藏", systemImage: "star", value: AppTab.favorites) {
                     sidebarLibraryTabHost { FavoritesListView() }
                 }
                 .customizationID("tab.library.favorites")
-                .defaultVisibility(.hidden, for: .tabBar)
 
                 Tab("订阅列表", systemImage: "rectangle.stack", value: AppTab.subscriptions) {
                     sidebarLibraryTabHost { SubscriptionsListView() }
                 }
                 .customizationID("tab.library.subscriptions")
-                .defaultVisibility(.hidden, for: .tabBar)
 
                 Tab("已下载", systemImage: "arrow.down.circle", value: AppTab.downloads) {
                     sidebarLibraryTabHost { DownloadsListView() }
                 }
                 .customizationID("tab.library.downloads")
-                .defaultVisibility(.hidden, for: .tabBar)
             }
+            // 可见性只在 TabSection 层声明一次，子 Tab 不再重复叠加，避免层级间可见性冲突
             .customizationID("section.library")
             .defaultVisibility(.hidden, for: .tabBar)
 
             TabSection("最近添加") {
-                if collectionsStore.recentCollections.isEmpty {
+                // 结构恒定：首个子 Tab 永远存在，空态 / 无登录 / 列表差异全部下沉到
+                // LibraryView 的内容层处理；快捷卡片 Tab 只做「追加 / 移出」，
+                // 不再用 if/else 切换整棵子树，避免 section.recent 被重复注册。
+                Tab("最近添加", systemImage: "clock.arrow.circlepath", value: AppTab.libraryOverview) {
+                    LibraryView()
+                }
+                .customizationID("tab.recent.overview")
+
+                ForEach(collectionsStore.recentCollections) { card in
                     Tab(
-                        services.account.state.isAuthenticated ? "暂无最近添加" : "登录查看最近添加",
-                        systemImage: services.account.state.isAuthenticated ? "tray" : "person.crop.circle",
-                        value: AppTab.libraryOverview
+                        card.title,
+                        systemImage: sidebarSymbol(for: card),
+                        value: AppTab.recentCollection(card.id)
                     ) {
-                        LibraryView()
-                    }
-                    .customizationID("tab.recent.placeholder")
-                    .defaultVisibility(.hidden, for: .tabBar)
-                } else {
-                    ForEach(collectionsStore.recentCollections) { card in
-                        Tab(
-                            card.title,
-                            systemImage: sidebarSymbol(for: card),
-                            value: AppTab.recentCollection(card.id)
-                        ) {
-                            NavigationStack {
-                                recentCollectionDestination(card)
-                                    .toolbar {
-                                        ToolbarItem(placement: .topBarTrailing) {
-                                            AccountToolbarButton()
-                                        }
+                        NavigationStack {
+                            recentCollectionDestination(card)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        AccountToolbarButton()
                                     }
-                                    .libraryNavigationDestinations()
-                            }
+                                }
+                                .libraryNavigationDestinations()
                         }
-                        .defaultVisibility(.hidden, for: .tabBar)
-                        .contextMenu {
-                            switch card.source {
-                            case .favoriteFolder(let folder):
-                                Button("编辑收藏夹", systemImage: "pencil") {
-                                    editingSidebarFolder = folder
-                                }
-                                if !folder.isDefaultFolder {
-                                    Button("删除收藏夹", systemImage: "trash", role: .destructive) {
-                                        Task {
-                                            await collectionsStore.removeCard(card, using: services, uiState: uiState)
-                                            if selectedTab == .recentCollection(card.id) {
-                                                selectedTab = .favorites
-                                            }
-                                        }
-                                    }
-                                }
-                            case .subscription:
-                                Button("取消订阅", systemImage: "trash", role: .destructive) {
+                    }
+                    .customizationID("tab.recent.\(card.id)")
+                    .contextMenu {
+                        switch card.source {
+                        case .favoriteFolder(let folder):
+                            Button("编辑收藏夹", systemImage: "pencil") {
+                                editingSidebarFolder = folder
+                            }
+                            if !folder.isDefaultFolder {
+                                Button("删除收藏夹", systemImage: "trash", role: .destructive) {
                                     Task {
                                         await collectionsStore.removeCard(card, using: services, uiState: uiState)
                                         if selectedTab == .recentCollection(card.id) {
-                                            selectedTab = .subscriptions
+                                            selectedTab = .favorites
                                         }
+                                    }
+                                }
+                            }
+                        case .subscription:
+                            Button("取消订阅", systemImage: "trash", role: .destructive) {
+                                Task {
+                                    await collectionsStore.removeCard(card, using: services, uiState: uiState)
+                                    if selectedTab == .recentCollection(card.id) {
+                                        selectedTab = .subscriptions
                                     }
                                 }
                             }
@@ -250,6 +245,13 @@ struct RootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabViewCustomization($tabCustomization)
+        .onChange(of: collectionsStore.recentCollections.map(\.id)) { _, collectionIDs in
+            // 账号切换 / 刷新会让快捷卡片整体消失：把悬空的选中项收回入口页，
+            // 避免 selection 指向已不存在的 Tab 导致 tab 组反复重建。
+            if case let .recentCollection(id) = selectedTab, !collectionIDs.contains(id) {
+                selectedTab = .libraryOverview
+            }
+        }
         #if os(iOS)
         .tabViewSearchActivation(.searchTabSelection)
         #endif
