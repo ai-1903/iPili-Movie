@@ -978,32 +978,17 @@ struct VideoPlayerScreen: View {
                 }
             }
 
-            qualityMenu {
-                Image(systemName: "sparkles.tv")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("清晰度")
-            .accessibilityIdentifier("player.quality")
+            PlayerQualityMenu(controller: controller, style: .controlBar)
+                .accessibilityLabel("清晰度")
+                .accessibilityIdentifier("player.quality")
 
-            speedMenu {
-                Image(systemName: "gauge.with.needle")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("倍速")
-            .accessibilityIdentifier("player.speed")
+            PlayerSpeedMenu(controller: controller, style: .controlBar)
+                .accessibilityLabel("倍速")
+                .accessibilityIdentifier("player.speed")
 
-            subtitleMenu {
-                Image(systemName: "captions.bubble")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(controller.selectedSubtitleID != nil ? Color.white : Color.white.opacity(0.5))
-                    .frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("字幕")
-            .accessibilityIdentifier("player.subtitle")
+            PlayerSubtitleMenu(controller: controller, style: .controlBar)
+                .accessibilityLabel("字幕")
+                .accessibilityIdentifier("player.subtitle")
 
             // 横屏状态下右下角「全屏（取消横屏）」按钮
             if !isVerticalVideo {
@@ -1068,9 +1053,9 @@ struct VideoPlayerScreen: View {
                 Divider()
             }
 
-            qualityMenu { Label("分辨率", systemImage: "sparkles.tv") }
-            speedMenu { Label("倍速", systemImage: "gauge.with.needle") }
-            subtitleMenu { Label("字幕", systemImage: "captions.bubble") }
+            PlayerQualityMenu(controller: controller, style: .menuRow)
+            PlayerSpeedMenu(controller: controller, style: .menuRow)
+            PlayerSubtitleMenu(controller: controller, style: .menuRow)
 
             if video != nil, router.current?.localFileURL == nil {
                 Divider()
@@ -1118,54 +1103,9 @@ struct VideoPlayerScreen: View {
         .accessibilityIdentifier("player.more")
     }
 
-    private func qualityMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
-        let info = controller.playInfo
-        let qualities = info?.acceptQuality ?? []
-        return Menu {
-            if qualities.isEmpty {
-                Button("自动清晰度") {}.disabled(true)
-            } else {
-                ForEach(qualities, id: \.self) { q in
-                    Button {
-                        Task { await controller.switchQuality(to: q, using: repository) }
-                    } label: {
-                        HStack {
-                            let desc = info?.desc(for: q) ?? ""
-                            Text(desc.isEmpty ? "\(q)P" : desc)
-                            if controller.selectedQuality == q { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-            }
-        } label: {
-            label()
-        }
-    }
-
-    private func speedMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
-        Menu {
-            ForEach(PlayerController.availableRates, id: \.self) { rate in
-                Button {
-                    controller.setRate(rate)
-                } label: {
-                    HStack {
-                        Text(rate == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", rate))
-                        if controller.playbackRate == rate { Image(systemName: "checkmark") }
-                    }
-                }
-            }
-        } label: {
-            label()
-        }
-    }
-
-    private func subtitleMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
-        Menu {
-            PlayerSubtitleMenuContent(controller: controller)
-        } label: {
-            label()
-        }
-    }
+    // 清晰度 / 倍速 / 字幕三个菜单改为独立的具名视图（PlayerQualityMenu / PlayerSpeedMenu /
+    // PlayerSubtitleMenu），不再用泛型视图函数 + 泛型 label 闭包，避免 bottomControls 的
+    // 具体类型随嵌套层级膨胀、进而在布局时因类型元数据反解耗尽主线程栈。
 
     private var scrubberBar: some View {
         let total = max(controller.duration, 1)
@@ -2095,6 +2035,102 @@ private struct PlayerSubtitleMenuContent: View {
             } else {
                 Text(title)
             }
+        }
+    }
+}
+
+/// 播放器菜单标签的两种形态：控制栏图标态 / 更多菜单行态。
+private enum PlayerMenuLabelStyle {
+    case controlBar
+    case menuRow
+}
+
+/// 三个菜单共用的标签视图，替代原先的 `@ViewBuilder label` 泛型闭包参数。
+private struct PlayerMenuLabel: View {
+    let style: PlayerMenuLabelStyle
+    let title: String
+    let systemImage: String
+    var dimmed = false
+
+    var body: some View {
+        switch style {
+        case .controlBar:
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(dimmed ? Color.white.opacity(0.5) : Color.white)
+                .frame(width: 28, height: 28)
+        case .menuRow:
+            Label(title, systemImage: systemImage)
+        }
+    }
+}
+
+private struct PlayerQualityMenu: View {
+    @Environment(\.videoRepository) private var repository
+    let controller: PlayerController
+    let style: PlayerMenuLabelStyle
+
+    var body: some View {
+        let info = controller.playInfo
+        let qualities = info?.acceptQuality ?? []
+        Menu {
+            if qualities.isEmpty {
+                Button("自动清晰度") {}.disabled(true)
+            } else {
+                ForEach(qualities, id: \.self) { q in
+                    Button {
+                        Task { await controller.switchQuality(to: q, using: repository) }
+                    } label: {
+                        HStack {
+                            let desc = info?.desc(for: q) ?? ""
+                            Text(desc.isEmpty ? "\(q)P" : desc)
+                            if controller.selectedQuality == q { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+        } label: {
+            PlayerMenuLabel(style: style, title: "分辨率", systemImage: "sparkles.tv")
+        }
+    }
+}
+
+private struct PlayerSpeedMenu: View {
+    let controller: PlayerController
+    let style: PlayerMenuLabelStyle
+
+    var body: some View {
+        Menu {
+            ForEach(PlayerController.availableRates, id: \.self) { rate in
+                Button {
+                    controller.setRate(rate)
+                } label: {
+                    HStack {
+                        Text(rate == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", rate))
+                        if controller.playbackRate == rate { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        } label: {
+            PlayerMenuLabel(style: style, title: "倍速", systemImage: "gauge.with.needle")
+        }
+    }
+}
+
+private struct PlayerSubtitleMenu: View {
+    let controller: PlayerController
+    let style: PlayerMenuLabelStyle
+
+    var body: some View {
+        Menu {
+            PlayerSubtitleMenuContent(controller: controller)
+        } label: {
+            PlayerMenuLabel(
+                style: style,
+                title: "字幕",
+                systemImage: "captions.bubble",
+                dimmed: controller.selectedSubtitleID == nil
+            )
         }
     }
 }
