@@ -579,6 +579,22 @@ struct SubscriptionDetailView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if item.kind == .season, let key = video.video {
+                            Button {
+                                Task { await uiState.addWatchLater(videoKey: key, using: services) }
+                            } label: {
+                                Label("稍后再看", systemImage: "clock")
+                            }
+                            .tint(.blue)
+                            Button {
+                                favoritePickerTarget = video
+                            } label: {
+                                Label("添加到收藏", systemImage: "star")
+                            }
+                            .tint(.orange)
+                        }
+                    }
                     .onAppear {
                         if video.id == viewModel.videos.last?.id, viewModel.hasMore {
                             Task { await viewModel.loadMore(item: item, using: services, playerRouter: playerRouter) }

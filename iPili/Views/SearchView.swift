@@ -32,6 +32,8 @@ struct SearchView: View {
     @State private var suggestions: [String] = []
     @State private var didLoadDiscovery = false
 
+    private var usesPhoneSearchToolbar: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
     private var hasActiveFilters: Bool {
         let supportsSort = filter.category == .video || filter.category == .article
         return filter.category != .video || (supportsSort && filter.sort != .totalrank)
@@ -72,7 +74,11 @@ struct SearchView: View {
             suggestions = await SearchService.shared.fetchSuggestions(term: trimmed)
         }
         .sheet(isPresented: $showFilterSheet) {
-            SearchFilterSheet(filter: $filter)
+            if usesPhoneSearchToolbar {
+                SearchFilterSheet(filter: $filter)
+            } else {
+                PadSearchFilterSheet(filter: $filter)
+            }
         }
         #if os(iOS)
         .sheet(item: $safariURL) { wrapped in
@@ -95,43 +101,49 @@ struct SearchView: View {
                 initialFace: route.initialFace
             )
         }
+        .toolbarVisibility(submittedQuery.isEmpty ? .automatic : .visible, for: .navigationBar)
         .toolbar {
-            if !submittedQuery.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+            if !submittedQuery.isEmpty && usesPhoneSearchToolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showFilterSheet = true
+                    } label: {
+                        Label("筛选", systemImage: filter.hasActiveDetailFilters
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    }
+                    .disabled(filter.category != .video)
+                    .accessibilityIdentifier("search.filters")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Picker("类别", selection: $filter.category) {
+                        Picker("排序", selection: $filter.sort) {
+                            ForEach(SearchSortOrder.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("排序", systemImage: "arrow.up.arrow.down")
+                    }
+                    .disabled(filter.category != .video && filter.category != .article)
+                    .accessibilityIdentifier("search.sort")
+                    Menu {
+                        Picker("类型", selection: $filter.category) {
                             ForEach(SearchCategory.allCases) { Text($0.label).tag($0) }
                         }
-                        if filter.category == .video || filter.category == .article {
-                            Picker("排序", selection: $filter.sort) {
-                                ForEach(SearchSortOrder.allCases) { Text($0.label).tag($0) }
-                            }
-                        }
-                        if filter.category == .video {
-                            Picker("发布时间", selection: $filter.pubTime) {
-                                ForEach(SearchPubTimePreset.allCases.filter { $0 != .custom || filter.pubTime == .custom }) {
-                                    Text($0.label).tag($0)
-                                }
-                            }
-                            Picker("时长", selection: $filter.duration) {
-                                ForEach(SearchDurationFilter.allCases) { Text($0.label).tag($0) }
-                            }
-                            Picker("分区", selection: $filter.zone) {
-                                ForEach(SearchZoneFilter.allCases) { Text($0.label).tag($0) }
-                            }
-                            Button("自定义日期", systemImage: "calendar") {
-                                showFilterSheet = true
-                            }
-                        }
-                        if hasActiveFilters {
-                            Button("重置筛选", systemImage: "arrow.counterclockwise") {
-                                filter = SearchFilterState()
-                            }
-                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("类型", systemImage: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("search.category")
+                }
+            } else if !submittedQuery.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showFilterSheet = true
                     } label: {
                         Label("筛选", systemImage: hasActiveFilters
                               ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                     }
+                    .accessibilityIdentifier("search.filters")
                 }
             }
         }
@@ -575,9 +587,7 @@ private struct SearchFilterSheet: View {
 
     init(filter: Binding<SearchFilterState>) {
         _filter = filter
-        var initial = filter.wrappedValue
-        initial.pubTime = .custom
-        _draft = State(initialValue: initial)
+        _draft = State(initialValue: filter.wrappedValue)
     }
 
     var body: some View {
@@ -722,6 +732,97 @@ private struct SearchFilterSheet: View {
                 .presentationDetents([.height(320)])
             }
         }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct PadSearchFilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var filter: SearchFilterState
+    @State private var draft: SearchFilterState
+    @State private var showsDateWheels = false
+
+    init(filter: Binding<SearchFilterState>) {
+        _filter = filter
+        var initial = filter.wrappedValue
+        let start = min(initial.customStartDate, initial.customEndDate, Date())
+        initial.customEndDate = min(max(initial.customStartDate, initial.customEndDate), Date())
+        initial.customStartDate = start
+        _draft = State(initialValue: initial)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("搜索类型", selection: $draft.category) {
+                        ForEach(SearchCategory.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("搜索排列", selection: $draft.sort) {
+                        ForEach(SearchSortOrder.allCases) { Text($0.label).tag($0) }
+                    }
+                    .disabled(draft.category != .video && draft.category != .article)
+                }
+
+                Section("日期") {
+                    Picker("发布时间", selection: $draft.pubTime) {
+                        ForEach(SearchPubTimePreset.allCases) { Text($0.label).tag($0) }
+                    }
+                    DisclosureGroup("起止日期", isExpanded: $showsDateWheels) {
+                        VStack(alignment: .leading) {
+                            Text("开始日期").font(.subheadline)
+                            DatePicker("开始日期", selection: $draft.customStartDate,
+                                       in: ...draft.customEndDate, displayedComponents: .date)
+                                .labelsHidden()
+                                .datePickerStyle(.wheel)
+                                .frame(maxWidth: .infinity)
+                            Text("结束日期").font(.subheadline)
+                            DatePicker("结束日期", selection: $draft.customEndDate,
+                                       in: draft.customStartDate...max(draft.customStartDate, Date()),
+                                       displayedComponents: .date)
+                                .labelsHidden()
+                                .datePickerStyle(.wheel)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .disabled(draft.category != .video)
+
+                Section("搜索筛选") {
+                    Picker("内容时长", selection: $draft.duration) {
+                        ForEach(SearchDurationFilter.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("内容分区", selection: $draft.zone) {
+                        ForEach(SearchZoneFilter.allCases) { Text($0.label).tag($0) }
+                    }
+                }
+                .disabled(draft.category != .video)
+            }
+            .pickerStyle(.navigationLink)
+            .navigationTitle("筛选条件")
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: showsDateWheels) { _, expanded in
+                if expanded { draft.pubTime = .custom }
+            }
+            .onChange(of: draft.pubTime) { _, preset in
+                showsDateWheels = preset == .custom
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("重置") {
+                        draft = SearchFilterState()
+                        showsDateWheels = false
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("应用") {
+                        filter = draft
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationSizing(.form)
         .presentationDetents([.medium, .large])
     }
 }

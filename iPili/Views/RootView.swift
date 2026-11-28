@@ -306,6 +306,7 @@ struct RootView: View {
             .adaptiveRootTitleDisplayMode(compactDefault: .large)
             #endif
             .searchable(text: $searchText, prompt: "搜索视频、UP 主或输入 BV/链接")
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .onSubmit(of: .search) {
                 let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 KeyboardHelper.dismiss()
