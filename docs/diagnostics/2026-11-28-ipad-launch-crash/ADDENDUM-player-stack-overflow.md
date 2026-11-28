@@ -10,7 +10,7 @@
 
 | 项目 | 值 |
 | --- | --- |
-| 报告 | `crash-reports/iPili-2026-11-28-173511.ips`（17:34:55 启动，17:35:10 崩溃，存活 14.5 s） |
+| 报告 | `crash-reports/iPili-2026-11-28-173511.ips`（17:34:55 启动，17:35:10 崩溃，存活 14.5 s）；相邻还有 `iPili-2026-11-28-173519.ips`（17:35:11 启动，17:35:18 崩溃，同一签名） |
 | 类型 | `EXC_BAD_ACCESS / SIGSEGV / KERN_PROTECTION_FAILURE` |
 | 描述 | `Could not determine thread index for stack guard region`（命中**栈保护页**） |
 | 二进制 | `iPili.debug.dylib` `8C77061D-AFFB-3B0E-8C10-67D59BF7582A`（本次修复构建） |
