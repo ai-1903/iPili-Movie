@@ -4,6 +4,7 @@ import SwiftUI
 struct AccountSheetView: View {
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(PlayerRouter.self) private var playerRouter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -117,7 +118,14 @@ struct AccountSheetView: View {
                     MemberSpaceView(
                         mid: profile.mid,
                         initialName: profile.name,
-                        initialFace: profile.avatarURL?.absoluteString
+                        initialFace: profile.avatarURL?.absoluteString,
+                        onOpenVideoFromSheet: { bvid, title in
+                            dismiss()
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(280))
+                                playerRouter.open(bvid: bvid, title: title)
+                            }
+                        }
                     )
                 }
             }

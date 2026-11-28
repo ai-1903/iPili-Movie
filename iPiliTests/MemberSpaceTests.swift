@@ -168,6 +168,15 @@ struct MemberSpaceTests {
         #expect(darkPalette.colorScheme == .dark)
     }
 
+    @Test func neutralCoverWithTinyGreenAccentStaysNeutral() {
+        // 97% 纯深灰 + 3% 高饱和绿点，不应被劫持成绿色背景
+        let img = makeNeutralWithCornerAccentCGImage(base: (34, 34, 36), accent: (30, 230, 60))
+        let sample = CoverColorExtractor.analyze(cgImage: img)
+        #expect(sample != nil)
+        #expect(sample!.isLightCover == false)
+        #expect(sample!.saturation < 0.05)
+    }
+
     @Test func relationStateMapsFollowSpecialMutualAndBlockCorrectly() {
         #expect(MemberRelationState(rawRelation: 0).primaryLabel == "关注")
         #expect(!MemberRelationState(rawRelation: 0).isFollowing)
@@ -189,6 +198,38 @@ struct MemberSpaceTests {
             pixels[i * 4 + 3] = 255
         }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        let ctx = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        )!
+        return ctx.makeImage()!
+    }
+
+    private func makeNeutralWithCornerAccentCGImage(
+        base: (UInt8, UInt8, UInt8),
+        accent: (UInt8, UInt8, UInt8)
+    ) -> CGImage {
+        let width = 36
+        let height = 36
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let idx = (y * width + x) * 4
+                let isAccent = (x < 6 && y < 6) // 36 / 1296 ≈ 2.8%
+                let rgb = isAccent ? accent : base
+                pixels[idx] = rgb.0
+                pixels[idx + 1] = rgb.1
+                pixels[idx + 2] = rgb.2
+                pixels[idx + 3] = 255
+            }
+        }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
         let ctx = CGContext(
             data: &pixels,

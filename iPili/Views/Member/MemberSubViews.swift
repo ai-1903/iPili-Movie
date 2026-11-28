@@ -245,13 +245,15 @@ struct MemberOpusGridCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let cover = item.coverURL {
-                BilibiliImage(source: cover.absoluteString) {
-                    Rectangle().fill(palette.cardSurface)
-                }
-                .frame(height: 132)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 132)
+                    .overlay {
+                        BilibiliImage(source: cover.absoluteString) {
+                            Rectangle().fill(palette.cardSurface)
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
             }
             Text(item.title)
                 .font(.caption.weight(.medium))
@@ -318,13 +320,14 @@ struct MemberBangumiGridCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             ZStack(alignment: .topTrailing) {
-                BilibiliImage(source: item.coverURL?.absoluteString) {
-                    RoundedRectangle(cornerRadius: 10).fill(palette.cardSurface)
-                }
-                .aspectRatio(3.0 / 4.0, contentMode: .fill)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                Color.clear
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                    .overlay {
+                        BilibiliImage(source: item.coverURL?.absoluteString) {
+                            RoundedRectangle(cornerRadius: 10).fill(palette.cardSurface)
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
 
                 if let badge = item.badge, !badge.isEmpty {
                     Text(badge)

@@ -13,6 +13,9 @@
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct MemberSpaceView: View {
     @Environment(AppServices.self) private var services
@@ -34,6 +37,11 @@ struct MemberSpaceView: View {
     @State private var loadState: LoadState<MemberSpaceData> = .loading
     @State private var spaceData: MemberSpaceData?
     @State private var palette: MemberThemePalette?
+    #if canImport(UIKit)
+    @State private var heroCoverImage: UIImage?
+    #endif
+    @State private var hasCompletedInitialLoad = false
+    @State private var contentVisible = false
     @State private var bannerIndex = 0
     @State private var scrollOffset: CGFloat = 0
 
@@ -175,12 +183,12 @@ struct MemberSpaceView: View {
 
     private var activeBannerURLs: [URL] {
         guard let data = spaceData else { return [] }
-        return data.bannerURLs(isDark: !effectivePalette.isLight)
+        return data.bannerURLs(isDark: systemColorScheme == .dark)
     }
 
     private var activeFullCoverURLs: [URL] {
         guard let data = spaceData else { return [] }
-        return data.fullCoverURLs(isDark: !effectivePalette.isLight)
+        return data.fullCoverURLs(isDark: systemColorScheme == .dark)
     }
 
     private var primaryCoverURL: URL? {
@@ -190,33 +198,76 @@ struct MemberSpaceView: View {
         return activeBannerURLs.first
     }
 
+    private var isSpaceLoaded: Bool {
+        if case .loaded = loadState { return true }
+        return false
+    }
+
     // MARK: - Body
 
     var body: some View {
-        let theme = effectivePalette
+        let activeTheme: MemberThemePalette? = isSpaceLoaded ? effectivePalette : nil
 
-        ZStack(alignment: .top) {
-            // 0. 基于封面取色的低饱和度底色（跟随封面自身明暗，类似 Apple Music）
-            theme.backgroundColor
-                .ignoresSafeArea()
+        Group {
+            switch loadState {
+            case .loading:
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("正在载入")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemBackground).ignoresSafeArea())
+                .transition(.opacity)
 
-            // 1. 顶部全出血视差封面 + Oklch 风格平滑融合遮罩
-            if let data = spaceData {
-                heroBackgroundLayer(data: data, theme: theme)
-                    .ignoresSafeArea(edges: .top)
-            }
+            case .failed:
+                ContentUnavailableView {
+                    Label("加载失败", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text("请检查网络后重试")
+                } actions: {
+                    Button("重试") { Task { await loadSpace() } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemBackground).ignoresSafeArea())
+                .transition(.opacity)
 
-            // 2. 主体内容（平面透明 List：确保投稿单栏原生 .swipeActions 丝滑可用）
-            LoadableContent(state: loadState, retry: { Task { await loadSpace() } }) { data in
+            case .loaded(let data):
+                let theme = effectivePalette
                 mainList(data: data, theme: theme)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        ZStack(alignment: .top) {
+                            theme.backgroundColor
+                                .animation(.easeInOut(duration: 0.28), value: palette)
+
+                            heroBackgroundLayer(data: data, theme: theme)
+                        }
+                        .ignoresSafeArea()
+                    }
+                    .opacity(contentVisible ? 1 : 0)
+                    .background(Color(.systemBackground).ignoresSafeArea())
+                    .onAppear {
+                        if !contentVisible {
+                            if reduceMotion {
+                                contentVisible = true
+                            } else {
+                                withAnimation(.easeOut(duration: 0.22)) {
+                                    contentVisible = true
+                                }
+                            }
+                        }
+                    }
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: palette)
-        .environment(\.colorScheme, theme.colorScheme)
+        .environment(\.colorScheme, activeTheme?.colorScheme ?? systemColorScheme)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(theme.colorScheme, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarColorScheme(activeTheme?.colorScheme ?? systemColorScheme, for: .navigationBar)
+        .toolbarBackgroundVisibility(isSpaceLoaded ? .hidden : .automatic, for: .navigationBar)
         #endif
         .toolbar {
             if showCloseButton {
@@ -225,33 +276,35 @@ struct MemberSpaceView: View {
                 }
             }
 
-            ToolbarItem(placement: .principal) {
-                Text(displayName)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(theme.primaryText)
-                    .lineLimit(1)
-                    .opacity(navTitleOpacity)
-            }
-
-            // 右上角液态玻璃连体胶囊（搜索 / 私信 / 更多菜单）
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    activeDestination = .search(mid: mid, username: displayName)
-                } label: {
-                    Image(systemName: "magnifyingglass")
+            if let theme = activeTheme {
+                ToolbarItem(placement: .principal) {
+                    Text(displayName)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                        .lineLimit(1)
+                        .opacity(navTitleOpacity)
                 }
-                .accessibilityLabel("搜索 TA 的投稿与动态")
 
-                if !isOwner {
+                // 右上角液态玻璃连体胶囊（搜索 / 私信 / 更多菜单）
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        openDirectMessage()
+                        activeDestination = .search(mid: mid, username: displayName)
                     } label: {
-                        Image(systemName: "envelope")
+                        Image(systemName: "magnifyingglass")
                     }
-                    .accessibilityLabel("发私信")
-                }
+                    .accessibilityLabel("搜索 TA 的投稿与动态")
 
-                moreToolbarMenu
+                    if !isOwner {
+                        Button {
+                            openDirectMessage()
+                        } label: {
+                            Image(systemName: "envelope")
+                        }
+                        .accessibilityLabel("发私信")
+                    }
+
+                    moreToolbarMenu
+                }
             }
         }
         .navigationDestination(item: $activeDestination) { dest in
@@ -335,12 +388,13 @@ struct MemberSpaceView: View {
         .task(id: "\(mid)-\(services.accountGeneration)") {
             await loadSpace()
         }
-        .task(id: primaryCoverURL) {
-            await updatePaletteFromCover()
+        .onChange(of: bannerIndex) { _, _ in
+            guard hasCompletedInitialLoad else { return }
+            Task { await updatePaletteFromCover() }
         }
-        .task(id: "\(selectedTabParam)|\(selectedSubContributeID)|\(archiveOrder.rawValue)|\(archiveSortAsc)") {
-            guard spaceData != nil else { return }
-            await loadActiveSectionIfNeeded()
+        .onChange(of: "\(selectedTabParam)|\(selectedSubContributeID)|\(archiveOrder.rawValue)|\(archiveSortAsc)") { _, _ in
+            guard hasCompletedInitialLoad else { return }
+            Task { await loadActiveSectionIfNeeded() }
         }
     }
 
@@ -352,40 +406,57 @@ struct MemberSpaceView: View {
         let stretch = max(0, -scrollOffset)
         let parallaxOffset = reduceMotion ? 0 : -max(0, scrollOffset) * 0.52
         let coverOpacity = max(0.0, 1.0 - max(0, scrollOffset) / 310.0)
+        let usesBlurredAvatar = (primaryCoverURL == nil && data.faceURL != nil)
 
-        ZStack(alignment: .bottom) {
-            if let cover = primaryCoverURL {
-                BilibiliImage(source: cover.absoluteString) {
-                    theme.backgroundColor
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: baseHeight + stretch)
-                .clipped()
-            } else {
-                // 无自定义头图时用头像柔焦作为氛围底图，并叠合低饱和主题色
-                if let face = data.faceURL {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: baseHeight + stretch)
+            .overlay {
+                #if canImport(UIKit)
+                if let heroCoverImage {
+                    Image(uiImage: heroCoverImage)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: usesBlurredAvatar ? 44 : 0)
+                        .opacity(usesBlurredAvatar ? 0.45 : 1.0)
+                } else if let cover = primaryCoverURL {
+                    BilibiliImage(source: cover.absoluteString) {
+                        theme.backgroundColor
+                    }
+                } else if let face = data.faceURL {
                     BilibiliImage(source: face.absoluteString) {
                         theme.backgroundColor
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: baseHeight + stretch)
                     .blur(radius: 44)
-                    .clipped()
                     .opacity(0.45)
                 } else {
                     theme.backgroundColor
-                        .frame(height: baseHeight + stretch)
                 }
+                #else
+                if let cover = primaryCoverURL {
+                    BilibiliImage(source: cover.absoluteString) {
+                        theme.backgroundColor
+                    }
+                } else if let face = data.faceURL {
+                    BilibiliImage(source: face.absoluteString) {
+                        theme.backgroundColor
+                    }
+                    .blur(radius: 44)
+                    .opacity(0.45)
+                } else {
+                    theme.backgroundColor
+                }
+                #endif
             }
-
-            // 底部平滑融色渐变（复现 Sketch Oklch 0% -> 100% 过渡）
-            theme.coverFadeGradient
-                .frame(height: 230)
-        }
-        .frame(height: baseHeight + stretch)
-        .offset(y: parallaxOffset)
-        .opacity(coverOpacity)
-        .allowsHitTesting(false)
+            .overlay(alignment: .bottom) {
+                // 底部平滑融色渐变（复现 Sketch Oklch 0% -> 100% 过渡）
+                theme.coverFadeGradient
+                    .frame(height: 230)
+            }
+            .clipped()
+            .offset(y: parallaxOffset)
+            .opacity(coverOpacity)
+            .allowsHitTesting(false)
     }
 
     // MARK: - 主体 List
@@ -1889,7 +1960,10 @@ struct MemberSpaceView: View {
             loadState = .failed
             return
         }
-        if showLoading && spaceData == nil {
+        let isInitialLoad = (spaceData == nil)
+        if showLoading && isInitialLoad {
+            hasCompletedInitialLoad = false
+            contentVisible = false
             loadState = .loading
         }
         do {
@@ -1922,9 +1996,21 @@ struct MemberSpaceView: View {
                 bangumiState = .loaded(bangumiItems)
             }
 
-            loadState = .loaded(data)
-            await updatePaletteFromCover()
-            await loadActiveSectionIfNeeded()
+            if isInitialLoad {
+                // 首次载入时并行预取封面图 + 主色板 + 头像缓存 + 首屏分区内容，
+                // 全部就绪后一次性无漂移呈现，避免 Sheet 打开后 UI 乱动或中途变色。
+                let faceURL = data.faceURL
+                async let paletteTask: Void = updatePaletteFromCover()
+                async let sectionTask: Void = loadActiveSectionIfNeeded()
+                async let avatarWarmTask: Void = warmAvatarCache(url: faceURL)
+                _ = await (paletteTask, sectionTask, avatarWarmTask)
+                hasCompletedInitialLoad = true
+                loadState = .loaded(data)
+            } else {
+                loadState = .loaded(data)
+                await updatePaletteFromCover()
+                await loadActiveSectionIfNeeded()
+            }
         } catch {
             if !isCancellationError(error) {
                 if spaceData == nil {
@@ -1936,14 +2022,36 @@ struct MemberSpaceView: View {
         }
     }
 
+    private func warmAvatarCache(url: URL?) async {
+        guard let url else { return }
+        _ = await RemoteImageLoader.shared.loadImage(from: url)
+    }
+
     private func updatePaletteFromCover() async {
         guard let url = primaryCoverURL ?? spaceData?.faceURL else {
+            #if canImport(UIKit)
+            heroCoverImage = nil
+            #endif
             palette = MemberThemePalette.fallback(for: systemColorScheme)
             return
         }
+        #if canImport(UIKit)
+        let result = await CoverColorExtractor.shared.extractWithImage(from: url)
+        if !Task.isCancelled {
+            heroCoverImage = result.image
+            if let sample = result.sample {
+                palette = MemberThemePalette.fromSample(sample)
+            } else {
+                palette = MemberThemePalette.fallback(for: systemColorScheme)
+            }
+        }
+        #else
         if let sample = await CoverColorExtractor.shared.extract(from: url) {
             palette = MemberThemePalette.fromSample(sample)
+        } else {
+            palette = MemberThemePalette.fallback(for: systemColorScheme)
         }
+        #endif
     }
 
     private func loadActiveSectionIfNeeded() async {

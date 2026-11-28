@@ -93,6 +93,7 @@ struct RootView: View {
             uiState.handleAccountSheetDismissed()
         }) {
             AccountSheetContainer()
+                .environment(playerRouter)
         }
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
             VideoPlayerScreen(router: playerRouter)
