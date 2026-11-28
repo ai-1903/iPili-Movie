@@ -63,6 +63,23 @@ final class iPiliUITests: XCTestCase {
     }
 
     @MainActor
+    func testPlayerSurfaceTapTogglesControls() {
+        app.launch()
+        openFeed("夜骑")
+
+        let playPause = app.buttons["player.playPause"]
+        XCTAssertTrue(playPause.waitForExistence(timeout: 8))
+        let blankSurface = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: app.frame.width * 0.08, dy: playPause.frame.midY - app.frame.minY)
+        )
+
+        blankSurface.tap()
+        XCTAssertTrue(playPause.waitForNonExistence(timeout: 5))
+        blankSurface.tap()
+        XCTAssertTrue(playPause.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testPlayerPortraitAndLandscape() throws {
         app.launch()
         sleep(1)
