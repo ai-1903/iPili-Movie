@@ -2,70 +2,103 @@
 import AppKit
 import SwiftUI
 
+/// Mac 桌面外壳：
+/// - 左栏用 `List(selection:)` 承载与 iPadOS 相同的 `AppTab` 分组
+///   （浏览：搜索 / Today；资料库：浏览记录、稍后再看、收藏、订阅列表、已下载；最近添加：总览 + 收藏夹/合集卡片）；
+/// - 右栏承载页面内容，资料库页面复用 iPadOS 侧边栏同一批共享视图与导航目的地；
+/// - 底部固定账户入口，行为与批次 1 保持一致（未登录扫码，已登录进入账户菜单）。
 struct MacRootView: View {
-    private enum Destination: String, CaseIterable, Identifiable {
-        case search, today
-
-        var id: Self { self }
-        var title: String { self == .search ? "搜索" : "Today" }
-        var symbol: String { self == .search ? "magnifyingglass" : "text.rectangle.page" }
+    /// 右栏页面分两组：浏览页（搜索 / Today）与资料库页。
+    private enum Group {
+        case browse
+        case library
     }
 
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
     @Environment(SearchHistoryStore.self) private var history
-    @State private var selection: Destination? = .today
+    @Environment(LibraryCollectionsStore.self) private var collectionsStore
+    @Environment(PlayerRouter.self) private var playerRouter
+
+    @State private var selection: AppTab
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var libraryPath = NavigationPath()
     @State private var searchText = ""
     @State private var searchRequest: MacSearchView.Request?
     @State private var searchFocusRequest = 0
-    @State private var showsLogin = false
     @State private var confirmsSignOut = false
+    @State private var editingSidebarFolder: FavoriteFolder?
 
-    private var destination: Destination { selection ?? .today }
+    init(initialSelection: AppTab = .today) {
+        _selection = State(initialValue: initialSelection)
+    }
+
+    private var group: Group {
+        switch selection {
+        case .today, .search:
+            return .browse
+        default:
+            return .library
+        }
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        @Bindable var bindableUIState = uiState
+
+        return NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 165, ideal: 220, max: 320)
         } detail: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(destination.title)
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 22)
-
-                ZStack {
-                    MacHomeView(isActive: destination == .today)
-                        .opacity(destination == .today ? 1 : 0)
-                        .allowsHitTesting(destination == .today)
-                        .accessibilityHidden(destination != .today)
-                    MacSearchView(history: history, draft: searchText, request: searchRequest, submit: submitSearch) {
-                        searchRequest = $0
+            detail
+                .frame(minWidth: 440, minHeight: 360)
+                .toolbar {
+                    if selection == .search {
+                        ToolbarItem(placement: .principal) { searchField }
                     }
-                    .opacity(destination == .search ? 1 : 0)
-                    .allowsHitTesting(destination == .search)
-                    .accessibilityHidden(destination != .search)
                 }
-            }
-            .frame(minWidth: 440, minHeight: 360)
-            .toolbar {
-                if destination == .search {
-                    ToolbarItem(placement: .principal) { searchField }
-                }
-            }
         }
         .navigationSplitViewStyle(.balanced)
-        .focusedSceneValue(\.macSearchAction, focusSearch)
-        .onChange(of: selection) { _, selected in
-            if selected == .search { searchFocusRequest += 1 }
+        // 与 iOS `RootView` 一致的操作反馈条：资料库删除收藏夹 / 取消订阅等提示在 Mac 同样可见。
+        .overlay(alignment: .top) {
+            if let toast = uiState.toastMessage {
+                Text(toast)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: .capsule)
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
         }
-        .sheet(isPresented: $showsLogin, onDismiss: {
-            uiState.isAccountSheetPresented = false
+        .focusedSceneValue(\.macSearchAction, focusSearch)
+        .onChange(of: selection) { _, newValue in
+            // 切换侧边栏条目时回到该页面根部；页内推入的详情仍然保留各自的返回路径。
+            libraryPath = NavigationPath()
+            if newValue == .search { searchFocusRequest += 1 }
+        }
+        .onChange(of: collectionsStore.recentCollections.map(\.id)) { _, ids in
+            // 账号切换或删除后快捷卡片消失：把悬空的选中项收回「最近添加」总览。
+            if case let .recentCollection(id) = selection, !ids.contains(id) {
+                selection = .libraryOverview
+            }
+        }
+        .onChange(of: playerRouter.stack) { _, stack in
+            handlePlaybackRequest(stack)
+        }
+        // 与 iOS `RootView` 一致：账户弹窗由 `AppUIState.isAccountSheetPresented` 驱动，
+        // 资料库各页面的「登录」按钮因此可以直接唤起扫码登录。
+        .sheet(isPresented: $bindableUIState.isAccountSheetPresented, onDismiss: {
             uiState.handleAccountSheetDismissed()
         }) {
-            QRLoginSheetView { _ in showsLogin = false }
+            QRLoginSheetView { _ in uiState.isAccountSheetPresented = false }
+        }
+        .sheet(item: $editingSidebarFolder) { folder in
+            FavoriteFolderEditorSheet(folder: folder) {
+                Task { await collectionsStore.refresh(using: services) }
+            }
         }
         .confirmationDialog("退出登录？", isPresented: $confirmsSignOut, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) {
@@ -74,20 +107,150 @@ struct MacRootView: View {
         }
     }
 
+    // MARK: - 右栏
+
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 页面标题沿用批次 1 的外壳排版，并随侧边栏选中项更新；
+            // 标题文案与 iPadOS 侧边栏 / 页面导航标题保持一致。
+            Text(pageTitle)
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 28)
+                .padding(.top, 22)
+
+            ZStack {
+                browseDetail
+                    .opacity(group == .browse ? 1 : 0)
+                    .allowsHitTesting(group == .browse)
+                    .accessibilityHidden(group != .browse)
+                libraryDetail
+                    .opacity(group == .library ? 1 : 0)
+                    .allowsHitTesting(group == .library)
+                    .accessibilityHidden(group != .library)
+            }
+        }
+    }
+
+    /// 侧边栏选中项对应的页面标题。
+    private var pageTitle: String {
+        switch selection {
+        case .search:
+            return "搜索"
+        case .today:
+            return "Today"
+        case .dynamics:
+            return "动态"
+        case .bangumi:
+            return "番剧"
+        case .history:
+            return "浏览记录"
+        case .watchLater:
+            return "稍后再看"
+        case .favorites:
+            return "收藏"
+        case .subscriptions:
+            return "订阅列表"
+        case .downloads:
+            return "已下载"
+        case .libraryOverview:
+            // 与 iPadOS 同页 `navigationTitle("资料库")` 保持一致：侧边栏标签为「最近添加」，页面标题为「资料库」。
+            return "资料库"
+        case let .recentCollection(id):
+            return collectionsStore.recentCollections.first { $0.id == id }?.title ?? "最近添加"
+        }
+    }
+
+    /// 浏览页保持 Today 滚动位置与搜索关键词。
+    private var browseDetail: some View {
+        ZStack {
+            MacHomeView(isActive: selection == .today)
+                .opacity(selection == .today ? 1 : 0)
+                .allowsHitTesting(selection == .today)
+                .accessibilityHidden(selection != .today)
+            MacSearchView(history: history, draft: searchText, request: searchRequest, submit: submitSearch) {
+                searchRequest = $0
+            }
+            .opacity(selection == .search ? 1 : 0)
+            .allowsHitTesting(selection == .search)
+            .accessibilityHidden(selection != .search)
+        }
+    }
+
+    /// 资料库页：与 iPadOS `sidebarLibraryTabHost` 一致，页面内容复用同一批共享视图，
+    /// 详情路由由 `libraryNavigationDestinations()` 注册；标题由各页面自身的 `navigationTitle` 提供。
+    private var libraryDetail: some View {
+        NavigationStack(path: $libraryPath) {
+            libraryRoot
+                .libraryNavigationDestinations()
+        }
+    }
+
+    @ViewBuilder
+    private var libraryRoot: some View {
+        // 浏览页（搜索 / Today）不挂载资料库页面，避免启动时连带加载 5 个资料库列表。
+        if group == .library {
+            libraryPage
+        }
+    }
+
+    @ViewBuilder
+    private var libraryPage: some View {
+        switch selection {
+        case .libraryOverview:
+            LibraryView()
+        case .history:
+            HistoryListView()
+        case .watchLater:
+            WatchLaterListView()
+        case .favorites:
+            FavoritesListView()
+        case .subscriptions:
+            SubscriptionsListView()
+        case .downloads:
+            DownloadsListView()
+        case .recentCollection(let id):
+            if let card = collectionsStore.recentCollections.first(where: { $0.id == id }) {
+                recentCollectionDestination(card)
+            } else {
+                ContentUnavailableView("未找到该收藏内容", systemImage: "tray")
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func recentCollectionDestination(_ card: RecentCollectionCard) -> some View {
+        switch card.source {
+        case .favoriteFolder(let folder):
+            FavoriteFolderDetailView(folder: folder)
+        case .subscription(let sub):
+            SubscriptionDetailView(item: sub)
+        }
+    }
+
+    // MARK: - 侧边栏
+
     private var sidebar: some View {
         List(selection: $selection) {
             Section("浏览") {
-                ForEach(Destination.allCases) { item in
-                    Label(item.title, systemImage: item.symbol)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                        .simultaneousGesture(TapGesture().onEnded {
-                            if item == .search && selection == .search {
-                                searchFocusRequest += 1
-                            }
-                        })
-                        .tag(item)
-                        .accessibilityIdentifier("mac.sidebar.\(item.rawValue)")
+                sidebarRow(title: "搜索", symbol: "magnifyingglass", tab: .search)
+                sidebarRow(title: "Today", symbol: "text.rectangle.page", tab: .today)
+            }
+
+            Section("资料库") {
+                sidebarRow(title: "浏览记录", symbol: "clock", tab: .history)
+                sidebarRow(title: "稍后再看", symbol: "clock.badge", tab: .watchLater)
+                sidebarRow(title: "收藏", symbol: "star", tab: .favorites)
+                sidebarRow(title: "订阅列表", symbol: "rectangle.stack", tab: .subscriptions)
+                sidebarRow(title: "已下载", symbol: "arrow.down.circle", tab: .downloads)
+            }
+
+            Section("最近添加") {
+                sidebarRow(title: "最近添加", symbol: "clock.arrow.circlepath", tab: .libraryOverview)
+                ForEach(collectionsStore.recentCollections) { card in
+                    recentCollectionRow(card)
                 }
             }
         }
@@ -103,6 +266,71 @@ struct MacRootView: View {
         }
     }
 
+    private func sidebarRow(title: String, symbol: String, tab: AppTab) -> some View {
+        Label(title, systemImage: symbol)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .simultaneousGesture(TapGesture().onEnded {
+                if tab == .search, selection == .search { searchFocusRequest += 1 }
+            })
+            .tag(tab)
+            .accessibilityIdentifier("mac.sidebar.\(identifier(for: tab))")
+    }
+
+    private func recentCollectionRow(_ card: RecentCollectionCard) -> some View {
+        sidebarRow(title: card.title, symbol: sidebarSymbol(for: card), tab: .recentCollection(card.id))
+            .contextMenu {
+                switch card.source {
+                case .favoriteFolder(let folder):
+                    Button("编辑收藏夹", systemImage: "pencil") {
+                        editingSidebarFolder = folder
+                    }
+                    if !folder.isDefaultFolder {
+                        Button("删除收藏夹", systemImage: "trash", role: .destructive) {
+                            Task {
+                                await collectionsStore.removeCard(card, using: services, uiState: uiState)
+                                if selection == .recentCollection(card.id) { selection = .favorites }
+                            }
+                        }
+                    }
+                case .subscription:
+                    Button("取消订阅", systemImage: "trash", role: .destructive) {
+                        Task {
+                            await collectionsStore.removeCard(card, using: services, uiState: uiState)
+                            if selection == .recentCollection(card.id) { selection = .subscriptions }
+                        }
+                    }
+                }
+            }
+    }
+
+    private func sidebarSymbol(for card: RecentCollectionCard) -> String {
+        switch card.source {
+        case .favoriteFolder:
+            return "star.square.on.square"
+        case .subscription(let sub):
+            return sub.kind == .season ? "rectangle.stack.fill" : "folder.fill"
+        }
+    }
+
+    private func identifier(for tab: AppTab) -> String {
+        switch tab {
+        case .search: return "search"
+        case .today: return "today"
+        case .dynamics: return "dynamics"
+        case .bangumi: return "bangumi"
+        case .libraryOverview: return "libraryOverview"
+        case .history: return "history"
+        case .watchLater: return "watchLater"
+        case .favorites: return "favorites"
+        case .subscriptions: return "subscriptions"
+        case .downloads: return "downloads"
+        case let .recentCollection(id): return "recent.\(id)"
+        }
+    }
+
+    // MARK: - 搜索栏
+
     private var searchField: some View {
         MacToolbarSearchField(text: $searchText, focusRequest: searchFocusRequest) {
             submitSearch(searchText)
@@ -112,6 +340,8 @@ struct MacRootView: View {
             if searchText.isEmpty { searchRequest = nil }
         }
     }
+
+    // MARK: - 账户入口
 
     @ViewBuilder
     private var accountButton: some View {
@@ -126,11 +356,8 @@ struct MacRootView: View {
             .accessibilityIdentifier("mac.sidebar.account")
         } else {
             Button {
-                guard !uiState.isAccountSheetPresented else { return }
                 uiState.presentAccountSheet()
-                showsLogin = true
             } label: { accountLabel(nil) }
-                .disabled(uiState.isAccountSheetPresented && !showsLogin)
                 .buttonStyle(.plain)
                 .accessibilityLabel("用户")
                 .accessibilityIdentifier("mac.sidebar.account")
@@ -147,6 +374,8 @@ struct MacRootView: View {
         .padding(.vertical, 4)
         .contentShape(.rect)
     }
+
+    // MARK: - 动作
 
     private func focusSearch() {
         if selection == .search {
@@ -165,6 +394,18 @@ struct MacRootView: View {
         }
         history.record(query)
         searchRequest = MacSearchView.Request(query: query)
+    }
+
+    /// 批次 2 尚未接入 Mac 原生视频表面：资料库行触发的播放请求统一交给系统浏览器 / 访达，
+    /// 与批次 1 的 `MacVideoLink` 行为一致；批次 3 接入 `AVPlayerLayer` 后替换此处。
+    private func handlePlaybackRequest(_ stack: [VideoHistoryEntry]) {
+        guard let entry = stack.last else { return }
+        if let localFileURL = entry.localFileURL {
+            MacExternalLink.openLocalFile(localFileURL)
+        } else {
+            MacExternalLink.openVideo(bvid: entry.bvid, timestamp: entry.resumeSeconds)
+        }
+        playerRouter.dismiss()
     }
 }
 
@@ -244,6 +485,43 @@ struct MacSearchCommands: Commands {
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(search == nil)
         }
+    }
+}
+
+#Preview("Mac 桌面外壳 · Today") {
+    MacRootViewPreview(previewSelection: .today)
+}
+
+#Preview("Mac 桌面外壳 · 资料库总览") {
+    MacRootViewPreview(previewSelection: .libraryOverview)
+}
+
+#Preview("Mac 桌面外壳 · 浏览记录") {
+    MacRootViewPreview(previewSelection: .history)
+}
+
+#Preview("Mac 桌面外壳 · 收藏") {
+    MacRootViewPreview(previewSelection: .favorites)
+}
+
+#Preview("Mac 桌面外壳 · 已下载") {
+    MacRootViewPreview(previewSelection: .downloads)
+}
+
+/// 预览专用宿主：装配与 App 一致的运行环境，仅供 Xcode 预览与快照核验。
+private struct MacRootViewPreview: View {
+    let previewSelection: AppTab
+
+    var body: some View {
+        let services = AppServices.live(persistent: false)
+        MacRootView(initialSelection: previewSelection)
+            .environment(\.videoRepository, SampleVideoRepository())
+            .environment(services)
+            .environment(AppUIState())
+            .environment(SearchHistoryStore())
+            .environment(LibraryCollectionsStore())
+            .environment(PlayerRouter())
+            .frame(width: 1100, height: 740)
     }
 }
 #endif

@@ -82,7 +82,7 @@ struct SelectableTextCopySheet: View {
                     .allowsHitTesting(false)
                 }
             }
-            .background(Color(.systemBackground))
+            .background(Color.platformContentBackground)
             .navigationTitle(payload.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -14,21 +14,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 跨平台统一的主导航 Tab 标识（iPadOS 与未来 macOS 共享）。
-enum AppTab: Hashable {
-    case search
-    case today
-    case dynamics
-    case bangumi
-    case libraryOverview
-    case history
-    case watchLater
-    case favorites
-    case subscriptions
-    case downloads
-    case recentCollection(String)
-}
-
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.videoRepository) private var repository

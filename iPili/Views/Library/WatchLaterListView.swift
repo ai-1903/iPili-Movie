@@ -127,7 +127,7 @@ struct WatchLaterListView: View {
         .adaptiveLibrarySearch(text: $searchText, prompt: "搜索稍后再看")
         .toolbar {
             if DeviceLayoutMode.isPadOrMac && !filteredEntries.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .adaptiveTrailing) {
                     Button {
                         playQueue(from: filteredEntries, startEntry: nil)
                     } label: {

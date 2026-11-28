@@ -417,7 +417,7 @@ struct PlaybackQueueSheetView: View {
                     Button(role: .close) { dismiss() }
                 }
                 if !queue.isEmpty {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: toolbarTrailingPlacement) {
                         Button {
                             withAnimation(.snappy) {
                                 queue.shuffleUpcoming()
@@ -434,6 +434,14 @@ struct PlaybackQueueSheetView: View {
         }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
+    }
+
+    private var toolbarTrailingPlacement: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
     }
 
     private func nextOrderMode(after mode: PlaybackOrderMode) -> PlaybackOrderMode {

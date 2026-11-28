@@ -133,11 +133,13 @@ struct LibraryView: View {
             #if os(iOS)
             .adaptiveRootTitleDisplayMode(compactDefault: .large)
             #endif
+            #if !os(macOS)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountToolbarButton()
                 }
             }
+            #endif
             .libraryNavigationDestinations()
             .refreshable {
                 await Task { await loadRecent(forceRefresh: true) }.value

@@ -61,7 +61,7 @@ struct CollectionDetailHeaderView<SecondaryActions: View>: View {
                 .clipShape(.rect(cornerRadius: 16, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+                        .strokeBorder(Color.platformSeparator.opacity(0.35), lineWidth: 0.5)
                 }
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
 
@@ -125,10 +125,10 @@ struct CollectionDetailHeaderView<SecondaryActions: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(20)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Color.platformGroupedBackground, in: .rect(cornerRadius: 20, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color(.separator).opacity(0.25), lineWidth: 0.5)
+                .strokeBorder(Color.platformSeparator.opacity(0.25), lineWidth: 0.5)
         }
     }
 

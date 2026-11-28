@@ -294,6 +294,6 @@ struct StructuredSystemNoticeCard: View {
         }
         .padding(16)
         .frame(maxWidth: 440, alignment: .leading)
-        .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
+        .background(Color.platformNoticeBackground, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }

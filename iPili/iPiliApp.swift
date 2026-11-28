@@ -26,6 +26,8 @@ struct iPiliApp: App {
     @State private var uiState = AppUIState()
     #if os(macOS)
     @State private var macSearchHistory = SearchHistoryStore()
+    @State private var macCollectionsStore = LibraryCollectionsStore()
+    @State private var macPlayerRouter = PlayerRouter()
     #endif
     private let repository: any VideoRepository
 
@@ -49,7 +51,14 @@ struct iPiliApp: App {
                 .environment(services)
                 .environment(uiState)
                 .environment(macSearchHistory)
+                .environment(macCollectionsStore)
+                .environment(macPlayerRouter)
                 .task { try? await services.account.restore() }
+                .task(id: services.accountGeneration) {
+                    await macCollectionsStore.loadIfNeeded(using: services)
+                    await services.synchronizeDownloads()
+                    await uiState.syncAccountSideEffects(using: services)
+                }
             #else
             RootView()
                 .environment(\.videoRepository, repository)

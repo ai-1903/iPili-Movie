@@ -402,6 +402,7 @@ struct SubscriptionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .adaptiveLibrarySearch(text: $searchText, prompt: "在\(resolvedTitle)中搜索")
+        #if !os(macOS)
         .navigationDestination(item: $selectedAuthorRoute) { route in
             MemberSpaceView(
                 mid: route.mid,
@@ -409,6 +410,7 @@ struct SubscriptionDetailView: View {
                 initialFace: route.initialFace
             )
         }
+        #endif
         .refreshable {
             await Task { await viewModel.loadInitial(item: item, isRefresh: true, using: services, uiState: uiState) }.value
         }
@@ -442,11 +444,16 @@ struct SubscriptionDetailView: View {
                     canPlay: !queueItems.isEmpty,
                     onTapAuthor: resolvedAuthorMid.flatMap { mid in
                         mid > 0 ? {
+                            #if os(macOS)
+                            // macOS 尚未迁移 `MemberSpaceView`，先交给系统浏览器打开个人空间。
+                            MacExternalLink.openMemberSpace(mid: mid)
+                            #else
                             selectedAuthorRoute = MemberSpaceRoute(
                                 mid: mid,
                                 initialName: resolvedAuthorName,
                                 initialFace: resolvedAuthorFace?.absoluteString
                             )
+                            #endif
                         } : nil
                     },
                     onPlayAll: {

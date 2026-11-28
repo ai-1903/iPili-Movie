@@ -193,6 +193,7 @@ private struct LibraryNavigationDestinationsModifier: ViewModifier {
                     SubscriptionDetailView(item: sub)
                 }
             }
+            #if !os(macOS)
             .navigationDestination(for: MemberSpaceRoute.self) { route in
                 MemberSpaceView(
                     mid: route.mid,
@@ -201,6 +202,18 @@ private struct LibraryNavigationDestinationsModifier: ViewModifier {
                     fromViewAid: route.fromViewAid
                 )
             }
+            #endif
+    }
+}
+
+/// 顶栏尾部工具位：iOS 使用 `.topBarTrailing`，macOS 没有该定位，回退到 `.primaryAction`。
+extension ToolbarItemPlacement {
+    static var adaptiveTrailing: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
     }
 }
 

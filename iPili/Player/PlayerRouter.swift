@@ -46,11 +46,14 @@ final class PlayerRouter {
         }
     }
 
+    #if !os(macOS)
     private var pipRoute: VideoHistoryEntry?
     @ObservationIgnored private var pipPlayback: PlayerController?
     @ObservationIgnored private var pipRestorationCompletion: (@Sendable (Bool) -> Void)?
+    #endif
     private(set) var presentationGeneration = 0
 
+    #if !os(macOS)
     func suspendForPiP(_ controller: PlayerController, key: PlaybackKey?) {
         guard stack.count > 1, var route = current else { return }
         route.resume = key
@@ -92,6 +95,7 @@ final class PlayerRouter {
         pipRoute = nil
         pipPlayback = nil
     }
+    #endif
 
     var isPresented: Bool {
         get { !stack.isEmpty }

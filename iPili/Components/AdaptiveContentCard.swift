@@ -63,11 +63,11 @@ struct AdaptiveCardSurface<TrailingAccessory: View>: View {
             textBody
         }
         // 必须为完全不透明背景，保证长按菜单抬起卡片后底色与文字稳定、不会透底重叠
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
+        .background(Color.platformGroupedBackground, in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
         .clipShape(.rect(cornerRadius: Self.cornerRadius, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                .strokeBorder(Color(.separator).opacity(0.28), lineWidth: 0.5)
+                .strokeBorder(Color.platformSeparator.opacity(0.28), lineWidth: 0.5)
         }
     }
 
@@ -215,11 +215,26 @@ extension View {
     func adaptiveCardContextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View {
         let radius = AdaptiveCardSurface<EmptyView>.cornerRadius
         return self
-            .contentShape(.rect(cornerRadius: radius, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .modifier(AdaptiveCardShapeModifier(radius: radius))
             .contextMenu {
                 menuItems()
             }
+    }
+}
+
+/// 长按抬起预览轮廓：iOS 额外声明 `.contextMenuPreview`，macOS 无该形状类型故只保留点击轮廓。
+private struct AdaptiveCardShapeModifier: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .contentShape(.rect(cornerRadius: radius, style: .continuous))
+        #else
+        content
+            .contentShape(.rect(cornerRadius: radius, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius, style: .continuous))
+        #endif
     }
 }
 
