@@ -1,0 +1,107 @@
+#if os(macOS)
+import SwiftUI
+
+struct MacHomeView: View {
+    let isActive: Bool
+
+    @Environment(\.videoRepository) private var repository
+    @Environment(AppServices.self) private var services
+    @State private var state: LoadState<[Video]> = .loading
+    @State private var page = 0
+    @State private var hasMore = false
+    @State private var isLoading = false
+    @State private var pageFailed = false
+
+    var body: some View {
+        ScrollView {
+            LoadableContent(state: state, retry: { Task { await load(refresh: true) } }) { videos in
+                let visible = videos.filter { !services.settings.blocks($0.owner.name, in: .creators) }
+                if visible.isEmpty {
+                    ContentUnavailableView("暂无推荐", systemImage: "play.rectangle")
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 22)], spacing: 28) {
+                        ForEach(visible) { video in
+                            MacVideoLink(video: video)
+                        }
+                    }
+                }
+                if isLoading && page > 0 {
+                    ProgressView().padding(.top, 24)
+                } else if hasMore {
+                    Button(pageFailed ? "重试加载更多" : "加载更多") {
+                        Task { await load(refresh: false) }
+                    }
+                    .padding(.top, 24)
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 1440)
+            .frame(maxWidth: .infinity)
+        }
+        .toolbar {
+            if isActive {
+                Button("刷新推荐", systemImage: "arrow.clockwise") {
+                    Task { await load(refresh: true) }
+                }
+                .disabled(isLoading)
+            }
+        }
+        .task {
+            if page == 0 {
+                await load(refresh: true)
+            }
+        }
+    }
+
+    private func load(refresh: Bool) async {
+        guard !isLoading else { return }
+        let nextPage = refresh ? 1 : page + 1
+        isLoading = true
+        pageFailed = false
+        if refresh { state = .loading }
+        defer { isLoading = false }
+
+        do {
+            let batch = try await repository.recommendedVideos(page: nextPage)
+            var existing: [Video] = []
+            if !refresh, case .loaded(let videos) = state { existing = videos }
+            var ids = Set(existing.map(\.id))
+            let fresh = batch.filter { ids.insert($0.id).inserted }
+            state = .loaded(existing + fresh)
+            page = nextPage
+            hasMore = !fresh.isEmpty
+        } catch {
+            if refresh {
+                state = .failed
+                hasMore = false
+            } else {
+                pageFailed = true
+            }
+        }
+    }
+}
+
+struct MacVideoLink: View {
+    let video: Video
+
+    var body: some View {
+        Link(destination: VideoShareHelper.videoURL(bvid: video.bvid)) {
+            VStack(alignment: .leading, spacing: 8) {
+                CoverView(assetName: video.pic, duration: TimeInterval(video.duration))
+                Text(video.title)
+                    .font(.headline)
+                    .lineLimit(2, reservesSpace: true)
+                Text(video.owner.name)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                VideoStatsView(playCount: video.stat.view, danmakuCount: video.stat.danmaku)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(video.title)
+        .help("在浏览器中打开")
+    }
+}
+#endif
