@@ -377,6 +377,7 @@ struct RoundTwoRegressionTests {
         ])
     }
 
+    #if !os(macOS)
     @Test @MainActor func danmakuRebuildScreenRestoresCurrentSpritesDeterministically() {
         let controller = DanmakuController()
         controller.injectItems([
@@ -409,6 +410,8 @@ struct RoundTwoRegressionTests {
         #expect(router.current?.bvid == "B")
     }
 
+    #endif
+
     @Test func mobileDanmakuUsesUncompressedGRPCFraming() {
         let expected = Data([0, 0, 0, 0, 7, 0x10, 0x96, 0x01, 0x18, 0x01, 0x20, 0x01])
         let request = DanmakuProtobufDecoder.mobileSegmentRequest(cid: 150, segmentIndex: 1)
@@ -431,6 +434,7 @@ struct RoundTwoRegressionTests {
         #expect(unread.interactionBadgeCount == 5)
     }
 
+    #if !os(macOS)
     @Test @MainActor func denseScrollingDanmakuCanShareTracks() {
         let controller = DanmakuController()
         let items = (1...150).map { id in
@@ -447,6 +451,8 @@ struct RoundTwoRegressionTests {
         #expect(controller.activeSprites.count < items.count)
         #expect(Set(controller.activeSprites.map(\.track)).count == controller.activeSprites.count)
     }
+
+    #endif
 
     @Test func pgcSeasonDecodesMultiSeasonsAndBadges() throws {
         let json = try JSONDecoder().decode(BiliJSON.self, from: Data(
@@ -501,6 +507,7 @@ struct RoundTwoRegressionTests {
         #expect(store.preferences.danmakuFontSize == 16.0)
     }
 
+    #if !os(macOS)
     @Test @MainActor func playerControllerRecoversAfterUnavailableEpisode() throws {
         let controller = PlayerController()
         let ep1JSON = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"id":1,"aid":101,"cid":201,"bvid":"BV1","title":"1","long_title":"不可播"}"#.utf8))
@@ -517,6 +524,7 @@ struct RoundTwoRegressionTests {
         #expect(controller.isUnavailable == false)
         #expect(controller.unavailableReason == nil)
     }
+    #endif
 
     @Test func danmakuProtobufDecodesVIPColorfulField24() {
         // DanmakuElem: field 1 (id=7), field 2 (progress=5000), field 3 (mode=1),

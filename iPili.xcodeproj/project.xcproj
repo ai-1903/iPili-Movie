@@ -43,6 +43,8 @@
         "DEVELOPMENT_TEAM": "D7R496R2QW",
         "ENABLE_APP_SANDBOX": "YES",
         "ENABLE_HARDENED_RUNTIME": "YES",
+        "ENABLE_OUTGOING_NETWORK_CONNECTIONS[sdk=macosx*]": "YES",
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]": "AccountSheetView.swift AccountToolbarButton.swift BangumiDetailView.swift BangumiView.swift ContactsView.swift ConversationDetailView.swift DanmakuController.swift DanmakuOverlayView.swift DownloadsListView.swift DynamicsView.swift EpisodeCarouselSection.swift FavoriteFoldersSheet.swift FavoritesListView.swift GeetestWebSheet.swift HistoryListView.swift HomeView.swift ImageLightboxView.swift InboxView.swift LibraryView.swift LoginSheetView.swift MemberSpaceView.swift MemberSubViews.swift MemberToolSheets.swift NotificationFeedView.swift OrientationManager.swift PlaybackHistoryRecorder.swift PlayerController.swift PlayerPanels.swift PlayerRouter.swift PlayerSettingsSheets.swift PlayerSurfaceView.swift ReplyComposerComponents.swift ReplyDetailSheet.swift RootView.swift SafariSheetView.swift SearchView.swift SettingsComponents.swift SettingsRootView.swift SubscriptionsListView.swift VideoCards.swift VideoPlayerScreen.swift WatchLaterListView.swift",
         "ENABLE_PREVIEWS": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",

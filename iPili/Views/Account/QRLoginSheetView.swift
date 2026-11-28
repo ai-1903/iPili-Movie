@@ -141,8 +141,12 @@ struct QRLoginSheetView: View {
                 .padding(.bottom, 16)
             }
         }
+        #if os(macOS)
+        .frame(width: 360, height: 380)
+        #else
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+        #endif
         .task(id: attempt) {
             await runQRLoop()
         }

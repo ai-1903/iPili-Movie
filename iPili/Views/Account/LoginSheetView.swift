@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// 未登录时的 Large Detent 登录弹窗（布局严格参考 Apple 账户登录页图 1 & 图 2）。
 struct LoginSheetView: View {
@@ -29,17 +32,24 @@ struct LoginSheetView: View {
     @State private var showQRSheet = false
     @State private var showForgotPasswordSafari = false
     @State private var activeGeetest: GeetestChallenge?
+    @State private var solvedGeetest: GeetestSolution?
     @State private var pendingCaptchaAction: PendingCaptchaAction?
     @State private var riskChallenge: RiskVerificationChallenge?
 
     private enum PendingCaptchaAction {
         case sendSMS
         case loginPassword
-        case sendRiskSMS(RiskVerificationChallenge)
     }
 
     @FocusState private var focusedField: Field?
     private enum Field { case phone, second }
+
+    #if os(iOS)
+    // iPad presents numberPad as a floating keyboard that can consume the first tap outside it.
+    private static var numericKeyboard: UIKeyboardType {
+        UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad
+    }
+    #endif
 
     private var otherMethods: [LoginMethod] {
         LoginMethod.allCases.filter { $0 != method }
@@ -82,7 +92,7 @@ struct LoginSheetView: View {
                     VStack(spacing: 0) {
                         TextField("电话号码", text: $phoneNumber)
                             #if os(iOS)
-                            .keyboardType(.numberPad)
+                            .keyboardType(Self.numericKeyboard)
                             .textContentType(.telephoneNumber)
                             #endif
                             .focused($focusedField, equals: .phone)
@@ -104,7 +114,7 @@ struct LoginSheetView: View {
                                 HStack(spacing: 10) {
                                     TextField("短信验证码", text: $smsCode)
                                         #if os(iOS)
-                                        .keyboardType(.numberPad)
+                                        .keyboardType(Self.numericKeyboard)
                                         .textContentType(.oneTimeCode)
                                         #endif
                                         .focused($focusedField, equals: .second)
@@ -206,8 +216,6 @@ struct LoginSheetView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button {
-                    focusedField = nil
-                    KeyboardHelper.dismiss()
                     Task { await handleContinue() }
                 } label: {
                     Group {
@@ -222,24 +230,16 @@ struct LoginSheetView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
+                    .contentShape(.capsule)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(
-                    canTapContinue
-                        ? .regular.tint(.accentColor).interactive()
-                        : .regular,
-                    in: .capsule
-                )
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(.accentColor)
                 .disabled(!canTapContinue)
             }
             .padding(.horizontal, 26)
             .padding(.top, 12)
             .padding(.bottom, 22)
-        }
-        .contentShape(.rect)
-        .onTapGesture {
-            focusedField = nil
-            KeyboardHelper.dismiss()
         }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -271,9 +271,9 @@ struct LoginSheetView: View {
                 .ignoresSafeArea()
         }
         #endif
-        .sheet(item: $activeGeetest) { challenge in
+        .sheet(item: $activeGeetest, onDismiss: resumeAfterGeetest) { challenge in
             GeetestWebSheet(challenge: challenge) { solution in
-                Task { await handleGeetestSolved(solution) }
+                solvedGeetest = solution
             }
         }
         .sheet(item: $riskChallenge) { risk in
@@ -321,19 +321,18 @@ struct LoginSheetView: View {
     }
 
     private func handleContinue() async {
+        guard canTapContinue else { return }
         errorMessage = nil
-        guard !cleanedPhone.isEmpty else {
-            errorMessage = "请输入电话号码"
-            return
-        }
+        focusedField = nil
 
         if !showSecondField {
             withAnimation(.snappy(duration: 0.25)) {
                 showSecondField = true
             }
-            focusedField = .second
             if method == .sms {
                 await requestSMSCode(captcha: nil)
+            } else {
+                focusedField = .second
             }
             return
         }
@@ -349,7 +348,8 @@ struct LoginSheetView: View {
     }
 
     private func requestSMSCode(captcha: GeetestSolution?) async {
-        guard !cleanedPhone.isEmpty else { return }
+        guard !isSubmitting, !cleanedPhone.isEmpty else { return }
+        focusedField = nil
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
@@ -359,6 +359,7 @@ struct LoginSheetView: View {
             case .sent(let key):
                 captchaKey = key
                 startCooldown()
+                focusedField = .second
             case .captchaRequired(let challenge):
                 pendingCaptchaAction = .sendSMS
                 activeGeetest = challenge
@@ -415,16 +416,19 @@ struct LoginSheetView: View {
         }
     }
 
-    private func handleGeetestSolved(_ solution: GeetestSolution) async {
-        guard let action = pendingCaptchaAction else { return }
-        pendingCaptchaAction = nil
-        switch action {
-        case .sendSMS:
-            await requestSMSCode(captcha: solution)
-        case .loginPassword:
-            await submitPasswordLogin(captcha: solution)
-        case .sendRiskSMS:
-            break
+    private func resumeAfterGeetest() {
+        defer {
+            solvedGeetest = nil
+            pendingCaptchaAction = nil
+        }
+        guard let solution = solvedGeetest, let action = pendingCaptchaAction else { return }
+        Task {
+            switch action {
+            case .sendSMS:
+                await requestSMSCode(captcha: solution)
+            case .loginPassword:
+                await submitPasswordLogin(captcha: solution)
+            }
         }
     }
 

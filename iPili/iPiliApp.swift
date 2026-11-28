@@ -24,6 +24,9 @@ struct iPiliApp: App {
 
     @State private var services: AppServices
     @State private var uiState = AppUIState()
+    #if os(macOS)
+    @State private var macSearchHistory = SearchHistoryStore()
+    #endif
     private let repository: any VideoRepository
 
     init() {
@@ -40,6 +43,14 @@ struct iPiliApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if os(macOS)
+            MacRootView()
+                .environment(\.videoRepository, repository)
+                .environment(services)
+                .environment(uiState)
+                .environment(macSearchHistory)
+                .task { try? await services.account.restore() }
+            #else
             RootView()
                 .environment(\.videoRepository, repository)
                 .environment(services)
@@ -49,6 +60,11 @@ struct iPiliApp: App {
                     await services.synchronizeDownloads()
                     await uiState.syncAccountSideEffects(using: services)
                 }
+            #endif
         }
+        #if os(macOS)
+        .defaultSize(width: 1100, height: 740)
+        .commands { MacSearchCommands() }
+        #endif
     }
 }

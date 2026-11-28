@@ -13,7 +13,12 @@ struct CoverView: View {
     var duration: TimeInterval? = nil
 
     var body: some View {
-        Color(.secondarySystemFill)
+        #if os(macOS)
+        let background = Color(nsColor: .controlBackgroundColor)
+        #else
+        let background = Color(.secondarySystemFill)
+        #endif
+        background
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay {
                 BilibiliImage(source: assetName) {

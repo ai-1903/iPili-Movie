@@ -9,6 +9,7 @@ struct GeetestWebSheet: View {
 
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var loadAttempt = 0
 
     var body: some View {
         NavigationStack {
@@ -28,6 +29,7 @@ struct GeetestWebSheet: View {
                         dismiss()
                     }
                 )
+                .id(loadAttempt)
                 .ignoresSafeArea(edges: .bottom)
 
                 if isLoading {
@@ -36,16 +38,8 @@ struct GeetestWebSheet: View {
                         .background(.ultraThinMaterial, in: .rect(cornerRadius: 16))
                 }
 
-                if let errorMessage {
-                    ContentUnavailableView {
-                        Label("验证加载失败", systemImage: "exclamationmark.shield")
-                    } description: {
-                        Text(errorMessage)
-                    } actions: {
-                        Button("关闭") { dismiss() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .background(Color(.systemBackground))
+                if let message = errorMessage {
+                    failureView(message)
                 }
             }
             .navigationTitle("安全验证")
@@ -60,6 +54,25 @@ struct GeetestWebSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func failureView(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("验证加载失败", systemImage: "exclamationmark.shield")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("重试", action: retry)
+                .buttonStyle(.borderedProminent)
+            Button("关闭") { dismiss() }
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private func retry() {
+        errorMessage = nil
+        isLoading = true
+        loadAttempt += 1
     }
 }
 
@@ -82,7 +95,7 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
         config.userContentController = controller
         config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = BilibiliConstants.mobileUserAgent
+        webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.bounces = false
@@ -93,10 +106,12 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.stopLoading()
+        uiView.navigationDelegate = nil
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "geetest")
     }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let challenge: GeetestChallenge
         let onLoaded: () -> Void
         let onSolved: (GeetestSolution) -> Void
@@ -115,6 +130,14 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
             self.onSolved = onSolved
             self.onError = onError
             self.onClosed = onClosed
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            onError("无法载入安全验证页面，请检查网络后重试")
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            onError("安全验证页面已中断，请重试")
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -140,7 +163,11 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
             case "close":
                 onClosed()
             case "error":
-                onError("验证码服务暂时不可用，请稍后重试或使用二维码登录")
+                switch dict["data"] as? String {
+                case "timeout": onError("安全验证加载超时，请检查网络后重试")
+                case "script": onError("无法下载验证组件，请检查网络后重试")
+                default: onError("验证码服务暂时不可用，请重试或使用二维码登录")
+                }
             default:
                 break
             }
@@ -148,7 +175,9 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
     }
 
     private static func buildHTML(gt: String, challenge: String) -> String {
-        let ts = Int(Date().timeIntervalSince1970 * 1000)
+        let data = try? JSONEncoder().encode(["gt": gt, "challenge": challenge])
+        let config = data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let escapedConfig = config.replacingOccurrences(of: "<", with: "\\u003c")
         return """
         <!DOCTYPE html>
         <html>
@@ -160,38 +189,38 @@ private struct GeetestWebViewRepresentable: UIViewRepresentable {
         </head>
         <body>
         <script>
-        var C, S, T, t;
-        function post(evt, data) {
-            window.webkit.messageHandlers.geetest.postMessage({ event: evt, data: data || null });
+        const timeout = setTimeout(() => fail("timeout"), 18000);
+        function post(event, data) {
+            window.webkit.messageHandlers.geetest.postMessage({ event, data: data || null });
         }
-        T = function() {
-            if (C && S && !t) {
-                t = Geetest(C)
-                    .onReady(function() { post("ready"); t.verify(); })
-                    .onSuccess(function() { post("success", t.getValidate()); })
-                    .onError(function(o) { post("error", o); })
-                    .onClose(function() { post("close"); });
+        function fail(reason) {
+            clearTimeout(timeout);
+            post("error", reason);
+        }
+        function start() {
+            try {
+                const config = Object.assign(\(escapedConfig), {
+                    offline: false, new_captcha: true, product: "bind", https: true
+                });
+                initGeetest(config, function(captcha) {
+                    captcha.onSuccess(() => post("success", captcha.getValidate()));
+                    captcha.onError(() => fail("provider"));
+                    captcha.onClose(() => post("close"));
+                    captcha.onReady(() => {
+                        clearTimeout(timeout);
+                        post("ready");
+                        captcha.verify();
+                    });
+                });
+            } catch (_) {
+                fail("provider");
             }
-        };
-        window.geetest_\(ts) = function(d) {
-            if (!d || d.status !== "success") { post("error", d); return; }
-            C = Object.assign({
-                gt: "\(gt)",
-                challenge: "\(challenge)",
-                offline: false,
-                new_captcha: true,
-                product: "bind",
-                width: "100%",
-                https: true,
-                protocol: "https://"
-            }, d.data);
-            T();
-        };
-        function G() { S = 1; T(); }
-        function E() { post("error", "load_failed"); }
+        }
+        window.addEventListener("load", () => {
+            if (typeof initGeetest === "function") start();
+        });
         </script>
-        <script src="https://static.geetest.com/static/js/fullpage.0.0.0.js" onload="G()" onerror="E()"></script>
-        <script src="https://api.geetest.com/gettype.php?gt=\(gt)&callback=geetest_\(ts)" onerror="E()"></script>
+        <script src="https://static.geetest.com/static/js/gt.0.5.0.js" defer onerror="fail('script')"></script>
         </body>
         </html>
         """

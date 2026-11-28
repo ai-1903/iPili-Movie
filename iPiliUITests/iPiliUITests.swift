@@ -7,6 +7,8 @@
 
 import XCTest
 
+#if !os(macOS)
+
 final class iPiliUITests: XCTestCase {
     private var app: XCUIApplication!
     private var tag = "player-v2"
@@ -38,6 +40,26 @@ final class iPiliUITests: XCTestCase {
         for _ in 0..<4 where !btn.isHittable { app.swipeUp() }
         XCTAssertTrue(btn.waitForExistence(timeout: 8), "missing \(title)")
         btn.tap()
+    }
+
+    @MainActor
+    func testPadPhoneLoginContinueWithKeyboardOpen() {
+        app.launch()
+
+        let account = app.buttons["toolbar.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 10))
+        account.tap()
+
+        let phone = app.textFields["电话号码"]
+        XCTAssertTrue(phone.waitForExistence(timeout: 5))
+        phone.tap()
+        phone.typeText("1")
+        app.buttons["继续"].tap()
+
+        let code = app.textFields["短信验证码"]
+        let advanced = code.waitForExistence(timeout: 5)
+        shot("phone-login-continue")
+        XCTAssertTrue(advanced)
     }
 
     @MainActor
@@ -172,3 +194,58 @@ final class iPiliUITests: XCTestCase {
         app.buttons["player.back"].tap()
     }
 }
+
+
+#else
+final class MacHomeUITests: XCTestCase {
+    @MainActor
+    func testDesktopSidebarSearchAndAccount() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-useSampleData"]
+        app.launch()
+        let home = app.links["夜骑"]
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        app.activate()
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.descendants(matching: .any)["mac.search.field"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("咖啡\r")
+        XCTAssertTrue(app.links["三分钟学会手冲咖啡"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["刷新推荐"].exists)
+
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "macOS 搜索"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        let today = app.descendants(matching: .any)["mac.sidebar.today"].firstMatch
+        today.click()
+        XCTAssertTrue(home.isHittable)
+        let account = app.buttons["mac.sidebar.account"]
+        XCTAssertTrue(account.isHittable)
+        account.click()
+        XCTAssertTrue(app.staticTexts["二维码登录"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testTodayShowsRecommendationsAndRefreshes() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-useSampleData"]
+        app.launch()
+
+        let recommendation = app.links["夜骑"]
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 10))
+        let refresh = app.buttons["刷新推荐"]
+        XCTAssertTrue(refresh.exists)
+        app.activate()
+        refresh.click()
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 5))
+
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "macOS Today"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+}
+#endif

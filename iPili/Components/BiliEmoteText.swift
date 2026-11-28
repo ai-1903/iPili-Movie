@@ -204,6 +204,7 @@ nonisolated struct ReplyVideoReferences {
     }
 }
 
+#if !os(macOS)
 struct ReplyRichContentView: View {
     let content: ReplyContent
     let emoteSize: CGFloat
@@ -317,3 +318,4 @@ private struct ReplyVideoReferenceRow: View {
         }
     }
 }
+#endif

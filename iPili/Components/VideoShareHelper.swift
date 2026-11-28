@@ -6,7 +6,11 @@
 //
 
 import Foundation
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 nonisolated enum VideoShareHelper {
     /// 构造 B 站视频链接：
@@ -44,6 +48,11 @@ nonisolated enum VideoShareHelper {
 
     @MainActor
     static func copyToPasteboard(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
         UIPasteboard.general.string = text
+        #endif
     }
 }
