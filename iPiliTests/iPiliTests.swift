@@ -10,6 +10,37 @@ import Testing
 @testable import iPili
 
 struct iPiliTests {
+    @Test func searchDecodesUserFilmAnimeAndArticleRows() throws {
+        func response(_ rows: String) -> Data {
+            Data("{\"code\":0,\"data\":{\"result\":\(rows)}}".utf8)
+        }
+
+        let users = try SearchService.decodeResults(response(
+            #"[{"mid":1e24,"uname":"Invalid"},{"mid":12,"uname":"<em>央视新闻</em>"},{"mid":12,"uname":"Duplicate"}]"#
+        ), category: .user)
+        guard case .users(let userRows) = users else { Issue.record("Expected user results"); return }
+        #expect(userRows.map(\.uname) == ["央视新闻"])
+
+        let film = try SearchService.decodeResults(response(
+            #"[{"season_id":84,"title":"三体","media_score":{"score":8.6}}]"#
+        ), category: .mediaFT)
+        guard case .pgc(let filmRows) = film else { Issue.record("Expected film results"); return }
+        #expect(filmRows.map(\.title) == ["三体"])
+
+        let anime = try SearchService.decodeResults(response(
+            #"[{"pgc_season_id":"28747","title":"凡人修仙传"}]"#
+        ), category: .bangumi)
+        guard case .pgc(let animeRows) = anime else { Issue.record("Expected anime results"); return }
+        #expect(animeRows.map(\.seasonID) == [28747])
+
+        let articles = try SearchService.decodeResults(response(
+            #"[{"id":31,"title":"<em>原神</em>攻略","author":"作者","view":1e24}]"#
+        ), category: .article)
+        guard case .articles(let articleRows) = articles else { Issue.record("Expected article results"); return }
+        #expect(articleRows.first?.title == "原神攻略")
+        #expect(articleRows.first?.views == 0)
+    }
+
     @Test func receivedLikesMergeLatestAndTotalWithoutDuplicates() throws {
         let value = try JSONDecoder().decode(BiliJSON.self, from: Data(
             #"{"latest":{"items":[{"id":2}]},"total":{"items":[{"id":2},{"id":1}],"cursor":{"id":1,"time":9,"is_end":false}}}"#.utf8

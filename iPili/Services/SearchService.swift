@@ -374,25 +374,30 @@ actor SearchService {
         guard !trimmed.isEmpty else { return .videos([]) }
 
         let baseParams = filter.queryParameters(keyword: trimmed, page: page)
-        let data: Data
         do {
-            data = try await apiClient.getRawData(
-                path: "/x/web-interface/wbi/search/type",
-                params: baseParams,
-                signWBI: true,
-                includeCookie: true
-            )
+            let results = try await fetchResults(category: filter.category, parameters: baseParams, signed: true)
+            // The signed film endpoint can return an empty page for valid catalog matches.
+            if filter.category != .mediaFT || !results.isEmpty { return results }
         } catch {
-            data = try await apiClient.getRawData(
-                path: "/x/web-interface/search/type",
-                params: baseParams,
-                signWBI: false,
-                includeCookie: true
-            )
+            try Task.checkCancellation()
         }
+        return try await fetchResults(category: filter.category, parameters: baseParams, signed: false)
+    }
 
+    private func fetchResults(category: SearchCategory, parameters: [String: String], signed: Bool) async throws -> SearchResultPayload {
+        let data = try await apiClient.getRawData(
+            path: signed ? "/x/web-interface/wbi/search/type" : "/x/web-interface/search/type",
+            params: parameters,
+            signWBI: signed,
+            includeCookie: true
+        )
+        return try Self.decodeResults(data, category: category)
+    }
+
+    static func decodeResults(_ data: Data, category: SearchCategory) throws -> SearchResultPayload {
         let json = try JSONDecoder().decode(BiliJSON.self, from: data)
-        if let code = json["code"].int, code != 0 {
+        guard let code = json["code"].int else { throw ServiceError.invalidResponse }
+        guard code == 0 else {
             throw ServiceError.rejected(code: code, message: json["message"].text ?? "搜索失败")
         }
 
@@ -400,28 +405,35 @@ actor SearchService {
         let rows: [BiliJSON]
         if let direct = resultNode.items {
             rows = direct
-        } else if filter.category == .liveRoom, let liveRows = resultNode["live_room"].items {
-            rows = liveRows
+        } else if let groupedRows = resultNode[category.rawValue].items {
+            rows = groupedRows
         } else {
             rows = []
         }
-        switch filter.category {
+        switch category {
         case .video:
-            let videos = rows.compactMap(Self.parseVideoRow)
+            let videos = uniqueResults(rows, parse: Self.parseVideoRow)
             return .videos(videos)
         case .bangumi, .mediaFT:
-            let items = rows.compactMap(Self.parsePGCRow)
+            let items = uniqueResults(rows, parse: Self.parsePGCRow)
             return .pgc(items)
         case .liveRoom:
-            let items = rows.compactMap(Self.parseLiveRow)
+            let items = uniqueResults(rows, parse: Self.parseLiveRow)
             return .live(items)
         case .user:
-            let items = rows.compactMap(Self.parseUserRow)
+            let items = uniqueResults(rows, parse: Self.parseUserRow)
             return .users(items)
         case .article:
-            let items = rows.compactMap(Self.parseArticleRow)
+            let items = uniqueResults(rows, parse: Self.parseArticleRow)
             return .articles(items)
         }
+    }
+
+    private static func uniqueResults<Result: Identifiable>(
+        _ rows: [BiliJSON], parse: (BiliJSON) -> Result?
+    ) -> [Result] {
+        var seen: Set<Result.ID> = []
+        return rows.compactMap(parse).filter { seen.insert($0.id).inserted }
     }
 
     private static func stripHTML(_ raw: String) -> String {
@@ -457,7 +469,7 @@ actor SearchService {
             title: title,
             pubdate: pubdate,
             desc: stripHTML(row["description"].text ?? ""),
-            duration: Int(parseDuration(row["duration"].text)),
+            duration: Int(exactly: parseDuration(row["duration"].text).rounded(.towardZero)) ?? 0,
             owner: Owner(mid: ownerMID, name: ownerName, face: ownerFace),
             stat: VideoStat(
                 view: row["play"].int ?? 0,
@@ -473,7 +485,7 @@ actor SearchService {
     }
 
     private static func parsePGCRow(_ row: BiliJSON) -> SearchPGCResult? {
-        guard let seasonID = row["season_id"].int, seasonID > 0 else { return nil }
+        guard let seasonID = (row["season_id"].int ?? row["pgc_season_id"].int), seasonID > 0 else { return nil }
         let scoreNum = row["media_score"]["score"].double
         let scoreText = scoreNum.flatMap { $0 > 0 ? String(format: "%.1f 分", $0) : nil }
         return SearchPGCResult(
@@ -518,14 +530,14 @@ actor SearchService {
     }
 
     private static func parseArticleRow(_ row: BiliJSON) -> SearchArticleResult? {
-        guard let id = row["id"].int, id > 0 else { return nil }
+        guard let id = (row["id"].int ?? row["cvid"].int), id > 0 else { return nil }
         let cover = row["image_urls"].items?.first?.mediaURL
         return SearchArticleResult(
             id: id,
             title: stripHTML(row["title"].text ?? ""),
             desc: stripHTML(row["desc"].text ?? ""),
             coverURL: cover,
-            authorName: row["category_name"].text ?? "专栏",
+            authorName: row["author_name"].text ?? row["author"].text ?? row["author"]["name"].text ?? row["category_name"].text ?? "专栏",
             views: row["view"].int ?? 0,
             likes: row["like"].int ?? 0
         )

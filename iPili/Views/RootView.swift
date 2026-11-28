@@ -312,52 +312,56 @@ struct RootView: View {
 
     // MARK: - 共享搜索 Tab 内容（支持 B 站链接 / BV 号直达且不记入搜索历史）
 
+    @ViewBuilder
     private var searchTabContent: some View {
-        NavigationStack {
-            SearchView(
-                draftQuery: searchText,
-                submittedQuery: submittedQuery,
-                historyStore: searchHistory,
-                onSelectHistory: { keyword in
-                    KeyboardHelper.dismiss()
-                    if BilibiliLinkParser.parse(keyword) != .none {
-                        Task { await openDirectVideoFromSearch(keyword) }
-                    } else {
-                        searchText = keyword
-                        submittedQuery = keyword
-                        searchHistory.record(keyword)
-                    }
-                }
-            )
-            .navigationTitle("搜索")
-            #if os(iOS)
-            .adaptiveRootTitleDisplayMode(compactDefault: .large)
-            #endif
+        if DeviceLayoutMode.isPadOrMac {
+            NavigationStack {
+                searchInteraction(searchScreen)
+            }
+        } else {
+            // Keep the tab's search presentation on the stack so it does not
+            // replace the navigation items supplied by the results screen.
+            searchInteraction(NavigationStack { searchScreen })
+        }
+    }
+
+    private var searchScreen: some View {
+        SearchView(
+            draftQuery: searchText,
+            submittedQuery: submittedQuery,
+            historyStore: searchHistory,
+            onSelectHistory: submitSearch
+        )
+        .navigationTitle("搜索")
+        #if os(iOS)
+        .adaptiveRootTitleDisplayMode(compactDefault: DeviceLayoutMode.isPadOrMac || submittedQuery.isEmpty ? .large : .inline)
+        #endif
+    }
+
+    private func searchInteraction<Content: View>(_ content: Content) -> some View {
+        content
             .searchable(text: $searchText, prompt: "搜索视频、UP 主或输入 BV/链接")
             .searchPresentationToolbarBehavior(.avoidHidingContent)
-            .onSubmit(of: .search) {
-                let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                KeyboardHelper.dismiss()
-                guard !trimmed.isEmpty else { return }
-
-                // 自动识别 B 站链接 / 短链 / BV 号：直达对应视频且不计入搜索历史
-                if BilibiliLinkParser.parse(trimmed) != .none {
-                    Task { await openDirectVideoFromSearch(trimmed) }
-                    return
-                }
-
-                submittedQuery = trimmed
-                searchHistory.record(trimmed)
-            }
+            .onSubmit(of: .search) { submitSearch(searchText) }
             .onChange(of: searchText) { _, newValue in
                 let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    submittedQuery = ""
-                } else if !submittedQuery.isEmpty && trimmed != submittedQuery {
+                if trimmed.isEmpty || (!submittedQuery.isEmpty && trimmed != submittedQuery) {
                     submittedQuery = ""
                 }
             }
+    }
+
+    private func submitSearch(_ keyword: String) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        KeyboardHelper.dismiss()
+        guard !trimmed.isEmpty else { return }
+        if BilibiliLinkParser.parse(trimmed) != .none {
+            Task { await openDirectVideoFromSearch(trimmed) }
+            return
         }
+        searchText = trimmed
+        submittedQuery = trimmed
+        searchHistory.record(trimmed)
     }
 
     // MARK: - 侧边栏辅助视图与直达链接打开

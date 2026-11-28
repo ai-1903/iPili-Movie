@@ -29,7 +29,7 @@ nonisolated enum BiliJSON: Decodable, Sendable {
     var integer: Int64? {
         switch self {
         case .int(let value): value
-        case .double(let value): Int64(value)
+        case .double(let value): Int64(exactly: value.rounded(.towardZero))
         case .string(let value): Int64(value)
         default: nil
         }

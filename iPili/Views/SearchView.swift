@@ -364,181 +364,200 @@ struct SearchView: View {
                     }
 
                 case .pgc(let items):
-                    if items.isEmpty {
-                        emptyResultRow
-                    } else {
-                        ForEach(items) { item in
-                            Button {
-                                KeyboardHelper.dismiss()
-                                uiState.presentedProgramSeasonID = item.seasonID
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    BilibiliImage(source: item.coverURL?.absoluteString) {
-                                        RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemFill))
-                                    }
-                                    .aspectRatio(3.0 / 4.0, contentMode: .fill)
-                                    .frame(width: 78, height: 104)
-                                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
-
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Text(item.title)
-                                            .font(.headline)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                        HStack(spacing: 6) {
-                                            Text(item.seasonTypeName)
-                                                .font(.caption.weight(.medium))
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Color(.tertiarySystemFill), in: .capsule)
-                                            if !item.areas.isEmpty {
-                                                Text(item.areas)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            if let score = item.score {
-                                                Text(score)
-                                                    .font(.caption.weight(.semibold))
-                                                    .foregroundStyle(.orange)
-                                            }
-                                        }
-                                        if !item.indexShow.isEmpty {
-                                            Text(item.indexShow)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
+                    pgcRows(items)
                 case .live(let items):
-                    if items.isEmpty {
-                        emptyResultRow
-                    } else {
-                        ForEach(items) { room in
-                            Button {
-                                KeyboardHelper.dismiss()
-                                if let url = URL(string: "https://live.bilibili.com/\(room.roomID)") {
-                                    safariURL = IdentifiableSearchURL(url: url)
-                                }
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    CoverView(assetName: room.coverURL?.absoluteString)
-                                        .frame(width: 136)
-                                        .overlay(alignment: .topLeading) {
-                                            if room.isLive {
-                                                Text("直播中")
-                                                    .font(.caption2.weight(.semibold))
-                                                    .foregroundStyle(.white)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(.pink, in: .capsule)
-                                                    .padding(6)
-                                            }
-                                        }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(room.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                        Text(room.uname)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Text("\(room.areaName) · \(Format.count(room.online)) 人气")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
+                    liveRows(items)
                 case .users(let items):
-                    if items.isEmpty {
-                        emptyResultRow
-                    } else {
-                        ForEach(items) { user in
-                            Button {
-                                KeyboardHelper.dismiss()
-                                selectedCreator = user
-                            } label: {
-                                HStack(spacing: 12) {
-                                    AvatarView(assetName: user.avatarURL?.absoluteString, size: 48)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 4) {
-                                            Text(user.uname)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                            OfficialVerifyBadge(kind: user.verify)
-                                        }
-                                        Text("粉丝 \(Format.count(user.fans)) · 投稿 \(user.videos)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        if !user.sign.isEmpty {
-                                            Text(user.sign)
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
+                    usersRows(items)
                 case .articles(let items):
-                    if items.isEmpty {
-                        emptyResultRow
-                    } else {
-                        ForEach(items) { article in
-                            Button {
-                                KeyboardHelper.dismiss()
-                                if let url = URL(string: "https://www.bilibili.com/read/cv\(article.id)") {
-                                    safariURL = IdentifiableSearchURL(url: url)
-                                }
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    if let cover = article.coverURL {
-                                        CoverView(assetName: cover.absoluteString)
-                                            .frame(width: 112)
-                                    }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(article.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                        if !article.desc.isEmpty {
-                                            Text(article.desc)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(2)
-                                        }
-                                        Text("\(article.authorName) · \(Format.count(article.views)) 阅读 · \(Format.count(article.likes)) 赞")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    articlesRows(items)
                 }
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    @ViewBuilder
+    private func pgcRows(_ items: [SearchPGCResult]) -> some View {
+        if items.isEmpty {
+            emptyResultRow
+        } else {
+            ForEach(items) { item in
+                Button {
+                    KeyboardHelper.dismiss()
+                    uiState.presentedProgramSeasonID = item.seasonID
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        BilibiliImage(source: item.coverURL?.absoluteString) {
+                            RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemFill))
+                        }
+                        .aspectRatio(3.0 / 4.0, contentMode: .fill)
+                        .frame(width: 78, height: 104)
+                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            HStack(spacing: 6) {
+                                Text(item.seasonTypeName)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(.tertiarySystemFill), in: .capsule)
+                                if !item.areas.isEmpty {
+                                    Text(item.areas)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let score = item.score {
+                                    Text(score)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            if !item.indexShow.isEmpty {
+                                Text(item.indexShow)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func liveRows(_ items: [SearchLiveResult]) -> some View {
+        if items.isEmpty {
+            emptyResultRow
+        } else {
+            ForEach(items) { room in
+                Button {
+                    KeyboardHelper.dismiss()
+                    if let url = URL(string: "https://live.bilibili.com/\(room.roomID)") {
+                        safariURL = IdentifiableSearchURL(url: url)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        CoverView(assetName: room.coverURL?.absoluteString)
+                            .frame(width: 136)
+                            .overlay(alignment: .topLeading) {
+                                if room.isLive {
+                                    Text("直播中")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(.pink, in: .capsule)
+                                        .padding(6)
+                                }
+                            }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(room.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Text(room.uname)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("\(room.areaName) · \(Format.count(room.online)) 人气")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func usersRows(_ items: [SearchUserResult]) -> some View {
+        if items.isEmpty {
+            emptyResultRow
+        } else {
+            ForEach(items) { user in
+                Button {
+                    KeyboardHelper.dismiss()
+                    selectedCreator = user
+                } label: {
+                    HStack(spacing: 12) {
+                        AvatarView(assetName: user.avatarURL?.absoluteString, size: 48)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 4) {
+                                Text(user.uname)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                OfficialVerifyBadge(kind: user.verify)
+                            }
+                            Text("粉丝 \(Format.count(user.fans)) · 投稿 \(user.videos)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if !user.sign.isEmpty {
+                                Text(user.sign)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("search.result.user")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func articlesRows(_ items: [SearchArticleResult]) -> some View {
+        if items.isEmpty {
+            emptyResultRow
+        } else {
+            ForEach(items) { article in
+                Button {
+                    KeyboardHelper.dismiss()
+                    if let url = URL(string: "https://www.bilibili.com/read/cv\(article.id)") {
+                        safariURL = IdentifiableSearchURL(url: url)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        if let cover = article.coverURL {
+                            CoverView(assetName: cover.absoluteString)
+                                .frame(width: 112)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(article.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            if !article.desc.isEmpty {
+                                Text(article.desc)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Text("\(article.authorName) · \(Format.count(article.views)) 阅读 · \(Format.count(article.likes)) 赞")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("search.result.article")
+            }
         }
     }
 
