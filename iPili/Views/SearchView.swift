@@ -21,7 +21,9 @@ struct SearchView: View {
     @Environment(AppUIState.self) private var uiState
 
     @State private var filter = SearchFilterState()
-    @State private var state: LoadState<SearchResultPayload> = .loaded(.videos([]))
+    @State private var state: LoadState<SearchResultPayload> = .loading
+    @State private var searchTask: Task<Void, Never>? = nil
+    @State private var searchGeneration: Int = 0
     @State private var showFilterSheet = false
     @State private var safariURL: IdentifiableSearchURL?
     @State private var selectedCreator: SearchUserResult?
@@ -52,8 +54,26 @@ struct SearchView: View {
                 searchResultsView
             }
         }
-        .task(id: searchTaskKey) {
-            await performSearch()
+        .onChange(of: submittedQuery) { oldValue, newValue in
+            if newValue.isEmpty && !oldValue.isEmpty {
+                // 清空/退出搜索结果时重置筛选目标，避免离开再回来仍残留上次的分类或细粒度筛选导致「没有搜索结果」
+                filter = SearchFilterState()
+                searchTask?.cancel()
+                searchTask = nil
+                state = .loading
+            }
+        }
+        .onChange(of: filter.category) { _, newCategory in
+            if newCategory == .article && (filter.sort == .dm || filter.sort == .stow) {
+                filter.sort = .totalrank
+            }
+        }
+        .onChange(of: searchTaskKey, initial: true) { _, _ in
+            triggerSearch()
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            searchTask = nil
         }
         .task {
             guard !didLoadDiscovery else { return }
@@ -570,21 +590,32 @@ struct SearchView: View {
             .listRowBackground(Color.clear)
     }
 
-    private func performSearch() async {
-        guard !submittedQuery.isEmpty else {
-            state = .loaded(.videos([]))
+    private func triggerSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        let query = submittedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            state = .loading
             return
         }
+        let currentFilter = filter
+        searchGeneration &+= 1
+        let gen = searchGeneration
         state = .loading
-        do {
-            let payload = try await SearchService.shared.search(keyword: submittedQuery, filter: filter, page: 1)
-            guard !Task.isCancelled else { return }
-            state = .loaded(payload)
-        } catch {
-            if !Task.isCancelled && !isCancellationError(error) {
+        searchTask = Task {
+            do {
+                let payload = try await SearchService.shared.search(keyword: query, filter: currentFilter, page: 1)
+                guard !Task.isCancelled, gen == searchGeneration else { return }
+                state = .loaded(payload)
+            } catch {
+                guard !Task.isCancelled, !isCancellationError(error), gen == searchGeneration else { return }
                 state = .failed
             }
         }
+    }
+
+    private func performSearch() async {
+        triggerSearch()
     }
 }
 

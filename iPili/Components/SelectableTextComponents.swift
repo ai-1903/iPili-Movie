@@ -27,44 +27,20 @@ struct SelectableTextCopySheet: View {
     let payload: SelectableCopyPayload
 
     @State private var detent: PresentationDetent = .medium
-    @State private var poppedLink: PoppedLinkAnchor? = nil
+    @State private var selectedLinkURL: URL? = nil
     @State private var safariURL: URL? = nil
     @State private var localToast: String? = nil
-
-    private struct PoppedLinkAnchor: Identifiable, Equatable {
-        let id = UUID()
-        let url: URL
-        let rect: CGRect
-    }
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .topLeading) {
                 SelectableCopyUITextView(
                     text: payload.text,
-                    onTapLink: { url, rect in
-                        poppedLink = PoppedLinkAnchor(url: url, rect: rect)
+                    onTapLink: { url, _ in
+                        selectedLinkURL = url
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .topLeading) {
-                    if let anchor = poppedLink {
-                        Color.clear
-                            .frame(width: max(1, anchor.rect.width), height: max(1, anchor.rect.height))
-                            .offset(x: anchor.rect.minX, y: anchor.rect.minY)
-                            .popover(
-                                isPresented: Binding(
-                                    get: { poppedLink != nil },
-                                    set: { if !$0 { poppedLink = nil } }
-                                ),
-                                attachmentAnchor: .rect(.bounds),
-                                arrowEdge: .top
-                            ) {
-                                linkActionPopover(url: anchor.url)
-                                    .presentationCompactAdaptation(.popover)
-                            }
-                    }
-                }
 
                 if let localToast {
                     HStack {
@@ -99,59 +75,30 @@ struct SelectableTextCopySheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .adaptiveCommentSheetDetents(selection: $detent)
+        .alert(
+            "链接操作",
+            isPresented: Binding(
+                get: { selectedLinkURL != nil },
+                set: { if !$0 { selectedLinkURL = nil } }
+            ),
+            presenting: selectedLinkURL
+        ) { url in
+            Button("拷贝链接") {
+                VideoShareHelper.copyToPasteboard(url.absoluteString)
+                showToast("已拷贝链接")
+            }
+            Button("在浏览器打开") {
+                safariURL = url
+            }
+            Button("取消", role: .cancel) {}
+        } message: { url in
+            Text(url.absoluteString)
+        }
         .sheet(item: $safariURL) { url in
             SafariSheetView(url: url)
                 .ignoresSafeArea()
         }
-    }
-
-    private func linkActionPopover(url: URL) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(url.absoluteString)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-
-            Divider()
-
-            Button {
-                poppedLink = nil
-                VideoShareHelper.copyToPasteboard(url.absoluteString)
-                showToast("已拷贝链接")
-            } label: {
-                Label("拷贝链接", systemImage: "doc.on.doc")
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-
-            Divider()
-
-            Button {
-                poppedLink = nil
-                safariURL = url
-            } label: {
-                Label("在浏览器打开", systemImage: "safari")
-                    .font(.body)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        }
-        .frame(width: 240)
     }
 
     private func showToast(_ msg: String) {

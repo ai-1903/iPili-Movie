@@ -782,7 +782,11 @@ struct RootReplyComposerSheet: View {
                     atNameToMid: $atNameToMid,
                     isSubmitting: isSubmitting,
                     onFocusChanged: { focused in
-                        if focused { detent = .large }
+                        #if os(iOS)
+                        if focused && UIDevice.current.userInterfaceIdiom != .pad {
+                            detent = .large
+                        }
+                        #endif
                     },
                     onSubmit: { Task { await submit() } }
                 )
@@ -799,8 +803,7 @@ struct RootReplyComposerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .adaptiveCommentSheetDetents(selection: $detent)
         .task {
             await EmoteStore.shared.loadIfNeeded(using: services)
         }

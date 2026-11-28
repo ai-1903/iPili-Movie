@@ -227,7 +227,11 @@ struct ReplyDetailSheet: View {
                     atNameToMid: $atNameToMid,
                     isSubmitting: isSubmitting,
                     onFocusChanged: { focused in
-                        if focused { detent = .large }
+                        #if os(iOS)
+                        if focused && UIDevice.current.userInterfaceIdiom != .pad {
+                            detent = .large
+                        }
+                        #endif
                     },
                     onSubmit: { Task { await submitDraft() } }
                 )
@@ -235,8 +239,7 @@ struct ReplyDetailSheet: View {
             .animation(.snappy(duration: 0.25), value: detent)
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .adaptiveCommentSheetDetents(selection: $detent)
         .sheet(item: $dialogRequest) { req in
             ReplyDialogSheet(
                 oid: aid,
@@ -720,8 +723,7 @@ private struct ReplyDialogSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .adaptiveCommentSheetDetents()
         #if os(iOS)
         .sheet(item: $selectableCopyPayload) { payload in
             SelectableTextCopySheet(payload: payload)

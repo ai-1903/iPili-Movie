@@ -85,6 +85,16 @@ struct RootView: View {
                 repository: repository
             )
         }
+        .onChange(of: selectedTab) { _, newTab in
+            if newTab == .today && !playerRouter.isPresented {
+                clipboardMonitor.handleReturnedToTodayIfNeeded(repository: repository)
+            }
+        }
+        .onChange(of: playerRouter.isPresented) { _, presented in
+            if !presented && selectedTab == .today {
+                clipboardMonitor.handleReturnedToTodayIfNeeded(repository: repository)
+            }
+        }
         .environment(pipManager)
         .onAppear {
             pipManager.router = playerRouter
@@ -123,20 +133,6 @@ struct RootView: View {
                 BangumiDetailView(seasonID: wrapped.id, showCloseButton: true)
             }
             .environment(playerRouter)
-        }
-        .fileExporter(
-            isPresented: Binding(
-                get: { uiState.pendingImageExport != nil },
-                set: { if !$0 { uiState.pendingImageExport = nil } }
-            ),
-            document: uiState.pendingImageExport.map { ExportableImageDocument(data: $0.data) },
-            contentType: .jpeg,
-            defaultFilename: uiState.pendingImageExport?.filename ?? "iPili_cover.jpg"
-        ) { result in
-            if case .success = result {
-                uiState.showToast("封面已保存到文件")
-            }
-            uiState.pendingImageExport = nil
         }
     }
 
@@ -323,12 +319,15 @@ struct RootView: View {
         #endif
     }
 
+    @State private var isSubmittingSearch = false
+
     private func searchInteraction<Content: View>(_ content: Content) -> some View {
         content
             .searchable(text: $searchText, prompt: "搜索视频、UP 主或输入 BV/链接")
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .onSubmit(of: .search) { submitSearch(searchText) }
             .onChange(of: searchText) { _, newValue in
+                guard !isSubmittingSearch else { return }
                 let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty || (!submittedQuery.isEmpty && trimmed != submittedQuery) {
                     submittedQuery = ""
@@ -338,15 +337,26 @@ struct RootView: View {
 
     private func submitSearch(_ keyword: String) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        KeyboardHelper.dismiss()
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            KeyboardHelper.dismiss()
+            return
+        }
         if BilibiliLinkParser.parse(trimmed) != .none {
+            KeyboardHelper.dismiss()
             Task { await openDirectVideoFromSearch(trimmed) }
             return
         }
+        isSubmittingSearch = true
         searchText = trimmed
         submittedQuery = trimmed
-        searchHistory.record(trimmed)
+        if services.settings.preferences.saveSearchHistory {
+            searchHistory.record(trimmed)
+        }
+        KeyboardHelper.dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            isSubmittingSearch = false
+        }
     }
 
     // MARK: - 侧边栏辅助视图与直达链接打开

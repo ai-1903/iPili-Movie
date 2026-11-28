@@ -277,7 +277,10 @@ struct HomeView: View {
                     )
                 }
             }
-            .refreshable { await viewModel.loadInitial(using: repository, showLoading: false) }
+            .refreshable {
+                clipboardMonitor?.clearOnRefresh()
+                await viewModel.loadInitial(using: repository, showLoading: false)
+            }
         }
         .task {
             clipboardMonitor?.handleTodayColdStartIfNeeded(repository: repository)

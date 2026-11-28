@@ -159,7 +159,35 @@ nonisolated struct Subtitle: Identifiable, Hashable, Sendable {
     var cues: [SubtitleCue] = []
 }
 
-/// 对应 `PlayUrlModel`：播放地址 + 备用地址 + 可选清晰度（accept_quality / accept_description）+ 字幕。
+/// DASH 单条音/视频轨道描述（对应 B 站 playurl `dash.video` / `dash.audio`）。
+nonisolated struct DashMediaStream: Hashable, Sendable {
+    let id: Int
+    let url: URL
+    let backupURLs: [URL]
+    let bandwidth: Int
+    let codecs: String
+    let width: Int
+    let height: Int
+    let frameRate: String
+    let initRange: String
+    let indexRange: String
+    let mimeType: String
+
+    var allURLs: [URL] {
+        var list = [url]
+        for b in backupURLs where !list.contains(b) { list.append(b) }
+        return list
+    }
+}
+
+/// DASH 音视频分离播放源（可桥接为虚拟 HLS fMP4 给 AVPlayer 原生播放，也可无损封装为本地 MP4）。
+nonisolated struct DashPlaybackSource: Hashable, Sendable {
+    let durationSeconds: Double
+    let video: DashMediaStream
+    let audio: DashMediaStream?
+}
+
+/// 对应 `PlayUrlModel`：播放地址 + 备用地址 + 可选清晰度（accept_quality / accept_description）+ 字幕 + DASH 源。
 nonisolated struct PlayInfo: Sendable {
     let url: URL?
     var backupURLs: [URL] = []
@@ -168,6 +196,7 @@ nonisolated struct PlayInfo: Sendable {
     let acceptQuality: [Int]
     let acceptDesc: [String]
     var subtitles: [Subtitle]
+    var dash: DashPlaybackSource? = nil
 
     var candidateURLs: [URL] {
         var result: [URL] = []

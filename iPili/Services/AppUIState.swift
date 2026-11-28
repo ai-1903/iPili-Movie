@@ -135,15 +135,9 @@ final class AppUIState {
             showToast("暂无可保存的封面")
             return
         }
-        showToast("正在获取封面...")
-        guard let data = await ImageDownloader.downloadData(from: url) else {
-            showToast("获取封面失败")
-            return
-        }
-        let safeTitle = title
-            .replacingOccurrences(of: "/", with: "_")
-            .prefix(24)
-        pendingImageExport = (data, "iPili_\(safeTitle)_cover.jpg")
+        showToast("正在保存封面到相册…")
+        let result = await PhotoLibrarySaver.saveImages(from: [url], singleSuccessMessage: "封面已保存到相册")
+        showToast(result.message)
     }
 
     func showToast(_ message: String) {

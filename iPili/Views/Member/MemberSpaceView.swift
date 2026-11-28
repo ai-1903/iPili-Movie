@@ -454,6 +454,7 @@ struct MemberSpaceView: View {
                     .frame(height: 230)
             }
             .clipped()
+            .compositingGroup()
             .offset(y: parallaxOffset)
             .opacity(coverOpacity)
             .allowsHitTesting(false)
@@ -524,6 +525,23 @@ struct MemberSpaceView: View {
                     guard !urls.isEmpty else { return }
                     lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: min(bannerIndex, urls.count - 1))
                 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 24)
+                        .onEnded { value in
+                            let count = activeBannerURLs.count
+                            guard count > 1 else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > abs(dy), abs(dx) > 36 else { return }
+                            withAnimation(.snappy) {
+                                if dx < 0 {
+                                    bannerIndex = (bannerIndex + 1) % count
+                                } else {
+                                    bannerIndex = (bannerIndex - 1 + count) % count
+                                }
+                            }
+                        }
+                )
 
             if activeBannerURLs.count > 1 {
                 HStack(spacing: 6) {
@@ -1035,44 +1053,57 @@ struct MemberSpaceView: View {
 
                 Spacer()
 
-                // 投稿视频排序 & 定位上次观看
+                // 投稿右侧：标准 44pt 圆形省略号 Menu 按钮（收纳排序与定位上次观看）
                 if selectedTabParam == "contribute" && isArchiveVideoSubTab {
-                    if let fromAid = fromViewAid, !fromAid.isEmpty, activeContributeSubItem?.param == "video", !isLocatingLastWatched {
-                        Button {
-                            Task { await locateFromViewAid(fromAid) }
-                        } label: {
-                            Label("定位上次", systemImage: "scope")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.primaryText)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(theme.chipBackground, in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button {
+                    Menu {
                         if activeContributeSubItem?.param == "video" {
-                            archiveOrder = (archiveOrder == .pubdate) ? .click : .pubdate
+                            Picker("排序方式", selection: $archiveOrder) {
+                                Text("最新发布").tag(AppArchiveOrder.pubdate)
+                                Text("最多播放").tag(AppArchiveOrder.click)
+                            }
                         } else {
-                            archiveSortAsc.toggle()
+                            Button {
+                                archiveSortAsc = false
+                            } label: {
+                                if !archiveSortAsc {
+                                    Label("倒序排列", systemImage: "checkmark")
+                                } else {
+                                    Text("倒序排列")
+                                }
+                            }
+                            Button {
+                                archiveSortAsc = true
+                            } label: {
+                                if archiveSortAsc {
+                                    Label("正序排列", systemImage: "checkmark")
+                                } else {
+                                    Text("正序排列")
+                                }
+                            }
+                        }
+
+                        if let fromAid = fromViewAid, !fromAid.isEmpty, activeContributeSubItem?.param == "video", !isLocatingLastWatched {
+                            Divider()
+                            Button {
+                                Task { await locateFromViewAid(fromAid) }
+                            } label: {
+                                Label("定位上次观看", systemImage: "scope")
+                            }
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.arrow.down")
-                            Text(activeContributeSubItem?.param == "video" ? archiveOrder.label : (archiveSortAsc ? "正序" : "倒序"))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.secondaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(theme.chipBackground, in: .capsule)
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.primaryText)
+                            .frame(width: 44, height: 44)
+                            .background(theme.secondaryButtonBackground, in: .circle)
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("更多排序与操作")
                 }
             }
 
-            // 投稿子分类胶囊栏（视频 / 充电专属 / 图文 / 专栏 / 音频 / 漫画 / 合集 / 全部合集）
+            // 投稿子分类胶囊栏（标准 36pt 高度组件）
             if selectedTabParam == "contribute" && contributeSubItems.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -1082,11 +1113,12 @@ struct MemberSpaceView: View {
                                 selectedSubContributeID = sub.id
                             } label: {
                                 Text(sub.title)
-                                    .font(.caption.weight(.semibold))
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(isSelected ? theme.activeChipForeground : theme.secondaryText)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 36)
                                     .background(isSelected ? theme.activeChipBackground : theme.chipBackground, in: .capsule)
+                                    .contentShape(.capsule)
                             }
                             .buttonStyle(.plain)
                         }

@@ -270,4 +270,36 @@ extension View {
         self
         #endif
     }
+
+    /// iPadOS 上嵌套评论/发布评论使用标准系统 Sheet；iOS 上保持可展开 `[.medium, .large]` Detent。
+    @ViewBuilder
+    func adaptiveCommentSheetDetents(selection: Binding<PresentationDetent>) -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            self.presentationSizing(.page)
+        } else {
+            self
+                .presentationDetents([.medium, .large], selection: selection)
+                .presentationDragIndicator(.visible)
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// 无绑定版：iPadOS 上使用标准系统 Sheet，iOS 上保持 `[.medium, .large]` 可展开 Detent。
+    @ViewBuilder
+    func adaptiveCommentSheetDetents() -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            self.presentationSizing(.page)
+        } else {
+            self
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        #else
+        self
+        #endif
+    }
 }

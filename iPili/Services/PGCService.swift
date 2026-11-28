@@ -367,6 +367,15 @@ nonisolated struct PGCService: PGCAPI {
 
     func playInfo(for episode: PGCEpisode, quality: Int?) async throws -> PlayInfo {
         let qn = String(quality ?? 80)
+        var dashQuery: [String: String] = [
+            "ep_id": String(episode.id),
+            "cid": String(episode.cid),
+            "qn": qn,
+            "fnval": BilibiliDashParser.dashFnval,
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ]
         var baseQuery: [String: String] = [
             "ep_id": String(episode.id),
             "cid": String(episode.cid),
@@ -377,13 +386,27 @@ nonisolated struct PGCService: PGCAPI {
             "high_quality": "1",
             "try_look": "1",
         ]
-        if let aid = episode.aid, aid > 0 { baseQuery["avid"] = String(aid) }
-        if let bvid = episode.bvid, !bvid.isEmpty { baseQuery["bvid"] = bvid }
+        if let aid = episode.aid, aid > 0 {
+            dashQuery["avid"] = String(aid)
+            baseQuery["avid"] = String(aid)
+        }
+        if let bvid = episode.bvid, !bvid.isEmpty {
+            dashQuery["bvid"] = bvid
+            baseQuery["bvid"] = bvid
+        }
 
         let generation = await api.account.generation
         var lastError: Error = ServiceError.unavailable
 
-        // 1. 优先尝试 /pgc/player/web/playurl（html5 单段 MP4 最兼容 AVPlayer）
+        // 0. 优先尝试 DASH（fnval=4048）获取 1080P/1080P+/4K
+        do {
+            let result = try await publicRead("/pgc/player/web/v2/playurl", dashQuery, signed: true, generation: generation)
+            return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
+        } catch is CancellationError { throw CancellationError() }
+        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+        catch { lastError = error }
+
+        // 1. 回退尝试 /pgc/player/web/playurl（html5 单段 MP4）
         var v1HTML5 = baseQuery
         v1HTML5["platform"] = "html5"
         do {
@@ -444,6 +467,23 @@ nonisolated struct PGCService: PGCAPI {
         let playURL = result["video_info"].object == nil ? result : result["video_info"]
         let acceptQuality = (playURL["accept_quality"].items ?? []).compactMap(\.int)
         let acceptDesc = (playURL["accept_description"].items ?? []).map { $0.text ?? "" }
+
+        // 0. 优先解析 DASH 音视频分离流（支持 1080P+ / 4K / HDR）
+        if let picked = BilibiliDashParser.selectSource(from: playURL, preferredQuality: quality) {
+            let firstDurl = playURL["durl"].items?.first
+            let durlURL = firstDurl?["url"].mediaURL
+            let durlBackups = (firstDurl?["backup_url"].items ?? []).compactMap(\.mediaURL)
+            return PlayInfo(
+                url: durlURL,
+                backupURLs: durlBackups,
+                cid: cid,
+                quality: picked.actualQuality,
+                acceptQuality: acceptQuality,
+                acceptDesc: acceptDesc,
+                subtitles: [],
+                dash: picked.source
+            )
+        }
 
         // 1. 优先解析 `durl`（兼容单段或多段，取首段及备用地址）
         if let segments = playURL["durl"].items, !segments.isEmpty,

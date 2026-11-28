@@ -72,7 +72,6 @@ struct VideoPlayerScreen: View {
     @State private var activeSettingsTab: PlayerSettingsTab? = nil
     @State private var isLandscapeSnapshot = false
     @State private var showQueueSheet = false
-    @State private var pendingCoverExport: (data: Data, filename: String)? = nil
     #if os(iOS)
     @State private var selectableCopyPayload: SelectableCopyPayload? = nil
     @State private var safariURL: URL? = nil
@@ -85,8 +84,17 @@ struct VideoPlayerScreen: View {
     @State private var swipeSeekStartTime: Double = 0
     @State private var sleepTimerRemainingSeconds: Int? = nil
     @State private var sleepTimerTask: Task<Void, Never>? = nil
+    @State private var activePlaybackTask: Task<Void, Never>? = nil
 
     private var currentBVID: String { router.current?.bvid ?? "" }
+
+    private var isPad: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
 
     private var isVerticalVideo: Bool {
         let natural = controller.presentationSize
@@ -148,7 +156,13 @@ struct VideoPlayerScreen: View {
             await loadCurrentVideo()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { controller.historyRecorder.flush(.background) }
+            if phase == .background {
+                controller.historyRecorder.flush(.background)
+                let allowBG = services?.settings.preferences.backgroundPlayback ?? true
+                if !allowBG && !pipManager.isPiPActive && !pipManager.isStartingPiP {
+                    controller.pause()
+                }
+            }
         }
         .onChange(of: services?.accountGeneration) { _, _ in
             guard let video, currentCID > 0 else { return }
@@ -185,8 +199,13 @@ struct VideoPlayerScreen: View {
         }
         .onDisappear {
             controller.historyRecorder.flush(.leaving)
+            activePlaybackTask?.cancel()
+            activePlaybackTask = nil
+            sleepTimerTask?.cancel()
+            sleepTimerTask = nil
+            controller.onPlaybackEnded = nil
             if !pipManager.isPiPActive && !pipManager.isStartingPiP {
-                controller.pause()
+                controller.stopAndUnload()
             }
             pipManager.onRequestRestoreInlineVideo = nil
             pipManager.onPiPStartFailed = nil
@@ -291,20 +310,6 @@ struct VideoPlayerScreen: View {
                 .ignoresSafeArea()
         }
         #endif
-        .fileExporter(
-            isPresented: Binding(
-                get: { pendingCoverExport != nil },
-                set: { if !$0 { pendingCoverExport = nil } }
-            ),
-            document: pendingCoverExport.map { ExportableImageDocument(data: $0.data) },
-            contentType: .jpeg,
-            defaultFilename: pendingCoverExport?.filename ?? "iPili_cover.jpg"
-        ) { result in
-            if case .success = result {
-                showToast("封面已保存到文件")
-            }
-            pendingCoverExport = nil
-        }
         .sheet(item: $activeSettingsTab) { tab in
             PlayerSettingsContainerSheet(
                 initialTab: tab,
@@ -314,7 +319,8 @@ struct VideoPlayerScreen: View {
                 playerController: controller,
                 danmakuController: danmakuController,
                 onReloadVideo: {
-                    Task { await loadCurrentVideo() }
+                    activePlaybackTask?.cancel()
+                    activePlaybackTask = Task { await loadCurrentVideo() }
                 },
                 onScheduleSleepTimer: { minutes in
                     scheduleSleepTimer(minutes: minutes)
@@ -396,7 +402,10 @@ struct VideoPlayerScreen: View {
             } description: {
                 Text("请稍后重试，或返回上一页")
             } actions: {
-                Button("重试") { Task { await loadCurrentVideo() } }
+                Button("重试") {
+                    activePlaybackTask?.cancel()
+                    activePlaybackTask = Task { await loadCurrentVideo() }
+                }
                     .buttonStyle(.borderedProminent)
             }
             .environment(\.colorScheme, .dark)
@@ -509,27 +518,56 @@ struct VideoPlayerScreen: View {
                         }
                     }
 
-                    // 横屏展开面板：无视频遮罩，按钮与内容非线性上移
+                    // iPadOS 展开面板增加 40% 黑色遮罩；iOS 横屏增加 25% 黑色遮罩
+                    if (isLandscape || isPad) && panelOpen {
+                        Color.black.opacity(isPad ? 0.40 : 0.25)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+
+                    // 横屏展开面板：iPadOS 简介/相关视频锚定屏幕底部（Apple TV 风格），iOS 保持原有布局
                     if isLandscape && panelOpen {
+                        let isPadBottomShelf = isPad && (selectedPanel == .info || selectedPanel == .related)
                         VStack(spacing: 0) {
-                            Spacer()
-                                .frame(height: topHeaderBlockHeight + 28)
+                            if isPadBottomShelf {
+                                Spacer(minLength: 0)
+                            } else {
+                                Spacer()
+                                    .frame(height: topHeaderBlockHeight + 28)
+                            }
 
                             panelTabsRow
                                 .padding(.leading, leadingPad)
                                 .padding(.trailing, trailingPad)
                                 .padding(.bottom, 8)
+                                .zIndex(20)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
 
-                            GeometryReader { geo in
-                                panelSection(isLandscape: true, containerWidth: geo.size.width)
+                            if isPadBottomShelf {
+                                GeometryReader { geo in
+                                    panelSection(isLandscape: true, containerWidth: geo.size.width)
+                                }
+                                .padding(.leading, safeArea.leading)
+                                .padding(.trailing, safeArea.trailing)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: selectedPanel == .related ? 236 : min(fullSize.height * 0.42, 340)
+                                )
+                                .padding(.bottom, max(12, safeArea.bottom + 6))
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            } else {
+                                GeometryReader { geo in
+                                    panelSection(isLandscape: true, containerWidth: geo.size.width)
+                                }
+                                .padding(.leading, safeArea.leading)
+                                .padding(.trailing, safeArea.trailing)
+                                .padding(.bottom, safeArea.bottom)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
-                            .padding(.leading, safeArea.leading)
-                            .padding(.trailing, safeArea.trailing)
-                            .padding(.bottom, safeArea.bottom)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
+                        .zIndex(15)
                     }
                 }
                 .frame(width: fullSize.width, height: activeVideoHeight)
@@ -1218,16 +1256,21 @@ struct VideoPlayerScreen: View {
                             .background {
                                 if isSelected {
                                     Capsule().fill(.white)
+                                } else {
+                                    Capsule().fill(.white.opacity(0.001))
                                 }
                             }
-                            .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
+                            .contentShape(.capsule)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(.capsule)
+                    .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
                     .accessibilityIdentifier("tab.\(tab.rawValue)")
                 }
                 Spacer(minLength: 0)
             }
         }
+        .contentShape(.rect)
     }
 
     private func selectPanelTab(_ tab: PlayerPanelTab) {
@@ -1604,15 +1647,9 @@ struct VideoPlayerScreen: View {
             showToast("暂无可保存的封面")
             return
         }
-        showToast("正在获取封面...")
-        guard let data = await ImageDownloader.downloadData(from: url) else {
-            showToast("获取封面失败")
-            return
-        }
-        let safeTitle = title
-            .replacingOccurrences(of: "/", with: "_")
-            .prefix(24)
-        pendingCoverExport = (data, "iPili_\(safeTitle)_cover.jpg")
+        showToast("正在保存封面到相册…")
+        let result = await PhotoLibrarySaver.saveImages(from: [url], singleSuccessMessage: "封面已保存到相册")
+        showToast(result.message)
     }
 
     // MARK: - 暂停态滚动收起视频 + 自动展开画中画
@@ -1719,6 +1756,28 @@ struct VideoPlayerScreen: View {
         }
     }
 
+    private func applyAutoSubtitlePreference(from info: PlayInfo) {
+        guard !info.subtitles.isEmpty,
+              let pref = services?.settings.preferences.subtitleAutoPreference,
+              pref != .off else { return }
+        let matched: Subtitle?
+        switch pref {
+        case .off:
+            matched = nil
+        case .on:
+            matched = info.subtitles.first
+        case .withoutAI:
+            matched = info.subtitles.first(where: { !$0.lan.lowercased().hasPrefix("ai-") }) ?? info.subtitles.first
+        case .auto:
+            matched = info.subtitles.first(where: { !$0.lan.lowercased().hasPrefix("ai-") })
+                ?? info.subtitles.first(where: { $0.lan.lowercased().contains("zh") })
+                ?? info.subtitles.first
+        }
+        if let target = matched {
+            Task { await controller.selectSubtitle(target.id, using: repository) }
+        }
+    }
+
     // MARK: - 数据加载
 
     private func loadCurrentVideo() async {
@@ -1731,7 +1790,7 @@ struct VideoPlayerScreen: View {
 
         if !reusingActivePlayback {
             controller.historyRecorder.flush(.leaving)
-            controller.pause()
+            controller.stopAndUnload()
             controller.presentationSize = .zero
         }
 
@@ -1794,7 +1853,8 @@ struct VideoPlayerScreen: View {
 
             async let infoResult: Result<PlayInfo, Error>? = {
                 guard shouldLoadStream else { return nil }
-                do { return .success(try await repository.playInfo(bvid: targetBVID, cid: initialCID, quality: nil)) }
+                let preferredQuality = services?.settings.preferences.defaultQuality ?? 80
+                do { return .success(try await repository.playInfo(bvid: targetBVID, cid: initialCID, quality: preferredQuality)) }
                 catch { return .failure(error) }
             }()
             async let card = repository.memberCard(mid: loadedVideo.owner.mid)
@@ -1828,9 +1888,15 @@ struct VideoPlayerScreen: View {
                     )
                     switch playbackResult {
                     case .success(let playInfo):
+                        let prefs = services?.settings.preferences
+                        controller.setRate(Float(prefs?.defaultPlaybackSpeed ?? 1.0))
+                        let resumeSec = (prefs?.rememberPlaybackPosition ?? true)
+                            ? (route.resume?.cid == initialCID ? route.resumeSeconds : nil)
+                            : nil
                         controller.load(bvid: targetBVID, cid: initialCID, info: playInfo,
-                                        resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil,
-                                        autoplay: services?.settings.preferences.autoplay ?? true)
+                                        resumeAt: resumeSec,
+                                        autoplay: prefs?.autoplay ?? true)
+                        applyAutoSubtitlePreference(from: playInfo)
                     case .failure:
                         controller.load(
                             bvid: targetBVID, cid: initialCID,
@@ -1942,10 +2008,13 @@ struct VideoPlayerScreen: View {
             danmakuController.configure(cid: episode.cid, repository: repository)
 
             if !reusingActivePlayback || !controller.isAlreadyLoaded(bvid: "ep:\(episode.id)", cid: episode.cid) {
-                let info = try? await pgc.playInfo(for: episode, quality: nil)
+                let preferredQuality = services?.settings.preferences.defaultQuality ?? 80
+                let info = try? await pgc.playInfo(for: episode, quality: preferredQuality)
                 guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
                 if let info {
+                    controller.setRate(Float(services?.settings.preferences.defaultPlaybackSpeed ?? 1.0))
                     controller.load(episode: episode, info: info, autoplay: services?.settings.preferences.autoplay ?? true)
+                    applyAutoSubtitlePreference(from: info)
                 } else {
                     controller.load(
                         episode: episode,
@@ -1977,7 +2046,7 @@ struct VideoPlayerScreen: View {
               let route = router.current,
               let pgc = services?.pgc,
               episode.id != activePGCEpisode?.id else { return }
-        controller.pause()
+        controller.stopAndUnload()
         partRequest = UUID()
         let request = partRequest
         activePGCEpisode = episode
@@ -2014,7 +2083,7 @@ struct VideoPlayerScreen: View {
     private func switchPage(_ page: VideoPage) async {
         guard let route = router.current, let video, video.bvid == route.bvid, page.cid != currentCID else { return }
         controller.historyRecorder.flush(.changingPart)
-        controller.pause()
+        controller.stopAndUnload()
         partRequest = UUID()
         let request = partRequest
         currentCID = page.cid

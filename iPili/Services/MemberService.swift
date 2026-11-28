@@ -744,9 +744,16 @@ nonisolated struct MemberService: MemberAPI {
 
         let lightBannerURL = images["imgUrl"].mediaURL
         let darkBannerURL = images["night_imgurl"].mediaURL
+        // 参考 PiliPlus `lib/models_new/space/space/top.dart`：`item.image.default_image` 与 `cover`
         let collectionBanners: [SpaceBannerImage] = (images["collection_top_simple"]["top"]["result"].items ?? []).enumerated().compactMap { idx, row in
-            let header = row["header"].mediaURL ?? row["cover"].mediaURL ?? row["img_url"].mediaURL
-            let full = row["cover"].mediaURL ?? row["img_url"].mediaURL ?? header
+            let header = row["item"]["image"]["default_image"].mediaURL
+                ?? row["header"].mediaURL
+                ?? row["cover"].mediaURL
+                ?? row["img_url"].mediaURL
+            let full = row["cover"].mediaURL
+                ?? row["item"]["image"]["default_image"].mediaURL
+                ?? row["img_url"].mediaURL
+                ?? header
             guard let header, let full else { return nil }
             let titleObj = row["title"]
             return SpaceBannerImage(

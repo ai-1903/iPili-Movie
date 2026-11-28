@@ -1071,6 +1071,7 @@ struct MemberAudioPlayerSheet: View {
         .task { await prepareAudio() }
         .onDisappear {
             player?.pause()
+            player?.replaceCurrentItem(with: nil)
             player = nil
         }
     }
@@ -1084,14 +1085,17 @@ struct MemberAudioPlayerSheet: View {
         isLoading = true
         do {
             let url = try await member.fetchAudioPlayURL(sid: audio.id)
+            guard !Task.isCancelled else { return }
             let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": BilibiliConstants.mediaHeaders])
             let item = AVPlayerItem(asset: asset)
             let avPlayer = AVPlayer(playerItem: item)
             player = avPlayer
+            NotificationCenter.default.post(name: PlayerController.playbackDidStartNotification, object: UUID())
             avPlayer.play()
             isPlaying = true
             isLoading = false
         } catch {
+            guard !Task.isCancelled else { return }
             isLoading = false
             loadFailed = true
         }
