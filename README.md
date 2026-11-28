@@ -18,6 +18,12 @@
 
 <br/>
 
+<div align="center">
+  <img src="assets/images/cover/cover.png" alt="iPili 视频：为 Apple 平台打造的第三方 BiliBili 客户端（iPhone 与 iPad 实机界面）" />
+</div>
+
+<br/>
+
 ## 项目简介
 
 **iPili 视频** 是开源项目 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 的 **Apple 平台原生重写与深度优化版本**。

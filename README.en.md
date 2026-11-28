@@ -18,6 +18,12 @@
 
 <br/>
 
+<div align="center">
+  <img src="assets/images/cover/cover.png" alt="iPili Video: a third-party Bilibili client designed for Apple platforms (iPhone and iPad screens)" />
+</div>
+
+<br/>
+
 ## Overview
 
 **iPili 视频** is a **native Apple-platform rewrite and deep optimization** inspired by the open-source project [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus).
