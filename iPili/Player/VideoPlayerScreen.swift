@@ -19,7 +19,8 @@ struct VideoPlayerScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var router: PlayerRouter
 
-    @State private var controller = PlayerController()
+    @State private var controller: PlayerController
+    private let restoredPiPRouteID: VideoHistoryEntry.ID?
     @State private var danmakuController = DanmakuController()
 
     @State private var video: Video?
@@ -97,6 +98,13 @@ struct VideoPlayerScreen: View {
         }
     }
 
+    init(router: PlayerRouter) {
+        self.router = router
+        let restored = router.restoringPiPController
+        _controller = State(initialValue: restored ?? PlayerController())
+        restoredPiPRouteID = restored == nil ? nil : router.current?.id
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let safeArea = proxy.safeAreaInsets
@@ -145,6 +153,17 @@ struct VideoPlayerScreen: View {
             controller.historyRecorder.configure(key: PlaybackKey(video: VideoKey(video), cid: currentCID), services: services)
             Task { await refreshVideoRelation() }
         }
+        .onAppear {
+            controller.onRestorePiP = { [weak router] completion in
+                if let router {
+                    router.restoreFromPiP(completion: completion)
+                } else {
+                    completion(false)
+                }
+            }
+            router.completePiPRestoration()
+            controller.onPiPStopped = { [weak router] in router?.finishPiP() }
+        }
         .onDisappear {
             controller.historyRecorder.flush(.leaving)
             if !controller.isPiPActive { controller.pause() }
@@ -192,7 +211,7 @@ struct VideoPlayerScreen: View {
         }
         .sheet(isPresented: $showFavoriteSheet) {
             if let video, let services {
-                FavoriteFoldersSheet(video: video, services: services) { updated in
+                FavoriteFoldersSheet(key: VideoKey(video), services: services) { updated in
                     applyRelation(updated)
                     showToast("收藏已更新")
                 }
@@ -212,9 +231,7 @@ struct VideoPlayerScreen: View {
         .sheet(isPresented: $showLoginSheetInPlayer) {
             LoginSheetView()
         }
-        .fullScreenCover(item: $lightboxPayload) { payload in
-            ImageLightboxView(payload: payload)
-        }
+        .imageLightbox(item: $lightboxPayload)
         .sheet(item: $presentedMemberSpace) { route in
             NavigationStack {
                 MemberSpaceView(
@@ -678,6 +695,11 @@ struct VideoPlayerScreen: View {
 
                 HStack(spacing: 16) {
                     Button {
+                        let key = video.map { PlaybackKey(video: VideoKey($0), cid: currentCID) }
+                        controller.onManualPiPStarted = { [weak router, weak controller] in
+                            guard let controller else { return }
+                            router?.suspendForPiP(controller, key: key)
+                        }
                         controller.togglePiP()
                     } label: {
                         Image(systemName: controller.isPiPActive ? "pip.exit" : "pip.enter")
@@ -685,6 +707,7 @@ struct VideoPlayerScreen: View {
                             .foregroundStyle(.white.opacity(controller.isPiPPossible ? 1 : 0.5))
                             .frame(width: 28, height: 28)
                     }
+                    .disabled(!controller.isPiPPossible && !controller.isPiPActive)
                     .accessibilityLabel("画中画")
                     .accessibilityIdentifier("player.pip")
 
@@ -1046,48 +1069,8 @@ struct VideoPlayerScreen: View {
     }
 
     private func subtitleMenu<LabelView: View>(@ViewBuilder label: () -> LabelView) -> some View {
-        let subs = controller.playInfo?.subtitles ?? []
-        return Menu {
-            if subs.isEmpty {
-                Button("暂无可用字幕") {}.disabled(true)
-            } else {
-                Button {
-                    Task { await controller.selectSubtitle(nil, using: repository) }
-                } label: {
-                    HStack {
-                        Text("关闭")
-                        if controller.selectedSubtitleID == nil { Image(systemName: "checkmark") }
-                    }
-                }
-                ForEach(subs) { sub in
-                    Button {
-                        Task { await controller.selectSubtitle(sub.id, using: repository) }
-                    } label: {
-                        HStack {
-                            Text(sub.lanDoc)
-                            if controller.selectedSubtitleID == sub.id { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-            }
-
-            if let settings = services?.settings {
-                Divider()
-                Menu("字幕外观") {
-                    ForEach(SubtitleAppearancePreset.allCases) { preset in
-                        Button {
-                            settings.preferences.subtitlePreset = preset
-                        } label: {
-                            HStack {
-                                Text(preset.label)
-                                if settings.preferences.subtitlePreset == preset {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        Menu {
+            PlayerSubtitleMenuContent(controller: controller)
         } label: {
             label()
         }
@@ -1531,9 +1514,12 @@ struct VideoPlayerScreen: View {
         let targetBVID = route.bvid
         partRequest = UUID()
         let request = partRequest
-        controller.historyRecorder.flush(.leaving)
-        controller.pause()
-        controller.presentationSize = .zero
+        let restoringPiP = route.id == restoredPiPRouteID
+        if !restoringPiP {
+            controller.historyRecorder.flush(.leaving)
+            controller.pause()
+            controller.presentationSize = .zero
+        }
 
         // 本地离线下载文件直播（无需联网）
         if let localURL = route.localFileURL {
@@ -1613,6 +1599,8 @@ struct VideoPlayerScreen: View {
                     key: PlaybackKey(video: VideoKey(loadedVideo), cid: initialCID), services: services
                 )
                 switch playbackResult {
+                case _ where restoringPiP && controller.isPlayingItem(bvid: targetBVID, cid: initialCID):
+                    break
                 case .success(let playInfo):
                     controller.load(bvid: targetBVID, cid: initialCID, info: playInfo,
                                     resumeAt: route.resume?.cid == initialCID ? route.resumeSeconds : nil,
@@ -1981,6 +1969,57 @@ private struct CoinActionSheet: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+/// Keep subtitle controls in separate view bodies so SwiftUI on iPadOS 26
+/// does not instantiate one deeply nested menu type while presenting the player.
+private struct PlayerSubtitleMenuContent: View {
+    @Environment(\.videoRepository) private var repository
+    @Environment(AppServices.self) private var services: AppServices?
+    let controller: PlayerController
+
+    var body: some View {
+        let subtitles = controller.playInfo?.subtitles ?? []
+        if subtitles.isEmpty {
+            Button("暂无可用字幕") {}.disabled(true)
+        } else {
+            subtitleChoice("关闭", id: nil)
+            ForEach(subtitles) { subtitle in
+                subtitleChoice(subtitle.lanDoc, id: subtitle.id)
+            }
+        }
+        if let settings = services?.settings {
+            Divider()
+            PlayerSubtitleAppearanceMenu(settings: settings)
+        }
+    }
+
+    private func subtitleChoice(_ title: String, id: Int?) -> some View {
+        Button {
+            Task { await controller.selectSubtitle(id, using: repository) }
+        } label: {
+            if controller.selectedSubtitleID == id {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+}
+
+private struct PlayerSubtitleAppearanceMenu: View {
+    @Bindable var settings: SettingsStore
+
+    var body: some View {
+        Menu("字幕外观") {
+            Picker("字幕外观", selection: $settings.preferences.subtitlePreset) {
+                ForEach(SubtitleAppearancePreset.allCases) { preset in
+                    Text(preset.label).tag(preset)
+                }
+            }
+            .pickerStyle(.inline)
+        }
     }
 }
 

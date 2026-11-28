@@ -27,6 +27,10 @@ struct FavoriteFoldersSheet: View {
         self.onSaved = onSaved
     }
 
+    init(key: VideoKey, services: AppServices, onSaved: @escaping (VideoRelation) -> Void) {
+        self.init(videoKey: key, services: services, onSaved: onSaved)
+    }
+
     init(video: Video, services: AppServices, onSaved: @escaping (VideoRelation) -> Void) {
         self.init(videoKey: VideoKey(video), services: services, onSaved: onSaved)
     }

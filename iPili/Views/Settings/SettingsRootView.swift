@@ -544,6 +544,7 @@ struct DanmakuSettingsPage: View {
                 Toggle("弹幕开关", isOn: $settings.preferences.danmakuEnabled)
                 Toggle("启用点击弹幕", isOn: $settings.preferences.enableTapDanmaku)
                 Toggle("显示会员彩色弹幕", isOn: $settings.preferences.danmakuShowVIPColorful)
+                Toggle("弹幕不重叠", isOn: $settings.preferences.danmakuAvoidOverlap)
                 Toggle("合并重复弹幕", isOn: $settings.preferences.danmakuMergeDuplicates)
             }
 

@@ -46,6 +46,8 @@ struct PlayerInfoPanel: View {
     let onToggleFollow: () -> Void
     let onSelectPage: (VideoPage) -> Void
 
+    @State private var showCollection = false
+
     @State private var isDescExpanded = false
     @State private var isSeriesExpanded = true
 
@@ -192,9 +194,21 @@ struct PlayerInfoPanel: View {
             )]
         }()
         let currentSecID = sections.first(where: { $0.items.contains(where: \.isCurrent) })?.id ?? sections.first?.id
-        return EpisodeCarouselSection(seasons: sections, initialSeasonID: currentSecID) { _, item in
-            if let ep = video.ugcSeasonEpisodes.first(where: { $0.id == item.id }) {
-                onSelectUGCEpisode?(ep)
+        let episodes = video.ugcSeasonSections.isEmpty
+            ? video.ugcSeasonEpisodes : video.ugcSeasonSections.flatMap(\.episodes)
+        return VStack(alignment: .leading, spacing: 8) {
+            EpisodeCarouselSection(seasons: sections, initialSeasonID: currentSecID) { _, item in
+                if let episode = episodes.first(where: { $0.id == item.id }) {
+                    onSelectUGCEpisode?(episode)
+                }
+            }
+            Button("查看合集列表", systemImage: "list.bullet") { showCollection = true }
+                .font(.subheadline)
+        }
+        .sheet(isPresented: $showCollection) {
+            CollectionEpisodesSheet(video: video) { episode in
+                showCollection = false
+                onSelectUGCEpisode?(episode)
             }
         }
     }
@@ -451,9 +465,7 @@ struct PlayerRelatedPanel: View {
                 LazyVStack(spacing: 8) {
                     ForEach(videos) { item in
                         Button { onSelect(item) } label: {
-                            portraitRelatedRow(item)
-                                .padding(8)
-                                .background(Color.white.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous))
+                            RelatedVideoRow(video: item)
                         }
                         .buttonStyle(.plain)
                         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -488,30 +500,6 @@ struct PlayerRelatedPanel: View {
         }
     }
 
-    private func portraitRelatedRow(_ item: Video) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            CoverView(assetName: item.pic, duration: TimeInterval(item.duration))
-                .frame(width: 124)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Text(item.owner.name)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-                VideoStatsView(playCount: item.stat.view, danmakuCount: item.stat.danmaku)
-                    .environment(\.colorScheme, .dark)
-            }
-            Spacer(minLength: 0)
-        }
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.title)，\(item.owner.name)")
-    }
-
     private func landscapeRelatedCard(_ item: Video) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CoverView(assetName: item.pic, duration: TimeInterval(item.duration))
@@ -534,6 +522,38 @@ struct PlayerRelatedPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title)，\(item.owner.name)")
     }
+}
+
+struct RelatedVideoRow: View {
+    let video: Video
+
+    var body: some View {
+        let item = video
+        HStack(alignment: .top, spacing: 12) {
+            CoverView(assetName: item.pic, duration: TimeInterval(item.duration))
+                .frame(width: 124)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(item.owner.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                VideoStatsView(playCount: item.stat.view, danmakuCount: item.stat.danmaku)
+
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.title)，\(item.owner.name)")
+    }
+
 }
 
 // MARK: - 评论面板（真实互动、排序切换、重试、长按拉黑并即时无重载隐藏评论）
@@ -857,7 +877,7 @@ struct PlayerCommentsPanel: View {
 
             // 正文、图片、放大的点赞/回复组件与楼中楼（从头像行下方起始，左对齐更宽敞）
             VStack(alignment: .leading, spacing: 8) {
-                BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 19)
+                ReplyRichContentView(content: reply.content, emoteSize: 19)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.leading)
@@ -878,6 +898,7 @@ struct PlayerCommentsPanel: View {
                                     .clipShape(.rect(cornerRadius: 8, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
+                                .imageLightboxSource(url)
                             }
                         }
                     }
@@ -949,5 +970,88 @@ struct PlayerCommentsPanel: View {
             .padding(.leading, 4)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CollectionEpisodesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppServices.self) private var services
+    let video: Video
+    let onSelect: (UGCSeasonEpisode) -> Void
+
+    @State private var favoriteEpisode: UGCSeasonEpisode?
+    @State private var status: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if video.ugcSeasonSections.isEmpty {
+                    episodeRows(video.ugcSeasonEpisodes)
+                } else {
+                    ForEach(video.ugcSeasonSections) { section in
+                        Section(section.title) { episodeRows(section.episodes) }
+                    }
+                }
+            }
+            .navigationTitle(video.ugcSeasonTitle ?? "视频合集")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+            .sheet(item: $favoriteEpisode) { episode in
+                FavoriteFoldersSheet(key: key(for: episode), services: services) { _ in
+                    status = "收藏已更新"
+                }
+            }
+            .alert("合集", isPresented: Binding(
+                get: { status != nil },
+                set: { if !$0 { status = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(status ?? "")
+            }
+        }
+    }
+
+    private func episodeRows(_ episodes: [UGCSeasonEpisode]) -> some View {
+        ForEach(episodes) { episode in
+            Button { onSelect(episode) } label: {
+                LibraryMediaRow(
+                    title: episode.title, subtitle: nil, detail: nil,
+                    coverURL: episode.cover.flatMap { URL(string: $0) },
+                    duration: episode.duration, isPlayable: true
+                )
+            }
+            .buttonStyle(.plain)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    Task { await addWatchLater(episode) }
+                } label: {
+                    Label("稍后再看", systemImage: "clock")
+                }
+                .tint(.blue)
+                Button {
+                    favoriteEpisode = episode
+                } label: {
+                    Label("添加到收藏", systemImage: "star")
+                }
+                .tint(.orange)
+            }
+        }
+    }
+
+    private func key(for episode: UGCSeasonEpisode) -> VideoKey {
+        VideoKey(aid: episode.aid, bvid: episode.bvid)
+    }
+
+    private func addWatchLater(_ episode: UGCSeasonEpisode) async {
+        do {
+            try await services.later.setIncluded(true, video: key(for: episode))
+            status = "已加入稍后再看"
+        } catch {
+            status = AppUIState.errorMessage(for: error, fallback: "添加稍后再看失败")
+        }
     }
 }

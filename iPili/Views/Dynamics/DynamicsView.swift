@@ -239,9 +239,7 @@ struct DynamicsView: View {
             .sheet(item: $selectedPostForDetail) { post in
                 DynamicDetailSheet(post: post)
             }
-            .fullScreenCover(item: $lightboxPayload) { payload in
-                ImageLightboxView(payload: payload)
-            }
+            .imageLightbox(item: $lightboxPayload)
             .navigationDestination(item: $selectedMember) { route in
                 MemberSpaceView(
                     mid: route.mid,
@@ -603,6 +601,7 @@ struct DynamicXPostRow: View {
                         .clipShape(.rect(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .imageLightboxSource(url)
             }
         }
         .frame(maxWidth: .infinity)
@@ -900,7 +899,10 @@ private struct DynamicDetailSheet: View {
                                                 }
                                             }
                                         }
-                                        BiliRichTextView(text: reply.content.message, emotes: reply.content.emotes, emoteSize: 18)
+                                        ReplyRichContentView(content: reply.content, emoteSize: 18) { video in
+                                            dismiss()
+                                            playerRouter.open(video)
+                                        }
                                             .font(.subheadline)
                                             .foregroundStyle(.primary)
                                             .multilineTextAlignment(.leading)
@@ -920,6 +922,7 @@ private struct DynamicDetailSheet: View {
                                                             .clipShape(.rect(cornerRadius: 8, style: .continuous))
                                                         }
                                                         .buttonStyle(.plain)
+                                                        .imageLightboxSource(url)
                                                     }
                                                 }
                                             }
@@ -997,9 +1000,7 @@ private struct DynamicDetailSheet: View {
                     )
                 }
             }
-            .fullScreenCover(item: $lightboxPayload) { payload in
-                ImageLightboxView(payload: payload)
-            }
+            .imageLightbox(item: $lightboxPayload)
             .navigationDestination(item: $selectedMember) { route in
                 MemberSpaceView(
                     mid: route.mid,
@@ -1038,6 +1039,7 @@ struct CreatorDynamicsView: View {
     let mid: Int
     let title: String
 
+    @State private var lightboxPayload: ImageLightboxPayload?
     @State private var posts: [DynamicPost] = []
     @State private var state: LoadState<[DynamicPost]> = .loading
 
@@ -1058,6 +1060,9 @@ struct CreatorDynamicsView: View {
                                     }
                                 },
                                 onTapLink: { _ in },
+                                onTapImages: { urls, index in
+                                    lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
+                                },
                                 onTapComment: {},
                                 onToggleLike: {}
                             )
@@ -1071,6 +1076,7 @@ struct CreatorDynamicsView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .imageLightbox(item: $lightboxPayload)
         .task { await load() }
     }
 

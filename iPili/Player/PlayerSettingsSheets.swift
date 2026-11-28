@@ -70,7 +70,6 @@ struct PlayerSettingsContainerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .tint(.white)
         .presentationDetents(isLandscape ? [.large] : [.medium, .large])
     }
 

@@ -2,10 +2,10 @@
 //  ImageLightboxView.swift
 //  iPili
 //
-//  全屏 SwiftUI 图片灯箱（支持多图翻页、缩放、下滑关闭，长按「保存图片 / 保存全部图片」
-//  通过系统文件导出实现，不额外申请相册权限）及全局封面保存工具。
+//  图片灯箱、照片相册保存和全局封面导出。
 //
 
+import Photos
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -36,16 +36,21 @@ struct ImageLightboxView: View {
     @Environment(\.dismiss) private var dismiss
 
     let payload: ImageLightboxPayload
+    var onPageChange: ((Int) -> Void)?
+    var onClose: (() -> Void)?
 
     @State private var currentIndex: Int
     @State private var dragOffset: CGFloat = 0
-    @State private var exportDoc: ExportableImageDocument?
-    @State private var exportFilename = "iPili_image.jpg"
-    @State private var showFileExporter = false
-    @State private var exportAllQueue: [URL] = []
+    @State private var isSaving = false
     @State private var statusBanner: String?
 
-    init(payload: ImageLightboxPayload) {
+    init(
+        payload: ImageLightboxPayload,
+        onPageChange: ((Int) -> Void)? = nil,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.onPageChange = onPageChange
+        self.onClose = onClose
         self.payload = payload
         let clamped = max(0, min(payload.initialIndex, max(0, payload.urls.count - 1)))
         self._currentIndex = State(initialValue: clamped)
@@ -63,15 +68,14 @@ struct ImageLightboxView: View {
                         .tag(idx)
                         .contextMenu {
                             Button {
-                                Task { await prepareExport(url: url, index: idx) }
+                                Task { await save([url]) }
                             } label: {
                                 Label("保存图片", systemImage: "square.and.arrow.down")
                             }
 
                             if payload.urls.count > 1 {
                                 Button {
-                                    exportAllQueue = payload.urls
-                                    Task { await exportNextInQueue() }
+                                    Task { await save(payload.urls) }
                                 } label: {
                                     Label("保存全部图片（\(payload.urls.count) 张）", systemImage: "square.and.arrow.down.on.square")
                                 }
@@ -95,7 +99,7 @@ struct ImageLightboxView: View {
                     }
                     .onEnded { value in
                         if abs(value.translation.height) > 120 {
-                            dismiss()
+                            close()
                         } else {
                             withAnimation(.snappy) { dragOffset = 0 }
                         }
@@ -118,15 +122,14 @@ struct ImageLightboxView: View {
                         if payload.urls.indices.contains(currentIndex) {
                             let url = payload.urls[currentIndex]
                             Button {
-                                Task { await prepareExport(url: url, index: currentIndex) }
+                                Task { await save([url]) }
                             } label: {
                                 Label("保存图片", systemImage: "square.and.arrow.down")
                             }
                         }
                         if payload.urls.count > 1 {
                             Button {
-                                exportAllQueue = payload.urls
-                                Task { await exportNextInQueue() }
+                                Task { await save(payload.urls) }
                             } label: {
                                 Label("保存全部图片", systemImage: "square.and.arrow.down.on.square")
                             }
@@ -140,7 +143,7 @@ struct ImageLightboxView: View {
                     .glassEffect(.regular.interactive(), in: .circle)
 
                     Button {
-                        dismiss()
+                        close()
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 16, weight: .semibold))
@@ -166,41 +169,59 @@ struct ImageLightboxView: View {
                 Spacer()
             }
         }
-        .preferredColorScheme(.dark)
-        .fileExporter(
-            isPresented: $showFileExporter,
-            document: exportDoc,
-            contentType: .jpeg,
-            defaultFilename: exportFilename
-        ) { result in
-            switch result {
-            case .success:
-                showStatus("已保存到文件")
-            case .failure:
-                showStatus("已取消保存")
-            }
-            if !exportAllQueue.isEmpty {
-                Task { await exportNextInQueue() }
-            }
-        }
+        .environment(\.colorScheme, .dark)
+        .onChange(of: currentIndex) { _, index in onPageChange?(index) }
     }
 
-    private func prepareExport(url: URL, index: Int) async {
-        showStatus("正在获取原图...")
-        guard let data = await ImageDownloader.downloadData(from: url) else {
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    private func save(_ urls: [URL]) async {
+        guard !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+
+        let authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard authorization == .authorized || authorization == .limited else {
+            showStatus("保存到 iPili 相册需要照片读写权限")
+            return
+        }
+        showStatus("正在获取原图…")
+        var images: [Data] = []
+        for url in urls {
+            if let data = await ImageDownloader.downloadData(from: url) { images.append(data) }
+        }
+        guard !images.isEmpty else {
             showStatus("下载图片失败")
             return
         }
-        exportFilename = "iPili_\(Int(Date().timeIntervalSince1970))_\(index + 1).jpg"
-        exportDoc = ExportableImageDocument(data: data)
-        showFileExporter = true
-    }
 
-    private func exportNextInQueue() async {
-        guard !exportAllQueue.isEmpty else { return }
-        let next = exportAllQueue.removeFirst()
-        let idx = payload.urls.count - exportAllQueue.count
-        await prepareExport(url: next, index: idx)
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "title == %@", "iPili")
+        let album = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
+        let originals = images
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let collection: PHAssetCollectionChangeRequest?
+                if let album {
+                    collection = PHAssetCollectionChangeRequest(for: album)
+                } else {
+                    collection = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "iPili")
+                }
+                guard let collection else { return }
+                let placeholders = originals.compactMap { data in
+                    let creation = PHAssetCreationRequest.forAsset()
+                    creation.addResource(with: .photo, data: data, options: nil)
+                    return creation.placeholderForCreatedAsset
+                }
+                collection.addAssets(placeholders as NSArray)
+            }
+            let failed = urls.count - originals.count
+            showStatus(failed == 0 ? "已保存到 iPili 相册" : "已保存 \(originals.count) 张，\(failed) 张下载失败")
+        } catch {
+            showStatus("保存到 iPili 相册失败")
+        }
     }
 
     private func showStatus(_ text: String) {
@@ -267,5 +288,86 @@ nonisolated enum ImageDownloader {
               (response as? HTTPURLResponse)?.statusCode == 200,
               !data.isEmpty else { return nil }
         return data
+    }
+}
+
+private struct LightboxSourceFrames: PreferenceKey {
+    static let defaultValue: [URL: CGRect] = [:]
+
+    static func reduce(value: inout [URL: CGRect], nextValue: () -> [URL: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+extension View {
+    func imageLightboxSource(_ url: URL) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: LightboxSourceFrames.self, value: [url: geometry.frame(in: .global)])
+            }
+        }
+    }
+
+    func imageLightbox(item: Binding<ImageLightboxPayload?>) -> some View {
+        modifier(InlineImageLightbox(item: item))
+    }
+}
+
+private struct InlineImageLightbox: ViewModifier {
+    @Binding var item: ImageLightboxPayload?
+    @State private var sources: [URL: CGRect] = [:]
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(LightboxSourceFrames.self) { sources = $0 }
+            .accessibilityHidden(item != nil)
+            .overlay {
+                if let item {
+                    InlineImageLightboxPresentation(payload: item, sources: sources) {
+                        self.item = nil
+                    }
+                    .id(item.id)
+                    .ignoresSafeArea()
+                }
+            }
+    }
+}
+
+private struct InlineImageLightboxPresentation: View {
+    let payload: ImageLightboxPayload
+    let sources: [URL: CGRect]
+    let onClose: () -> Void
+    @State private var activePage: Int?
+    @State private var expanded = false
+    @State private var closing = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let bounds = geometry.frame(in: .global)
+            let index = activePage ?? payload.initialIndex
+            let source = payload.urls.indices.contains(index) ? sources[payload.urls[index]] : nil
+            ImageLightboxView(payload: payload, onPageChange: { activePage = $0 }) {
+                guard !closing else { return }
+                closing = true
+                withAnimation(.easeInOut(duration: 0.22), completionCriteria: .logicallyComplete) {
+                    expanded = false
+                } completion: {
+                    onClose()
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .scaleEffect(
+                x: expanded ? 1 : (source?.width ?? bounds.width) / max(1, bounds.width),
+                y: expanded ? 1 : (source?.height ?? bounds.height) / max(1, bounds.height)
+            )
+            .offset(
+                x: expanded ? 0 : (source?.midX ?? bounds.midX) - bounds.midX,
+                y: expanded ? 0 : (source?.midY ?? bounds.midY) - bounds.midY
+            )
+            .opacity(expanded ? 1 : 0)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.24)) { expanded = true }
+            }
+        }
     }
 }

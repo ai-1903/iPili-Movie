@@ -297,9 +297,7 @@ struct MemberSpaceView: View {
         .sheet(isPresented: $showReserveSheet) {
             MemberReserveSheet(reservations: $reservations)
         }
-        .fullScreenCover(item: $lightboxPayload) { payload in
-            ImageLightboxView(payload: payload)
-        }
+        .imageLightbox(item: $lightboxPayload)
         #if os(iOS)
         .sheet(item: $safariURL) { url in
             SafariSheetView(url: url).ignoresSafeArea()

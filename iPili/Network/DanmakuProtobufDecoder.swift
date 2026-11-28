@@ -14,6 +14,32 @@ nonisolated enum DanmakuProtobufDecoder {
         let isClosed: Bool
     }
 
+    /// Creates an uncompressed gRPC message for DmSegMobile.
+    static func mobileSegmentRequest(cid: Int, segmentIndex: Int) -> Data {
+        var message: [UInt8] = [0x10]
+        appendVarint(UInt64(cid), to: &message)
+        message += [0x18, 0x01, 0x20]
+        appendVarint(UInt64(segmentIndex), to: &message)
+        // Three varints always fit in one byte of the four-byte size field.
+        return Data([0, 0, 0, 0, UInt8(message.count)] + message)
+    }
+
+    static func mobileSegmentPayload(_ frame: Data) -> Data? {
+        guard frame.count >= 5, frame.first == 0 else { return nil }
+        let length = frame.dropFirst().prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        guard length == frame.count - 5 else { return nil }
+        return Data(frame.dropFirst(5))
+    }
+
+    private static func appendVarint(_ value: UInt64, to bytes: inout [UInt8]) {
+        var remaining = value
+        while remaining >= 0x80 {
+            bytes.append(UInt8(remaining & 0x7F) | 0x80)
+            remaining >>= 7
+        }
+        bytes.append(UInt8(remaining))
+    }
+
     static func decode(_ data: Data) -> SegmentReply {
         var reader = WireReader(data: data)
         var items: [DanmakuItem] = []
@@ -129,8 +155,8 @@ nonisolated enum DanmakuProtobufDecoder {
 
         mutating func readLengthDelimited() -> Data? {
             guard let lengthValue = readVarint() else { return nil }
+            guard lengthValue <= UInt64(bytes.count - offset) else { return nil }
             let length = Int(lengthValue)
-            guard length >= 0, offset + length <= bytes.count else { return nil }
             let slice = Data(bytes[offset..<(offset + length)])
             offset += length
             return slice

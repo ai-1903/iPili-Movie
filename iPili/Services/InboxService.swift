@@ -7,6 +7,10 @@ nonisolated struct InboxUnread: Sendable {
     let likes: Int?
     let system: Int?
 
+    var interactionBadgeCount: Int {
+        [replies, mentions, likes].compactMap { $0 }.reduce(0, +)
+    }
+
     var totalBadgeCount: Int {
         [privateMessages, replies, mentions, likes, system].compactMap { $0 }.reduce(0, +)
     }

@@ -390,6 +390,64 @@ struct RoundTwoRegressionTests {
         #expect(controller.activeSprites.first?.spawnMediaTime == 28.0)
     }
 
+    @Test @MainActor func restoringPiPRestoresTheSuspendedVideo() {
+        let router = PlayerRouter()
+        let controller = PlayerController()
+        router.open(bvid: "A", title: "A")
+        router.push(bvid: "B", title: "B")
+        controller.currentTime = 18
+        router.suspendForPiP(controller, key: nil)
+        #expect(!router.isPresented)
+
+        router.open(bvid: "C", title: "C")
+        router.restoreFromPiP { _ in }
+        #expect(router.current?.bvid == "B")
+        #expect(router.current?.resumeSeconds == 18)
+        #expect(router.restoringPiPController === controller)
+        router.completePiPRestoration()
+        router.finishPiP()
+        #expect(router.current?.bvid == "B")
+    }
+
+    @Test func mobileDanmakuUsesUncompressedGRPCFraming() {
+        let expected = Data([0, 0, 0, 0, 7, 0x10, 0x96, 0x01, 0x18, 0x01, 0x20, 0x01])
+        let request = DanmakuProtobufDecoder.mobileSegmentRequest(cid: 150, segmentIndex: 1)
+        #expect(request == expected)
+        #expect(DanmakuProtobufDecoder.mobileSegmentPayload(request) == Data(expected.dropFirst(5)))
+        #expect(DanmakuProtobufDecoder.mobileSegmentPayload(Data(expected.dropLast())) == nil)
+    }
+
+    @Test func replyVideoReferencesKeepOrderAndIgnoreForeignURLs() {
+        let content = ReplyVideoReferences(
+            "推荐 https://www.bilibili.com/video/BV1riGw6zELu/?p=2\nBV1xx411c7mD/这段很好，另外 https://example.com/BV1xx411c7mD"
+        )
+        #expect(content.ids == ["BV1riGw6zELu", "BV1xx411c7mD"])
+        #expect(content.text.contains("/这段很好"))
+        #expect(content.text.contains("https://example.com/BV1xx411c7mD"))
+    }
+
+    @Test func inboxInteractionBadgeExcludesPrivateMessagesAndSystem() {
+        let unread = InboxUnread(privateMessages: 8, replies: 2, mentions: nil, likes: 3, system: 7)
+        #expect(unread.interactionBadgeCount == 5)
+    }
+
+    @Test @MainActor func denseScrollingDanmakuCanShareTracks() {
+        let controller = DanmakuController()
+        let items = (1...150).map { id in
+            DanmakuItem(id: Int64(id), progressMs: 1_000, mode: .scroll, fontSize: 25,
+                        colorRGB: 0xFFFFFF, content: "弹幕 \(id)", weight: 5, pool: 0)
+        }
+        controller.injectItems(items, for: 999)
+        let canvas = CGSize(width: 400, height: 240)
+        controller.rebuildScreen(at: 1.1, canvasSize: canvas)
+        #expect(controller.activeSprites.count == items.count)
+
+        controller.preferences.danmakuAvoidOverlap = true
+        controller.rebuildScreen(at: 1.1, canvasSize: canvas)
+        #expect(controller.activeSprites.count < items.count)
+        #expect(Set(controller.activeSprites.map(\.track)).count == controller.activeSprites.count)
+    }
+
     @Test func pgcSeasonDecodesMultiSeasonsAndBadges() throws {
         let json = try JSONDecoder().decode(BiliJSON.self, from: Data(
             #"{"season_id":1001,"title":"测试番剧","cover":"https://i0.hdslb.com/cover.jpg","badge":"大会员","evaluate":"简介内容","rating":{"score":9.6,"count":1200},"styles":["科幻","悬疑"],"seasons":[{"season_id":1001,"season_title":"第一季"},{"season_id":1002,"season_title":"第二季"}],"episodes":[{"id":501,"aid":701,"cid":801,"title":"1","long_title":"序章","duration":1440000,"badge":"限免"}]}"#.utf8

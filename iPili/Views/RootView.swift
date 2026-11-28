@@ -96,6 +96,7 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
             VideoPlayerScreen(router: playerRouter)
+                .id(playerRouter.presentationGeneration)
         }
         .sheet(item: Binding(
             get: { uiState.presentedProgramSeasonID.map { IdentifiableSeasonID(id: $0) } },

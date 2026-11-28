@@ -3,6 +3,7 @@ import SwiftUI
 /// 回复我的 / @我 / 收到的赞 / 系统通知 子页面（支持分页与层级返回）。
 struct NotificationFeedView: View {
     @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState: AppUIState?
 
     let kind: NotificationKind
 
@@ -94,6 +95,7 @@ struct NotificationFeedView: View {
             items = page.items
             nextCursor = page.next
             state = .loaded(items)
+            await uiState?.refreshUnread(using: services)
         } catch {
             state = .failed
         }

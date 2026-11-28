@@ -136,6 +136,15 @@ struct FavoriteFolderDetailView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            if let key = item.video {
+                                Button(role: .destructive) {
+                                    Task { await remove(item, key: key) }
+                                } label: {
+                                    Label("移除", systemImage: "trash")
+                                }
+                            }
+                        }
                         .onAppear {
                             if item.id == items.last?.id, nextCursor != nil {
                                 Task { await loadMore() }
@@ -194,6 +203,16 @@ struct FavoriteFolderDetailView: View {
             } else {
                 uiState.showToast(AppUIState.errorMessage(for: error, fallback: "刷新失败"))
             }
+        }
+    }
+
+    private func remove(_ item: FavoriteVideo, key: VideoKey) async {
+        do {
+            _ = try await services.interactions.updateFavorites(for: key, add: [], remove: [folder.id])
+            items.removeAll { $0.id == item.id }
+            state = .loaded(items)
+        } catch {
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "移除失败"))
         }
     }
 

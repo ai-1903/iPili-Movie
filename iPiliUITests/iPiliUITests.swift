@@ -117,6 +117,26 @@ final class iPiliUITests: XCTestCase {
     }
 
     @MainActor
+    func testVideoDetailOpensSubtitleAndDanmakuSettings() throws {
+        app.launch()
+        openFeed("夜骑")
+        let more = app.buttons["player.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        XCTAssertTrue(app.buttons["字幕"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["弹幕设置"].firstMatch.tap()
+        let avoidOverlap = app.switches["弹幕不重叠"]
+        XCTAssertTrue(avoidOverlap.waitForExistence(timeout: 4))
+        XCTAssertEqual(avoidOverlap.value as? String, "0")
+        avoidOverlap.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        let enabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: avoidOverlap
+        )
+        shot("danmaku-settings-overlap")
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 4), .completed)
+    }
+
+    @MainActor
     func testSearchAndEdgeCases() throws {
         app.launch()
         sleep(1)

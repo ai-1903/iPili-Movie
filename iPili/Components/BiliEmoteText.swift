@@ -181,3 +181,139 @@ struct BiliRichTextView: View {
         }
     }
 }
+
+/// 评论中的视频引用按原文顺序提取，保留其他文字及表情。
+nonisolated struct ReplyVideoReferences {
+    let text: String
+    let ids: [String]
+
+    init(_ message: String) {
+        let pattern = #"(?<![A-Za-z0-9_/.])(?:https?://)?(?:www\.|m\.)?bilibili\.com/video/(BV[0-9A-Za-z]{10})(?![0-9A-Za-z])(?:/?[?#][A-Za-z0-9_~%&=+./?#-]*|/)?|(?<![A-Za-z0-9_/])(BV[0-9A-Za-z]{10})(?![0-9A-Za-z])"#
+        let expression = try! NSRegularExpression(pattern: pattern)
+        let source = message as NSString
+        let matches = expression.matches(in: message, range: NSRange(location: 0, length: source.length))
+        ids = matches.map { match in
+            let urlID = match.range(at: 1)
+            return source.substring(with: urlID.location == NSNotFound ? match.range(at: 2) : urlID)
+        }
+        let remainder = NSMutableString(string: message)
+        for match in matches.reversed() {
+            remainder.replaceCharacters(in: match.range, with: "")
+        }
+        text = (remainder as String).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+struct ReplyRichContentView: View {
+    let content: ReplyContent
+    let emoteSize: CGFloat
+    var onOpenVideo: ((Video) -> Void)? = nil
+
+    @State private var expanded = false
+    @State private var contentHeight: CGFloat = 0
+    private let collapsedHeight: CGFloat = 200
+
+    var body: some View {
+        let references = ReplyVideoReferences(content.message)
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !references.text.isEmpty {
+                    BiliRichTextView(text: references.text, emotes: content.emotes, emoteSize: emoteSize)
+                }
+                ForEach(Array(references.ids.enumerated()), id: \.offset) { _, bvid in
+                    ReplyVideoReferenceRow(bvid: bvid, onOpenVideo: onOpenVideo)
+                        .id(bvid)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            .frame(maxHeight: expanded ? nil : collapsedHeight, alignment: .top)
+            .clipped()
+            .contentShape(.interaction, Rectangle())
+            if contentHeight > collapsedHeight {
+                Button(expanded ? "收起" : "展开") {
+                    withAnimation(.snappy) { expanded.toggle() }
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+            }
+        }
+    }
+}
+
+private struct ReplyVideoReferenceRow: View {
+    let bvid: String
+    let onOpenVideo: ((Video) -> Void)?
+    @Environment(PlayerRouter.self) private var router: PlayerRouter?
+    @Environment(\.videoRepository) private var repository
+    private enum State {
+        case loading, empty, failed
+        case loaded(Video)
+    }
+
+    @State private var state: State = .loading
+
+    var body: some View {
+        Group {
+            switch state {
+            case .loading:
+                placeholder("正在加载视频", icon: "play.rectangle")
+            case .loaded(let video):
+                Button {
+                    if let onOpenVideo {
+                        onOpenVideo(video)
+                    } else if router?.isPresented == true {
+                        router?.push(video)
+                    } else {
+                        router?.open(video)
+                    }
+                } label: {
+                    RelatedVideoRow(video: video)
+                }
+                .buttonStyle(.plain)
+            case .empty:
+                placeholder("视频不存在", icon: "video.slash")
+            case .failed:
+                Button {
+                    Task { await load() }
+                } label: {
+                    placeholder("视频加载失败，点击重试", icon: "arrow.clockwise")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .task(id: bvid) { await load() }
+    }
+
+    private func placeholder(_ title: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .frame(width: 124, height: 70)
+                .background(.quaternary, in: .rect(cornerRadius: 8))
+            Text(title)
+                .font(.subheadline)
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let video: Video
+            if let router {
+                video = try await router.replyVideo(bvid: bvid, repository: repository)
+            } else {
+                video = try await repository.videoDetail(bvid: bvid)
+            }
+            guard !Task.isCancelled else { return }
+            state = .loaded(video)
+        } catch BilibiliAPIError.apiError(let code, _) where [-404, 62002, 62004].contains(code) {
+            state = .empty
+        } catch {
+            if !Task.isCancelled { state = .failed }
+        }
+    }
+}

@@ -46,6 +46,11 @@ final class PlayerController: NSObject {
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusCancellable: AnyCancellable?
     @ObservationIgnored private var rateCancellable: AnyCancellable?
+    @ObservationIgnored var onManualPiPStarted: (() -> Void)?
+    @ObservationIgnored var onPiPStopped: (() -> Void)?
+    @ObservationIgnored var onRestorePiP: ((@escaping @Sendable (Bool) -> Void) -> Void)?
+    @ObservationIgnored private var manualPiPRequested = false
+    @ObservationIgnored private var pipAvailability: NSKeyValueObservation?
     @ObservationIgnored private var pipController: AVPictureInPictureController?
     @ObservationIgnored private var loadedKey: String?
     @ObservationIgnored private var loadedBVID: String?
@@ -322,11 +327,16 @@ final class PlayerController: NSObject {
             isPiPPossible = false
             return
         }
-        if pipController?.playerLayer === layer { return }
+        if pipController?.playerLayer === layer || isPiPActive { return }
         let controller = AVPictureInPictureController(playerLayer: layer)
         controller?.delegate = self
+        controller?.canStartPictureInPictureAutomaticallyFromInline = true
         pipController = controller
-        isPiPPossible = controller != nil
+        isPiPPossible = controller?.isPictureInPicturePossible == true
+        pipAvailability = controller?.observe(\.isPictureInPicturePossible, options: [.new]) { _, change in
+            let possible = change.newValue ?? false
+            Task { @MainActor [weak self] in self?.isPiPPossible = possible }
+        }
     }
 
     func togglePiP() {
@@ -334,8 +344,13 @@ final class PlayerController: NSObject {
         if pipController.isPictureInPictureActive {
             pipController.stopPictureInPicture()
         } else if pipController.isPictureInPicturePossible {
+            manualPiPRequested = true
             pipController.startPictureInPicture()
         }
+    }
+
+    func isPlayingItem(bvid: String, cid: Int) -> Bool {
+        loadedKey == "\(bvid)#\(cid)" && player.currentItem != nil && !isUnavailable
     }
 
     func pause() {
@@ -401,10 +416,37 @@ final class PlayerController: NSObject {
 
 extension PlayerController: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        Task { @MainActor in self.isPiPActive = true }
+        Task { @MainActor in
+            self.isPiPActive = true
+            if self.manualPiPRequested { self.onManualPiPStarted?() }
+            self.manualPiPRequested = false
+        }
+    }
+
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError error: Error
+    ) {
+        Task { @MainActor in self.manualPiPRequested = false }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        Task { @MainActor in self.isPiPActive = false }
+        Task { @MainActor in
+            self.isPiPActive = false
+            self.onPiPStopped?()
+        }
+    }
+
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping @Sendable (Bool) -> Void
+    ) {
+        Task { @MainActor in
+            if let restore = self.onRestorePiP {
+                restore(completionHandler)
+            } else {
+                completionHandler(false)
+            }
+        }
     }
 }

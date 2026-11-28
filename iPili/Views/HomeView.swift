@@ -29,7 +29,8 @@ struct HomeView: View {
     @State private var navPath = NavigationPath()
 
     private var unreadCount: Int {
-        uiState.inboxUnread?.totalBadgeCount ?? 0
+        guard services.settings.preferences.showInboxUnreadBadge else { return 0 }
+        return uiState.inboxUnread?.totalBadgeCount ?? 0
     }
 
     var body: some View {
@@ -119,7 +120,7 @@ struct HomeView: View {
                             navPath.append(HomeDestination.inbox)
                         }
                     } label: {
-                        Image(systemName: unreadCount > 0 ? "envelope.badge" : "envelope")
+                        Image(systemName: "envelope")
                     }
                     .badge(unreadCount)
                     .accessibilityLabel("收件箱")

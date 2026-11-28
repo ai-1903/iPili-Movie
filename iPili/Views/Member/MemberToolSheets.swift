@@ -102,9 +102,7 @@ struct MemberSearchView: View {
                 uiState.showToast("收藏已更新")
             }
         }
-        .fullScreenCover(item: $lightboxPayload) { payload in
-            ImageLightboxView(payload: payload)
-        }
+        .imageLightbox(item: $lightboxPayload)
         #if os(iOS)
         .sheet(item: $safariURL) { url in
             SafariSheetView(url: url).ignoresSafeArea()
