@@ -17,12 +17,13 @@ nonisolated struct DownloadItem: Identifiable, Codable, Sendable {
     var quality: Int { option.quality }
     var phase: Phase
     var progress: Double?
+    var coverURL: URL? = nil
 }
 
 nonisolated protocol DownloadsAPI: Sendable {
     func updates() async -> AsyncStream<[DownloadItem]>
     func options(for key: PlaybackKey) async throws -> [DownloadOption]
-    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String?) async throws -> DownloadItem.ID
+    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String?, coverURL: URL?) async throws -> DownloadItem.ID
     func pause(_ id: DownloadItem.ID) async throws
     func resume(_ id: DownloadItem.ID) async throws
     func remove(_ id: DownloadItem.ID) async throws
@@ -31,7 +32,11 @@ nonisolated protocol DownloadsAPI: Sendable {
 
 extension DownloadsAPI {
     nonisolated func enqueue(_ key: PlaybackKey, option: DownloadOption) async throws -> DownloadItem.ID {
-        try await enqueue(key, option: option, title: nil)
+        try await enqueue(key, option: option, title: nil, coverURL: nil)
+    }
+
+    nonisolated func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String?) async throws -> DownloadItem.ID {
+        try await enqueue(key, option: option, title: title, coverURL: nil)
     }
 }
 
@@ -242,7 +247,7 @@ actor DownloadService: DownloadsAPI {
         return options
     }
 
-    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String? = nil) async throws -> UUID {
+    func enqueue(_ key: PlaybackKey, option: DownloadOption, title: String? = nil, coverURL: URL? = nil) async throws -> UUID {
         let account = try await api.account.snapshot()
         await activate(mid: account.mid, generation: account.generation)
         try await api.account.check(account.generation)
@@ -251,7 +256,7 @@ actor DownloadService: DownloadsAPI {
         }) { return existing.item.id }
         let id = UUID()
         let displayTitle = (title?.isEmpty == false ? title! : key.video.bvid)
-        let item = DownloadItem(id: id, key: key, title: displayTitle, option: option, phase: .queued, progress: nil)
+        let item = DownloadItem(id: id, key: key, title: displayTitle, option: option, phase: .queued, progress: nil, coverURL: coverURL)
         records[id] = Record(owner: account.mid, item: item)
         do { try persist() }
         catch { records.removeValue(forKey: id); throw error }

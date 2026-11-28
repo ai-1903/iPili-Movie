@@ -2,9 +2,12 @@
 //  HomeView.swift
 //  iPili
 //
-//  首页 Today：推荐视频流，支持下拉刷新、底部滚动加载更多、收件箱单栈路由、长按仅封面悬浮。
+//  首页 Today：推荐视频流，支持下拉刷新、底部滚动加载更多、收件箱单栈路由、
+//  剪贴板识别视频置顶（Primary 蓝色「来自剪贴板」标记 + 非线性渐变模糊放大浮现动画）、
+//  以及顶栏/侧边栏 Large Title 自适应与防闪现 ViewModel。
 //
 
+import Observation
 import SwiftUI
 
 enum HomeDestination: Hashable {
@@ -15,17 +18,99 @@ enum HomeDestination: Hashable {
     case member(MemberSpaceRoute)
 }
 
+/// Today 页面状态管理器（由 @State 持有，防止侧边栏展开/收起触发重复加载与骨架屏闪现）。
+@MainActor
+@Observable
+final class HomeViewModel {
+    var state: LoadState<[Video]> = .loading
+    var hiddenIDs: Set<Video.ID> = []
+    var currentPage = 1
+    var isLoadingMore = false
+    var hasMore = true
+
+    @ObservationIgnored private var hasLoadedOnce = false
+
+    func loadIfNeeded(using repository: any VideoRepository) async {
+        guard !hasLoadedOnce else { return }
+        hasLoadedOnce = true
+        await loadInitial(using: repository, showLoading: true)
+    }
+
+    func loadInitial(using repository: any VideoRepository, showLoading: Bool = true) async {
+        if showLoading {
+            if case .loaded = state {
+                // 已有内容时不闪回 loading
+            } else {
+                state = .loading
+            }
+        }
+        currentPage = 1
+        hasMore = true
+        do {
+            let items = try await repository.recommendedVideos(page: 1)
+            state = .loaded(deduplicated(items))
+            hasMore = !items.isEmpty
+            hasLoadedOnce = true
+        } catch {
+            if case .loaded = state {
+                // 下拉刷新失败时保留现有内容
+            } else {
+                state = .failed
+                hasLoadedOnce = false
+            }
+        }
+    }
+
+    func loadMore(using repository: any VideoRepository) async {
+        guard !isLoadingMore, hasMore, case .loaded(let existing) = state else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+
+        let nextPage = currentPage + 1
+        if let more = try? await repository.recommendedVideos(page: nextPage) {
+            let existingIDs = Set(existing.map(\.id))
+            let fresh = more.filter { !existingIDs.contains($0.id) }
+            if fresh.isEmpty {
+                hasMore = false
+            } else {
+                currentPage = nextPage
+                state = .loaded(existing + fresh)
+            }
+        }
+    }
+
+    private func deduplicated(_ videos: [Video]) -> [Video] {
+        var seen = Set<Video.ID>()
+        return videos.filter { seen.insert($0.id).inserted }
+    }
+}
+
+/// 剪贴板识别视频浮现过渡：非线性渐变（opacity）+ 模糊（blur）+ 放大（scale）。
+private struct ClipboardCardEmergeTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .scaleEffect(phase.isIdentity ? 1.0 : 0.84, anchor: .center)
+            .blur(radius: phase.isIdentity ? 0 : 14)
+    }
+}
+
+/// Today 网格条目模型（稳定业务主键：区分剪贴板置顶视频与普通推荐视频）。
+private struct TodayFeedEntry: Identifiable, Hashable {
+    let video: Video
+    let isFromClipboard: Bool
+
+    var id: String { video.id }
+}
+
 struct HomeView: View {
     @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(ClipboardVideoMonitor.self) private var clipboardMonitor: ClipboardVideoMonitor?
 
-    @State private var state: LoadState<[Video]> = .loading
-    @State private var hiddenIDs: Set<Video.ID> = []
-    @State private var currentPage = 1
-    @State private var isLoadingMore = false
-    @State private var hasMore = true
+    @State private var viewModel = HomeViewModel()
     @State private var navPath = NavigationPath()
 
     private var unreadCount: Int {
@@ -33,30 +118,54 @@ struct HomeView: View {
         return uiState.inboxUnread?.totalBadgeCount ?? 0
     }
 
+    private var gridColumns: [GridItem] {
+        let minWidth: CGFloat = DeviceLayoutMode.isPadOrMac ? 290 : 320
+        return [GridItem(.adaptive(minimum: minWidth), spacing: 20, alignment: .top)]
+    }
+
+    private var clipboardInsertAnimation: Animation {
+        .timingCurve(0.16, 1.0, 0.3, 1.0, duration: 0.62)
+    }
+
     var body: some View {
         NavigationStack(path: $navPath) {
-            LoadableContent(state: state, retry: { Task { await loadInitial() } }) { videos in
-                let visible = videos.filter {
-                    !hiddenIDs.contains($0.id)
-                        && !uiState.blockedMIDs.contains($0.owner.mid)
-                        && !services.settings.blocks($0.owner.name, in: .creators)
+            LoadableContent(state: viewModel.state, retry: {
+                Task { await viewModel.loadInitial(using: repository, showLoading: true) }
+            }) { videos in
+                let clipboardVideo = clipboardMonitor?.detectedVideo
+                let visibleRecommended = videos.filter { video in
+                    !viewModel.hiddenIDs.contains(video.id)
+                        && !uiState.blockedMIDs.contains(video.owner.mid)
+                        && !services.settings.blocks(video.owner.name, in: .creators)
+                        && video.id != clipboardVideo?.id
                 }
-                if visible.isEmpty {
+                let entries: [TodayFeedEntry] = {
+                    var list: [TodayFeedEntry] = []
+                    if let clipboardVideo {
+                        list.append(TodayFeedEntry(video: clipboardVideo, isFromClipboard: true))
+                    }
+                    list.append(contentsOf: visibleRecommended.map { TodayFeedEntry(video: $0, isFromClipboard: false) })
+                    return list
+                }()
+
+                if entries.isEmpty {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle",
                                            description: Text("下拉刷新试试"))
                     .overlay(alignment: .bottom) {
-                        if hasMore {
-                            Button("加载更多推荐") { Task { await loadMore() } }
-                                .disabled(isLoadingMore)
+                        if viewModel.hasMore {
+                            Button("加载更多推荐") { Task { await viewModel.loadMore(using: repository) } }
+                                .disabled(viewModel.isLoadingMore)
                                 .padding()
                         }
                     }
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)], spacing: 24) {
-                            ForEach(visible) { video in
+                        LazyVGrid(columns: gridColumns, spacing: 24) {
+                            ForEach(entries) { entry in
+                                let video = entry.video
                                 VideoCard(
                                     video: video,
+                                    sourceBadgeText: entry.isFromClipboard ? "来自剪贴板" : nil,
                                     onTap: { playerRouter.open(video) },
                                     onTapAuthor: {
                                         navPath.append(HomeDestination.member(
@@ -68,6 +177,12 @@ struct HomeView: View {
                                         ))
                                     },
                                     coverContextMenu: {
+                                        if entry.isFromClipboard {
+                                            Button("移除剪贴板视频", systemImage: "xmark.circle") {
+                                                clipboardMonitor?.dismissDetectedVideo()
+                                            }
+                                            Divider()
+                                        }
                                         VideoContextMenu(
                                             video: video,
                                             onWatchLater: {
@@ -82,7 +197,9 @@ struct HomeView: View {
                                                     )
                                                 ))
                                             },
-                                            onNotInterested: { hiddenIDs.insert(video.id) },
+                                            onNotInterested: entry.isFromClipboard ? nil : {
+                                                viewModel.hiddenIDs.insert(video.id)
+                                            },
                                             onBlock: {
                                                 Task {
                                                     await uiState.blockUser(
@@ -95,17 +212,19 @@ struct HomeView: View {
                                         )
                                     }
                                 )
+                                .transition(entry.isFromClipboard ? AnyTransition(ClipboardCardEmergeTransition()) : .identity)
                                 .onAppear {
-                                    if video.id == visible.last?.id {
-                                        Task { await loadMore() }
+                                    if !entry.isFromClipboard, video.id == visibleRecommended.last?.id {
+                                        Task { await viewModel.loadMore(using: repository) }
                                     }
                                 }
                             }
                         }
+                        .animation(clipboardInsertAnimation, value: clipboardMonitor?.detectedVideo?.id)
                         .padding(.horizontal)
                         .padding(.bottom)
 
-                        if isLoadingMore {
+                        if viewModel.isLoadingMore {
                             ProgressView("加载更多推荐...")
                                 .padding(.vertical, 16)
                         }
@@ -113,6 +232,9 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("Today")
+            #if os(iOS)
+            .adaptiveRootTitleDisplayMode(compactDefault: .large)
+            #endif
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
@@ -155,53 +277,12 @@ struct HomeView: View {
                     )
                 }
             }
-            .refreshable { await loadInitial(showLoading: false) }
+            .refreshable { await viewModel.loadInitial(using: repository, showLoading: false) }
         }
         .task {
-            if case .loading = state {
-                await loadInitial()
-            }
+            clipboardMonitor?.handleTodayColdStartIfNeeded(repository: repository)
+            await viewModel.loadIfNeeded(using: repository)
         }
-    }
-
-    private func loadInitial(showLoading: Bool = true) async {
-        if showLoading { state = .loading }
-        currentPage = 1
-        hasMore = true
-        do {
-            let items = try await repository.recommendedVideos(page: 1)
-            state = .loaded(deduplicated(items))
-            hasMore = !items.isEmpty
-        } catch {
-            if case .loaded = state {
-                // 下拉刷新失败时保留现有内容
-            } else {
-                state = .failed
-            }
-        }
-    }
-
-    private func loadMore() async {
-        guard !isLoadingMore, hasMore, case .loaded(let existing) = state else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-
-        let nextPage = currentPage + 1
-        if let more = try? await repository.recommendedVideos(page: nextPage) {
-            let existingIDs = Set(existing.map(\.id))
-            let fresh = more.filter { !existingIDs.contains($0.id) }
-            if fresh.isEmpty {
-                hasMore = false
-            } else {
-                currentPage = nextPage
-                state = .loaded(existing + fresh)
-            }
-        }
-    }
-
-    private func deduplicated(_ videos: [Video]) -> [Video] {
-        var seen = Set<Video.ID>()
-        return videos.filter { seen.insert($0.id).inserted }
     }
 }
 

@@ -58,6 +58,7 @@ struct VideoContextMenu: View {
 /// 长按菜单仅挂载在封面图片区域，确保长按时只有封面悬浮，不让下方文字区域整卡浮起。
 struct VideoCard<MenuContent: View>: View {
     let video: Video
+    var sourceBadgeText: String? = nil
     let onTap: () -> Void
     var onTapAuthor: (() -> Void)? = nil
     @ViewBuilder let coverContextMenu: () -> MenuContent
@@ -84,6 +85,14 @@ struct VideoCard<MenuContent: View>: View {
 
                 Button(action: onTap) {
                     VStack(alignment: .leading, spacing: 4) {
+                        if let sourceBadgeText, !sourceBadgeText.isEmpty {
+                            Label(sourceBadgeText, systemImage: "doc.on.clipboard.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.accentColor.opacity(0.12), in: .capsule)
+                        }
                         Text(video.title)
                             .font(.headline)
                             .foregroundStyle(.primary)
@@ -106,13 +115,14 @@ struct VideoCard<MenuContent: View>: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
+        .accessibilityLabel("\(sourceBadgeText.map { "\($0)，" } ?? "")\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
     }
 }
 
 extension VideoCard where MenuContent == EmptyView {
-    init(video: Video, onTap: @escaping () -> Void = {}, onTapAuthor: (() -> Void)? = nil) {
+    init(video: Video, sourceBadgeText: String? = nil, onTap: @escaping () -> Void = {}, onTapAuthor: (() -> Void)? = nil) {
         self.video = video
+        self.sourceBadgeText = sourceBadgeText
         self.onTap = onTap
         self.onTapAuthor = onTapAuthor
         self.coverContextMenu = { EmptyView() }

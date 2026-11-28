@@ -9,10 +9,11 @@ enum PlayerSettingsTab: String, CaseIterable, Identifiable {
 }
 
 /// 播放器内设置面板容器：
-/// - 竖屏时使用常规 NavigationStack 子页；
-/// - 横屏时使用全屏 Detent + 左右等宽双栏（左侧为标准原生分组 List Row 组件，右侧为对应设置详情）。
+/// - iPadOS / macOS（以及 iPhone 竖屏）统一使用标准单栏 NavigationStack 层级菜单，不分栏；
+/// - 仅在 iPhone 横屏（`verticalSizeClass == .compact` 且横屏）时使用左右双栏适配紧凑高度。
 struct PlayerSettingsContainerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
 
@@ -28,6 +29,14 @@ struct PlayerSettingsContainerSheet: View {
     let onToast: (String) -> Void
 
     @State private var selectedTab: PlayerSettingsTab
+
+    private var shouldUseLandscapeSplit: Bool {
+        #if os(iOS)
+        return isLandscape && verticalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     init(
         initialTab: PlayerSettingsTab,
@@ -56,7 +65,7 @@ struct PlayerSettingsContainerSheet: View {
 
     var body: some View {
         Group {
-            if isLandscape {
+            if shouldUseLandscapeSplit {
                 landscapeSplitBody
             } else {
                 NavigationStack {
@@ -70,7 +79,7 @@ struct PlayerSettingsContainerSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents(isLandscape ? [.large] : [.medium, .large])
+        .presentationDetents(shouldUseLandscapeSplit ? [.large] : [.medium, .large])
     }
 
     /// 横屏左右等宽双栏：左侧采用标准原生 Form/List Row 组件，两侧严格 1:1 等宽。

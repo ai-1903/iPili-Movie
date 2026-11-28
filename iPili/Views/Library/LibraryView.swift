@@ -16,10 +16,19 @@ struct LibraryView: View {
 
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(LibraryCollectionsStore.self) private var collectionsStore: LibraryCollectionsStore?
 
-    @State private var recentCollections: [RecentCollectionCard] = []
-    @State private var isLoadingRecent = false
+    @State private var localRecentCollections: [RecentCollectionCard] = []
+    @State private var localIsLoadingRecent = false
     @State private var editingFolder: FavoriteFolder?
+
+    private var recentCollections: [RecentCollectionCard] {
+        collectionsStore?.recentCollections ?? localRecentCollections
+    }
+
+    private var isLoadingRecent: Bool {
+        collectionsStore?.isLoading ?? localIsLoadingRecent
+    }
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 14, alignment: .top),
@@ -121,38 +130,24 @@ struct LibraryView: View {
                 .padding(.bottom, 24)
             }
             .navigationTitle("资料库")
+            #if os(iOS)
+            .adaptiveRootTitleDisplayMode(compactDefault: .large)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountToolbarButton()
                 }
             }
-            .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .history:
-                    HistoryListView()
-                case .watchLater:
-                    WatchLaterListView()
-                case .favorites:
-                    FavoritesListView()
-                case .subscriptions:
-                    SubscriptionsListView()
-                case .downloads:
-                    DownloadsListView()
-                case .favoriteFolder(let folder):
-                    FavoriteFolderDetailView(folder: folder)
-                case .subscriptionDetail(let sub):
-                    SubscriptionDetailView(item: sub)
-                }
-            }
+            .libraryNavigationDestinations()
             .refreshable {
-                await Task { await loadRecent() }.value
+                await Task { await loadRecent(forceRefresh: true) }.value
             }
             .task(id: services.accountGeneration) {
-                await loadRecent()
+                await loadRecent(forceRefresh: false)
             }
             .sheet(item: $editingFolder) { folder in
                 FavoriteFolderEditorSheet(folder: folder) {
-                    Task { await loadRecent() }
+                    Task { await loadRecent(forceRefresh: true) }
                 }
             }
         }
@@ -219,19 +214,31 @@ struct LibraryView: View {
         .contentShape(.rect)
     }
 
-    private func loadRecent() async {
-        guard services.account.state.isAuthenticated else {
-            recentCollections = []
+    private func loadRecent(forceRefresh: Bool = false) async {
+        if let collectionsStore {
+            if forceRefresh {
+                await collectionsStore.refresh(using: services)
+            } else {
+                await collectionsStore.loadIfNeeded(using: services)
+            }
             return
         }
-        isLoadingRecent = true
-        defer { isLoadingRecent = false }
+        guard services.account.state.isAuthenticated else {
+            localRecentCollections = []
+            return
+        }
+        localIsLoadingRecent = true
+        defer { localIsLoadingRecent = false }
         if let cards = try? await services.subscriptions.recentCollections(limit: 20) {
-            recentCollections = cards
+            localRecentCollections = cards
         }
     }
 
     private func deleteRecentCard(_ card: RecentCollectionCard) async {
+        if let collectionsStore {
+            await collectionsStore.removeCard(card, using: services, uiState: uiState)
+            return
+        }
         do {
             switch card.source {
             case .favoriteFolder(let folder):
@@ -241,7 +248,7 @@ struct LibraryView: View {
                 try await services.subscriptions.cancelSubscription(sub)
                 uiState.showToast("已取消订阅")
             }
-            recentCollections.removeAll { $0.id == card.id }
+            localRecentCollections.removeAll { $0.id == card.id }
         } catch {
             uiState.showToast(AppUIState.errorMessage(for: error, fallback: "操作失败"))
         }

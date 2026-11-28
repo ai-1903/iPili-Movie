@@ -1868,7 +1868,13 @@ struct MemberSpaceView: View {
                 Task { await uiState.refreshUnread(using: services) }
             }
         case .seasonSeriesDetail(let ss):
-            MemberSeasonSeriesDetailView(mid: mid, item: ss, onOpenVideo: onOpenVideoFromSheet)
+            MemberSeasonSeriesDetailView(
+                mid: mid,
+                item: ss,
+                authorName: displayName,
+                authorFaceURL: spaceData?.faceURL ?? BilibiliConstants.normalizedHTTPSURL(from: initialFace),
+                onOpenVideo: onOpenVideoFromSheet
+            )
         case .favoriteFolder(let folder):
             FavoriteFolderDetailView(folder: folder)
         case .subscriptionDetail(let sub):

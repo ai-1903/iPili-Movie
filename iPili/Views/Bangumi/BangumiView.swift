@@ -39,6 +39,7 @@ struct BangumiView: View {
     @State private var recommendedCinema: [PGCSeasonSummary] = []
     @State private var isLoading = true
     @State private var hasError = false
+    @State private var loadedGeneration: Int? = nil
 
     var body: some View {
         NavigationStack {
@@ -77,6 +78,9 @@ struct BangumiView: View {
                 }
             }
             .navigationTitle("番剧")
+            #if os(iOS)
+            .adaptiveRootTitleDisplayMode(compactDefault: .large)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     AccountToolbarButton()
@@ -91,6 +95,9 @@ struct BangumiView: View {
                 }
             }
             .task(id: services.accountGeneration) {
+                if loadedGeneration == services.accountGeneration && !isLoading && !hasError {
+                    return
+                }
                 await loadAll()
             }
         }
@@ -154,6 +161,8 @@ struct BangumiView: View {
 
         if recent.isEmpty && timeline.isEmpty && anime.isEmpty && cinema.isEmpty {
             hasError = true
+        } else {
+            loadedGeneration = services.accountGeneration
         }
     }
 

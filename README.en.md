@@ -5,8 +5,8 @@
     <img width="160" height="160" src="assets/images/logo/logo.png" alt="iPili Video Logo" />
   </picture>
   <h1>iPili 视频 (iPili Video)</h1>
-  <p>A native iOS / iPadOS third-party Bilibili client inspired by <strong>PiliPlus</strong></p>
-  <p>Built purely with <strong>Swift + SwiftUI + Liquid Glass</strong> and Apple native media pipelines for smooth interactions and low power consumption</p>
+  <p>A native third-party Bilibili client for Apple platforms crafted around the <strong>Apple Human Interface Guidelines</strong></p>
+  <p>Built with <strong>Swift + SwiftUI + Liquid Glass + SwiftData</strong> and Apple native rendering pipelines for fluid interactions, a complete viewing experience, and low-power battery efficiency.</p>
 
 [中文](README.md) | English
 
@@ -20,20 +20,27 @@
 
 ## Overview
 
-**iPili 视频** is a native iOS/iPadOS rewrite inspired by [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus).
+**iPili 视频** is a **native Apple-platform rewrite and deep optimization** inspired by the open-source project [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus).
 
-Built from the ground up with **SwiftUI**, **UIKit interop**, and Apple's native frameworks (`AVFoundation`, `AVKit`, `VisionKit`, `CoreAnimation`), it embraces the iOS 26 Liquid Glass design language while delivering rich Bilibili features with low CPU, memory, and battery footprint.
+To eliminate the memory and power overhead of cross-platform frameworks and OpenGL on iOS/iPadOS devices, this project is built with **SwiftUI**, **UIKit interop**, and Apple's native SDKs (`AVFoundation`, `AVKit`, `VisionKit`, `CoreAnimation`, and more). It embraces the Liquid Glass design language on iOS 26 and newer while preserving Bilibili's rich core video and danmaku capabilities.
 
 ## Highlights
 
-- **Native Liquid Glass UI & Adaptive App Icons**: Full iOS 26 Liquid Glass components, native navigation toolbar button groups, and compliant multi-appearance App Icons (Light, Dark, Clear/Tinted, and Accessibility Color Filters).
-- **Hardware-Accelerated Native Playback**: Powered by `AVPlayer` with Picture-in-Picture (PiP), AirPlay, background playback, horizontal swipe scrubbing, and sleep timer.
+- **Native Liquid Glass UI & Adaptive App Icons**: System-level Liquid Glass components, native navigation toolbar button groups, customizable iPadOS sidebar, and multi-appearance App Icons (Light, Dark, Clear/Tinted, and Accessibility Color Filters), strictly designed in line with the Apple Human Interface Guidelines and native Apple-platform conventions.
+- **Hardware-Accelerated Native Playback**: Powered by `AVPlayer` and system hardware decoding with Picture-in-Picture (PiP), background playback, AirPlay, a reusable continuous playback queue, horizontal swipe scrubbing, and a sleep timer.
 - **High-Performance Native Danmaku Engine**: Powered by `TimelineView` + `Canvas` and zero-dependency Protobuf wire decoding, supporting collision-free high-density tracks, VIP colorful gradient danmaku, deterministic instant screen rebuild on toggle, and Bilibili cloud blocklist sync.
+
+> [!IMPORTANT]
+> This application is independently developed by third-party developer iCerya ([GitHub: AI 1903](https://github.com/ai-1903)). It does not represent Apple Inc. and is not software provided by Apple.
 
 ## Supported Platforms
 
-- [x] iPhone (`iOS 26.2+`)
-- [x] iPad (`iPadOS 26.2+`)
+Currently supported platforms and minimum OS requirements:
+
+- [x] iPhone (requires `iOS 26.2` or later)
+- [x] iPhone Duo (requires `iOS 27.0` or later)
+- [x] iPad (requires `iPadOS 26.2` or later)
+- [ ] Mac (requires `macOS 26 Tahoe` or later)
 
 ## Feature Checklist
 
@@ -41,17 +48,20 @@ Checked items reflect features currently wired and verified in this repository.
 
 ### Discovery & Browsing
 
-- [x] Today recommended feed (Web WBI recommendation with popular feed fallback)
-- [x] Official creator verification badges (personal yellow / organization blue) & cover saving via system file exporter (no Photo Library permission required)
+- [x] Today recommended feed (Web WBI recommendation with popular feed fallback) & clipboard video recognition on cold launch or return from background (`b23.tv` / `btv` short links, `bilibili.com` URLs, and BV IDs, pinned at the top with a primary blue "From Clipboard" badge and non-linear blur-scale-fade emergence animation)
+- [x] Native iPadOS `.sidebarAdaptable` sidebar & top tab bar switching (top-left Edit customization, dynamic Large Title switching between top bar and sidebar, collapsible Library and Recently Added groups)
+- [x] Creator Space pages (Home, Dynamics, Videos, Collections/Series, Bangumi, Favorites, Recent Coins/Likes with dynamic cover tinting) & official verification badges (personal yellow / organization blue)
+- [x] Cover saving via system file exporter (no Photo Library permission required)
 - [x] Cloud blocklist management & local keyword/creator filter rules (with folder grouping & two-finger multi-select delete)
 - [ ] Standalone Hot Rankings, Live Hub, and Partition directory tabs
 
 ### Video Player, Danmaku & Subtitles
 
 - [x] Play/pause, ±10s skip, scrubber bar, horizontal swipe seek HUD, playback speed & seamless quality switching
+- [x] Reusable continuous Playback Queue component (one-tap play-all for folders, collections, and Watch Later; Sequential / List Loop / Single Loop / Pause After modes; queue sheet with jump, reorder, shuffle, and remove — ready for future local playlists)
 - [x] Picture-in-Picture (PiP), AirPlay, sleep timer, reload stream, player volume & playback info
 - [x] Smooth portrait panel slide-up animation (16pt gaps, ≤50% height cap for vertical videos, swipe-up-to-hide video when paused)
-- [x] Landscape detail view without dimming overlay, non-linear upward transition, Liquid Glass related video cards & individual root comment glass cards
+- [x] Landscape detail view without dimming overlay, non-linear upward transition, Liquid Glass related video cards, individual root comment glass cards & non-split hierarchical settings Detents on iPadOS
 - [x] Protobuf danmaku decoding (WBI preferred), high-density collision-free tracks, instant toggle rebuild & VIP colorful gradient danmaku
 - [x] Full danmaku settings (smart filter 0–10, type filters, area/opacity/font/fullscreen font/duration/line height, searchable danmaku list & one-tap reset)
 - [x] Danmaku blocklist manager (Keyword / Regex / User segmented tabs + Bilibili cloud sync)
@@ -76,12 +86,12 @@ Checked items reflect features currently wired and verified in this repository.
 
 ### Search, Dynamics, Bangumi, Library & Inbox
 
-- [x] Search hotwords, Today's Trending recommendations (typed icons), live suggestions & local search history (pin/delete)
+- [x] Search hotwords, Today's Trending recommendations (typed icons), live suggestions, local search history (pin/delete) & direct Bilibili URL / BV ID video launch (excluded from search history)
 - [x] Multi-category search (Video, Bangumi, Media/FT, Live, User, Article) with native iOS 26 toolbar Filter & Category/Sort button groups
 - [x] Expandable Search Filter Detent (collapsible Publish Time with custom wheel DatePickers, Duration & Zones)
 - [x] Dynamics feed (All / Video / Bangumi / Article, creator filter, verify badges, full multi-image details, repost/share menu & nested comments/replies)
 - [x] Bangumi/PGC hub (multi-season switching with scroll anchor, 4-tier playback fallback for episodes/trailers, follow tracking)
-- [x] Library (History with swipe Watch Later / Favorite / Delete / App-local Pin, Watch Later, Favorites with edit/delete Detent, Subscriptions, Recent Added, Downloads)
+- [x] Library (iPhone lists with swipe actions; iPadOS adaptive card grids, opaque rounded-rectangle context menus & Hero headers on folder/collection detail pages)
 - [x] Inbox (Direct messages with sending & emotes, structured system/update notification cards, two-finger multi-select read/delete)
 
 ### Account & Settings

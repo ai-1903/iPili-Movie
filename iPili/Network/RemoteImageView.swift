@@ -12,10 +12,10 @@ import UIKit
 actor RemoteImageLoader {
     static let shared = RemoteImageLoader()
 
-    private let cache: NSCache<NSURL, UIImage> = {
+    private nonisolated(unsafe) let cache: NSCache<NSURL, UIImage> = {
         let c = NSCache<NSURL, UIImage>()
-        c.countLimit = 200
-        c.totalCostLimit = 64 * 1024 * 1024
+        c.countLimit = 250
+        c.totalCostLimit = 96 * 1024 * 1024
         return c
     }()
 
@@ -28,6 +28,11 @@ actor RemoteImageLoader {
     }()
 
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+
+    /// NSCache 官方文档保证线程安全；提供同步只读命中查询，避免侧边栏缩放重排时出现 1 帧占位图闪烁。
+    nonisolated func cachedImageSync(for url: URL) -> UIImage? {
+        cache.object(forKey: url as NSURL)
+    }
 
     func cachedImage(for url: URL) -> UIImage? {
         cache.object(forKey: url as NSURL)
@@ -75,9 +80,11 @@ struct BilibiliImage<Placeholder: View>: View {
 
     var body: some View {
         if let url = BilibiliConstants.normalizedHTTPSURL(from: source) {
+            let resolvedImage = (loadedURL == url ? loadedImage : nil)
+                ?? RemoteImageLoader.shared.cachedImageSync(for: url)
             Group {
-                if let loadedImage, loadedURL == url {
-                    Image(uiImage: loadedImage)
+                if let resolvedImage {
+                    Image(uiImage: resolvedImage)
                         .resizable()
                         .scaledToFill()
                 } else {
@@ -85,9 +92,11 @@ struct BilibiliImage<Placeholder: View>: View {
                 }
             }
             .task(id: url) {
-                if let cached = await RemoteImageLoader.shared.cachedImage(for: url) {
-                    loadedImage = cached
-                    loadedURL = url
+                if let cached = RemoteImageLoader.shared.cachedImageSync(for: url) {
+                    if loadedURL != url || loadedImage == nil {
+                        loadedImage = cached
+                        loadedURL = url
+                    }
                     return
                 }
                 let image = await RemoteImageLoader.shared.loadImage(from: url)

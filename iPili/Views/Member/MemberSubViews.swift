@@ -395,6 +395,8 @@ struct MemberSeasonSeriesDetailView: View {
 
     let mid: Int
     let item: SpaceSeasonSeriesItem
+    var authorName: String? = nil
+    var authorFaceURL: URL? = nil
     var onOpenVideo: ((String, String) -> Void)? = nil
 
     @State private var videos: [SpaceArchiveItem] = []
@@ -407,17 +409,15 @@ struct MemberSeasonSeriesDetailView: View {
 
     var body: some View {
         LoadableContent(state: state, retry: { Task { await loadInitial() } }) { list in
-            if list.isEmpty {
+            if DeviceLayoutMode.isPadOrMac {
+                padCardContent(list)
+            } else if list.isEmpty {
                 ContentUnavailableView("暂无视频", systemImage: "film")
             } else {
                 List {
                     ForEach(list) { video in
                         Button {
-                            if let onOpenVideo {
-                                onOpenVideo(video.bvid, video.title)
-                            } else {
-                                playerRouter.open(bvid: video.bvid, title: video.title)
-                            }
+                            openVideo(video, in: list)
                         } label: {
                             MemberVideoListRow(item: video)
                         }
@@ -478,6 +478,119 @@ struct MemberSeasonSeriesDetailView: View {
         .task(id: sortAsc) {
             await loadInitial()
         }
+    }
+
+    private func padCardContent(_ list: [SpaceArchiveItem]) -> some View {
+        let resolvedAuthor = authorName ?? list.first?.authorName
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                CollectionDetailHeaderView(
+                    title: item.name,
+                    coverURL: item.coverURL ?? list.first?.coverURL,
+                    kindLabel: item.isSeason ? "合集" : "系列",
+                    authorName: resolvedAuthor,
+                    authorFaceURL: authorFaceURL,
+                    intro: item.description,
+                    mediaCount: max(item.total, list.count),
+                    canPlay: !list.isEmpty,
+                    onPlayAll: {
+                        playQueue(from: list, startingAt: nil)
+                    }
+                )
+
+                if list.isEmpty {
+                    ContentUnavailableView("暂无视频", systemImage: "film")
+                        .padding(.vertical, 32)
+                } else {
+                    AdaptiveCardGrid(minColumnWidth: 250, maxColumnWidth: 360) {
+                        ForEach(list) { video in
+                            AdaptiveContentCard(
+                                descriptor: AdaptiveCardDescriptor(
+                                    kind: .video,
+                                    title: video.title,
+                                    subtitle: video.authorName ?? resolvedAuthor,
+                                    footnote: "\(Format.count(video.playCount)) 播放 · \(Format.count(video.danmakuCount)) 弹幕",
+                                    coverURL: video.coverURL,
+                                    durationSeconds: video.durationSeconds > 0 ? video.durationSeconds : nil,
+                                    topLeadingBadge: video.badges.first.map {
+                                        .init($0, tint: $0.contains("充电") ? .pink : .accentColor)
+                                    }
+                                ),
+                                onTap: {
+                                    openVideo(video, in: list)
+                                },
+                                contextMenu: {
+                                    if let key = video.videoKey {
+                                        Button("添加到收藏夹", systemImage: "star") {
+                                            uiState.requireLogin(services: services) {
+                                                favoriteTarget = key
+                                            }
+                                        }
+                                        Button("稍后再看", systemImage: "clock.badge.plus") {
+                                            Task { await uiState.addWatchLater(videoKey: key, using: services) }
+                                        }
+                                        Divider()
+                                        ShareLink(
+                                            item: VideoShareHelper.videoURL(bvid: key.bvid),
+                                            subject: Text(video.title)
+                                        ) {
+                                            Label("分享视频", systemImage: "square.and.arrow.up")
+                                        }
+                                        Button("复制视频链接", systemImage: "link") {
+                                            VideoShareHelper.copyToPasteboard(VideoShareHelper.videoURL(bvid: key.bvid).absoluteString)
+                                            uiState.showToast("已复制链接")
+                                        }
+                                    }
+                                    if let cover = video.coverURL {
+                                        Button("保存封面", systemImage: "photo.badge.arrow.down") {
+                                            Task { await uiState.saveCoverImage(urlString: cover.absoluteString, title: video.title) }
+                                        }
+                                    }
+                                }
+                            )
+                            .onAppear {
+                                if video.id == list.last?.id, hasMore, !isLoadingMore {
+                                    Task { await loadMore() }
+                                }
+                            }
+                        }
+                    }
+
+                    if isLoadingMore {
+                        HStack { Spacer(); ProgressView(); Spacer() }
+                            .padding(.vertical, 12)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+        .refreshable { await loadInitial(showLoading: false) }
+    }
+
+    private func openVideo(_ video: SpaceArchiveItem, in list: [SpaceArchiveItem]) {
+        if let onOpenVideo {
+            onOpenVideo(video.bvid, video.title)
+        } else {
+            playQueue(from: list, startingAt: video)
+        }
+    }
+
+    private func playQueue(from list: [SpaceArchiveItem], startingAt target: SpaceArchiveItem?) {
+        let queueItems = list.compactMap { PlaybackQueueItem(archiveItem: $0, fallbackAuthor: authorName) }
+        guard !queueItems.isEmpty else { return }
+        let startIndex: Int
+        if let target, let idx = queueItems.firstIndex(where: { $0.bvid == target.bvid }) {
+            startIndex = idx
+        } else {
+            startIndex = 0
+        }
+        playerRouter.openQueue(
+            title: item.name,
+            source: .seasonSeries(id: item.id, title: item.name),
+            items: queueItems,
+            startIndex: startIndex
+        )
     }
 
     private func loadInitial(showLoading: Bool = true) async {

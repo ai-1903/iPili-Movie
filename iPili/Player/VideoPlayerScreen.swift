@@ -68,6 +68,7 @@ struct VideoPlayerScreen: View {
     @State private var presentedMemberSpace: MemberSpaceRoute? = nil
     @State private var activeSettingsTab: PlayerSettingsTab? = nil
     @State private var isLandscapeSnapshot = false
+    @State private var showQueueSheet = false
 
     // 竖屏暂停上滑隐藏视频状态 & 左右滑动快进/快退 HUD 状态
     @State private var isPortraitVideoDismissed = false
@@ -163,6 +164,23 @@ struct VideoPlayerScreen: View {
             }
             router.completePiPRestoration()
             controller.onPiPStopped = { [weak router] in router?.finishPiP() }
+            controller.onPlaybackEnded = { [weak router, weak controller] in
+                guard let router, let controller else { return }
+                let mode = services?.settings.preferences.playOrder ?? .sequential
+                if !router.queue.isEmpty {
+                    let result = router.advanceQueueOnCompletion(mode: mode)
+                    switch result {
+                    case .play(let nextItem):
+                        showToast("即将播放：\(nextItem.title)")
+                    case .replayCurrent:
+                        controller.restartFromBeginning()
+                    case .pause, .endOfQueue:
+                        break
+                    }
+                } else if mode == .singleLoop {
+                    controller.restartFromBeginning()
+                }
+            }
         }
         .onDisappear {
             controller.historyRecorder.flush(.leaving)
@@ -222,6 +240,7 @@ struct VideoPlayerScreen: View {
                 DownloadQualitySheet(
                     key: PlaybackKey(video: VideoKey(video), cid: currentCID),
                     title: video.title,
+                    coverURL: BilibiliConstants.normalizedHTTPSURL(from: video.pic),
                     services: services
                 ) { message in
                     showToast(message)
@@ -267,6 +286,19 @@ struct VideoPlayerScreen: View {
                 sleepTimerRemainingSeconds: sleepTimerRemainingSeconds,
                 onToast: { msg in
                     showToast(msg)
+                }
+            )
+        }
+        .sheet(isPresented: $showQueueSheet) {
+            PlaybackQueueSheetView(
+                queue: router.queue,
+                orderMode: Binding(
+                    get: { services?.settings.preferences.playOrder ?? .sequential },
+                    set: { services?.settings.preferences.playOrder = $0 }
+                ),
+                onSelectItem: { item in
+                    router.playQueueItem(item)
+                    showQueueSheet = false
                 }
             )
         }
@@ -917,7 +949,35 @@ struct VideoPlayerScreen: View {
     }
 
     private var landscapeBottomTrailingControls: some View {
-        HStack(spacing: 16) {
+        let playOrder = services?.settings.preferences.playOrder ?? .sequential
+        return HStack(spacing: 16) {
+            if !router.queue.isEmpty {
+                Button {
+                    showQueueSheet = true
+                } label: {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("播放队列")
+                .accessibilityIdentifier("player.queue")
+
+                if router.queue.canStepNext(for: playOrder) {
+                    Button {
+                        if let next = router.playNextInQueue(mode: playOrder) {
+                            showToast("已切换：\(next.title)")
+                        }
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                    }
+                    .accessibilityLabel("下一条")
+                }
+            }
+
             qualityMenu {
                 Image(systemName: "sparkles.tv")
                     .font(.system(size: 19, weight: .medium))
@@ -966,7 +1026,38 @@ struct VideoPlayerScreen: View {
 
     @ViewBuilder
     private func moreMenuButton(asIconOnly: Bool, isLandscape: Bool) -> some View {
+        let playOrder = services?.settings.preferences.playOrder ?? .sequential
         Menu {
+            if !router.queue.isEmpty {
+                Button {
+                    showQueueSheet = true
+                } label: {
+                    Label(
+                        "播放队列（\(min(router.queue.currentIndex + 1, router.queue.count))/\(router.queue.count)）",
+                        systemImage: "list.bullet.rectangle"
+                    )
+                }
+                if router.queue.canStepPrevious(for: playOrder) {
+                    Button {
+                        if let prev = router.playPreviousInQueue(mode: playOrder) {
+                            showToast("已切换：\(prev.title)")
+                        }
+                    } label: {
+                        Label("上一条", systemImage: "backward.end")
+                    }
+                }
+                if router.queue.canStepNext(for: playOrder) {
+                    Button {
+                        if let next = router.playNextInQueue(mode: playOrder) {
+                            showToast("已切换：\(next.title)")
+                        }
+                    } label: {
+                        Label("下一条", systemImage: "forward.end")
+                    }
+                }
+                Divider()
+            }
+
             // 横屏视频在竖屏状态下，右下角省略号菜单提供「全屏」按钮强制横屏观看
             if !isLandscape && !isVerticalVideo {
                 Button {
@@ -2029,6 +2120,7 @@ private struct DownloadQualitySheet: View {
     @Environment(\.dismiss) private var dismiss
     let key: PlaybackKey
     let title: String
+    var coverURL: URL? = nil
     let services: AppServices
     let onEnqueued: (String) -> Void
 
@@ -2098,7 +2190,7 @@ private struct DownloadQualitySheet: View {
         isEnqueuing = true
         defer { isEnqueuing = false }
         do {
-            _ = try await services.downloads.enqueue(key, option: option, title: title)
+            _ = try await services.downloads.enqueue(key, option: option, title: title, coverURL: coverURL)
             onEnqueued("已加入离线下载（\(option.title)）")
             dismiss()
         } catch {

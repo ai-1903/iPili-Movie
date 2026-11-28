@@ -54,6 +54,7 @@ struct DynamicsView: View {
     @State private var nextCursor: DynamicsCursor?
     @State private var isLoadingMore = false
     @State private var state: LoadState<[DynamicPost]> = .loading
+    @State private var loadedKey: String? = nil
 
     @State private var showFilterSheet = false
     @State private var selectedPostForDetail: DynamicPost?
@@ -202,6 +203,8 @@ struct DynamicsView: View {
                                                 .padding(.vertical, 16)
                                         }
                                     }
+                                    .frame(maxWidth: DeviceLayoutMode.isPadOrMac ? 740 : .infinity)
+                                    .frame(maxWidth: .infinity)
                                 }
                                 .refreshable { await loadInitial(showLoading: false) }
                             }
@@ -211,7 +214,7 @@ struct DynamicsView: View {
             }
             .navigationTitle("动态")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .adaptiveRootTitleDisplayMode(compactDefault: .inline)
             #endif
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -255,6 +258,7 @@ struct DynamicsView: View {
             #endif
             .task(id: reloadKey) {
                 guard services.account.state.isAuthenticated else { return }
+                if loadedKey == reloadKey, case .loaded = state { return }
                 await loadInitial()
             }
         }
@@ -265,12 +269,13 @@ struct DynamicsView: View {
             state = .failed
             return
         }
-        if showLoading { state = .loading }
+        if showLoading && (posts.isEmpty || loadedKey != reloadKey) { state = .loading }
         nextCursor = nil
         do {
             let page = try await dynamics.page(effectiveFeed, after: nil)
             posts = page.items
             nextCursor = page.next
+            loadedKey = reloadKey
             state = .loaded(posts)
         } catch {
             if case .loaded = state {
@@ -583,7 +588,7 @@ struct DynamicXPostRow: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: cols)
         let cellHeight: CGFloat = cols == 1 ? 210 : (cols == 2 ? 136 : 98)
         return LazyVGrid(columns: columns, spacing: 6) {
-            ForEach(Array(urls.prefix(9).enumerated()), id: \.offset) { idx, url in
+            ForEach(Array(urls.prefix(9).enumerated()), id: \.element.absoluteString) { idx, url in
                 Button {
                     onTapImages?(urls, idx)
                 } label: {

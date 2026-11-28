@@ -49,6 +49,7 @@ final class PlayerController: NSObject {
     @ObservationIgnored var onManualPiPStarted: (() -> Void)?
     @ObservationIgnored var onPiPStopped: (() -> Void)?
     @ObservationIgnored var onRestorePiP: ((@escaping @Sendable (Bool) -> Void) -> Void)?
+    @ObservationIgnored var onPlaybackEnded: (() -> Void)?
     @ObservationIgnored private var manualPiPRequested = false
     @ObservationIgnored private var pipAvailability: NSKeyValueObservation?
     @ObservationIgnored private var pipController: AVPictureInPictureController?
@@ -205,7 +206,11 @@ final class PlayerController: NSObject {
         player.replaceCurrentItem(with: item)
         endCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.historyRecorder.flush(.completed) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.historyRecorder.flush(.completed)
+                self.onPlaybackEnded?()
+            }
 
         statusCancellable = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)

@@ -82,6 +82,15 @@ nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
     let mediaCount: Int
     let mtime: Date?
     let ctime: Date?
+    let upperMid: Int?
+    let upperName: String?
+    let upperFaceURL: URL?
+    let attr: Int
+
+    /// 参考 PiliPlus `BiliUtils.isDefaultFav(attr)`：`(attr >> 1) & 1 == 0` 表示默认收藏夹（不可删除）。
+    var isDefaultFolder: Bool {
+        attr >= 0 && ((attr >> 1) & 1) == 0
+    }
 
     init(
         id: Int,
@@ -92,7 +101,11 @@ nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
         coverURL: URL? = nil,
         mediaCount: Int = 0,
         mtime: Date? = nil,
-        ctime: Date? = nil
+        ctime: Date? = nil,
+        upperMid: Int? = nil,
+        upperName: String? = nil,
+        upperFaceURL: URL? = nil,
+        attr: Int = -1
     ) {
         self.id = id
         self.title = title
@@ -103,7 +116,25 @@ nonisolated struct FavoriteFolder: Identifiable, Hashable, Sendable {
         self.mediaCount = mediaCount
         self.mtime = mtime
         self.ctime = ctime
+        self.upperMid = upperMid
+        self.upperName = upperName
+        self.upperFaceURL = upperFaceURL
+        self.attr = attr
     }
+}
+
+/// 收藏夹 / 订阅合集详情页顶部头部元数据（由 B 站 `data["info"]` 解析）。
+nonisolated struct CollectionHeaderInfo: Hashable, Sendable {
+    let title: String
+    let coverURL: URL?
+    let intro: String
+    let upperMid: Int?
+    let upperName: String?
+    let upperFaceURL: URL?
+    let mediaCount: Int
+    let viewCount: Int?
+    let isPrivate: Bool?
+    let kindLabel: String
 }
 
 nonisolated struct FavoritesCursor: Sendable {
@@ -153,6 +184,38 @@ nonisolated struct SubscriptionItem: Identifiable, Hashable, Sendable {
     let kind: Kind
     let mtime: Date?
     let ctime: Date?
+    let intro: String
+    let upperMid: Int?
+    let upperFaceURL: URL?
+    let viewCount: Int?
+
+    init(
+        id: Int,
+        title: String,
+        coverURL: URL? = nil,
+        upperName: String? = nil,
+        mediaCount: Int = 0,
+        kind: Kind = .other,
+        mtime: Date? = nil,
+        ctime: Date? = nil,
+        intro: String = "",
+        upperMid: Int? = nil,
+        upperFaceURL: URL? = nil,
+        viewCount: Int? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.coverURL = coverURL
+        self.upperName = upperName
+        self.mediaCount = mediaCount
+        self.kind = kind
+        self.mtime = mtime
+        self.ctime = ctime
+        self.intro = intro
+        self.upperMid = upperMid
+        self.upperFaceURL = upperFaceURL
+        self.viewCount = viewCount
+    }
 }
 
 nonisolated struct RecentCollectionCard: Identifiable, Hashable, Sendable {
@@ -178,16 +241,39 @@ nonisolated protocol InteractionAPI: Sendable {
     func folders(for video: VideoKey) async throws -> [FavoriteFolder]
     func favoriteFolders() async throws -> [FavoriteFolder]
     func favorites(in folderID: Int, keyword: String, after: FavoritesCursor?) async throws -> CursorPage<FavoriteVideo, FavoritesCursor>
+    func favoriteFolderDetail(folderID: Int, keyword: String, after: FavoritesCursor?) async throws -> (info: CollectionHeaderInfo?, page: CursorPage<FavoriteVideo, FavoritesCursor>)
     func updateFavorites(for video: VideoKey, add: Set<Int>, remove: Set<Int>) async throws -> VideoRelation
     func editFavoriteFolder(id: Int, title: String, intro: String, isPrivate: Bool) async throws
     func deleteFavoriteFolder(id: Int) async throws
 }
 
+extension InteractionAPI {
+    nonisolated func favoriteFolderDetail(
+        folderID: Int,
+        keyword: String,
+        after: FavoritesCursor?
+    ) async throws -> (info: CollectionHeaderInfo?, page: CursorPage<FavoriteVideo, FavoritesCursor>) {
+        let page = try await favorites(in: folderID, keyword: keyword, after: after)
+        return (nil, page)
+    }
+}
+
 nonisolated protocol SubscriptionAPI: Sendable {
     func subscriptions(after: SubscriptionCursor?) async throws -> CursorPage<SubscriptionItem, SubscriptionCursor>
     func subscriptionVideos(for item: SubscriptionItem, page: Int) async throws -> (items: [FavoriteVideo], hasMore: Bool)
+    func subscriptionDetail(for item: SubscriptionItem, page: Int) async throws -> (info: CollectionHeaderInfo?, items: [FavoriteVideo], hasMore: Bool)
     func cancelSubscription(_ item: SubscriptionItem) async throws
     func recentCollections(limit: Int) async throws -> [RecentCollectionCard]
+}
+
+extension SubscriptionAPI {
+    nonisolated func subscriptionDetail(
+        for item: SubscriptionItem,
+        page: Int
+    ) async throws -> (info: CollectionHeaderInfo?, items: [FavoriteVideo], hasMore: Bool) {
+        let result = try await subscriptionVideos(for: item, page: page)
+        return (nil, result.items, result.hasMore)
+    }
 }
 
 nonisolated struct WatchLaterCursor: Sendable { fileprivate let page: Int }
@@ -464,21 +550,53 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
 
     private static func parseFavoriteFolder(_ row: BiliJSON) -> FavoriteFolder? {
         guard let id = row["id"].int else { return nil }
-        let attr = row["attr"].int ?? 0
+        let attr = row["attr"].int ?? -1
+        let upper = row["upper"]
         return FavoriteFolder(
             id: id,
             title: row["title"].text ?? "",
             intro: row["intro"].text ?? "",
-            isPrivate: (attr & 1) == 1,
+            isPrivate: attr >= 0 ? ((attr & 1) == 1) : false,
             containsVideo: row["fav_state"].flag ?? false,
             coverURL: row["cover"].mediaURL,
             mediaCount: row["media_count"].int ?? 0,
             mtime: row["mtime"].epoch,
-            ctime: row["ctime"].epoch
+            ctime: row["ctime"].epoch,
+            upperMid: upper["mid"].int ?? row["mid"].int,
+            upperName: upper["name"].text,
+            upperFaceURL: upper["face"].mediaURL,
+            attr: attr
+        )
+    }
+
+    private static func parseCollectionInfo(_ info: BiliJSON, kindLabel: String) -> CollectionHeaderInfo? {
+        guard let title = info["title"].text, !title.isEmpty else { return nil }
+        let upper = info["upper"]
+        let attr = info["attr"].int
+        let isPrivate = attr.map { ($0 & 1) == 1 }
+        return CollectionHeaderInfo(
+            title: title,
+            coverURL: info["cover"].mediaURL,
+            intro: info["intro"].text ?? "",
+            upperMid: upper["mid"].int ?? info["mid"].int,
+            upperName: upper["name"].text,
+            upperFaceURL: upper["face"].mediaURL,
+            mediaCount: info["media_count"].int ?? 0,
+            viewCount: info["view_count"].int ?? info["cnt_info"]["play"].int,
+            isPrivate: isPrivate,
+            kindLabel: kindLabel
         )
     }
 
     func favorites(in folderID: Int, keyword: String = "", after cursor: FavoritesCursor?) async throws -> CursorPage<FavoriteVideo, FavoritesCursor> {
+        try await favoriteFolderDetail(folderID: folderID, keyword: keyword, after: cursor).page
+    }
+
+    func favoriteFolderDetail(
+        folderID: Int,
+        keyword: String = "",
+        after cursor: FavoritesCursor?
+    ) async throws -> (info: CollectionHeaderInfo?, page: CursorPage<FavoriteVideo, FavoritesCursor>) {
         guard folderID > 0, cursor == nil || cursor?.folderID == folderID else { throw ServiceError.invalidInput }
         let page = cursor?.page ?? 1
         let data = try await api.request("/x/v3/fav/resource/list", query: [
@@ -486,6 +604,7 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             "keyword": keyword, "order": "mtime",
             "type": "0", "tid": "0", "platform": "web"
         ])
+        let info = Self.parseCollectionInfo(data["info"], kindLabel: "收藏夹")
         let rows = data["medias"].items ?? []
         let items = rows.compactMap { row -> FavoriteVideo? in
             guard let id = row["id"].int else { return nil }
@@ -503,7 +622,7 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         }
         let next = !rows.isEmpty && data["has_more"].flag == true
             ? FavoritesCursor(folderID: folderID, page: page + 1) : nil
-        return CursorPage(items: items, next: next)
+        return (info, CursorPage(items: items, next: next))
     }
 
     func updateFavorites(for video: VideoKey, add: Set<Int>, remove: Set<Int>) async throws -> VideoRelation {
@@ -550,15 +669,20 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         let rows = data["list"].items ?? []
         let items = rows.compactMap { row -> SubscriptionItem? in
             guard let id = row["id"].int else { return nil }
+            let upper = row["upper"]
             return SubscriptionItem(
                 id: id,
                 title: row["title"].text ?? "",
                 coverURL: row["cover"].mediaURL,
-                upperName: row["upper"]["name"].text,
+                upperName: upper["name"].text,
                 mediaCount: row["media_count"].int ?? 0,
                 kind: SubscriptionItem.Kind(raw: row["type"].int),
                 mtime: row["mtime"].epoch,
-                ctime: row["ctime"].epoch
+                ctime: row["ctime"].epoch,
+                intro: row["intro"].text ?? "",
+                upperMid: upper["mid"].int ?? row["mid"].int,
+                upperFaceURL: upper["face"].mediaURL,
+                viewCount: row["view_count"].int ?? row["cnt_info"]["play"].int
             )
         }
         let hasMore = data["has_more"].flag == true && !rows.isEmpty
@@ -566,16 +690,25 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
     }
 
     func subscriptionVideos(for item: SubscriptionItem, page: Int) async throws -> (items: [FavoriteVideo], hasMore: Bool) {
+        let detail = try await subscriptionDetail(for: item, page: page)
+        return (detail.items, detail.hasMore)
+    }
+
+    func subscriptionDetail(
+        for item: SubscriptionItem,
+        page: Int
+    ) async throws -> (info: CollectionHeaderInfo?, items: [FavoriteVideo], hasMore: Bool) {
         if item.kind == .folder {
             let cursor = page > 1 ? FavoritesCursor(folderID: item.id, page: page) : nil
-            let result = try await favorites(in: item.id, keyword: "", after: cursor)
-            return (result.items, result.next != nil)
+            let result = try await favoriteFolderDetail(folderID: item.id, keyword: "", after: cursor)
+            return (result.info, result.page.items, result.page.next != nil)
         }
         let data = try await api.request("/x/space/fav/season/list", query: [
             "season_id": String(item.id),
             "pn": String(max(1, page)),
             "ps": "20",
         ])
+        let info = Self.parseCollectionInfo(data["info"], kindLabel: item.kind.label)
         let rows = data["medias"].items ?? []
         let videos = rows.compactMap { row -> FavoriteVideo? in
             guard let id = row["id"].int else { return nil }
@@ -592,7 +725,7 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         }
         let total = data["info"]["media_count"].int ?? 0
         let hasMore = !rows.isEmpty && (total > 0 ? page * 20 < total : rows.count == 20)
-        return (videos, hasMore)
+        return (info, videos, hasMore)
     }
 
     func cancelSubscription(_ item: SubscriptionItem) async throws {

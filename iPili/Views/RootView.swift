@@ -2,75 +2,60 @@
 //  RootView.swift
 //  iPili
 //
-//  主导航：系统 TabView；搜索使用 Tab(role: .search) 与其余入口隔离，并挂载 searchable。
-//  点击任意视频通过 PlayerRouter 立即进入全屏播放器（支持多层级路径返回）。
+//  主导航：
+//  - iPhone 端严格保留原有 5-Tab 底部导航栏与资料库现状；
+//  - iPadOS / macOS 端启用 `.tabViewStyle(.sidebarAdaptable)` + `.tabViewCustomization`，
+//    侧边栏对齐 Apple Music（左上角编辑按钮，自上而下：搜索、Today、动态、番剧、
+//    【资料库：浏览记录、稍后再看、收藏、订阅列表、已下载】、【最近添加】）；
+//  - 搜索框支持直接识别 B 站链接 / b23.tv / btv 短链 / BV 号并直达播放器（不计入搜索历史）；
+//  - 监听 scenePhase：仅冷启动或真正从后台恢复至 Today 时触发一次剪贴板视频探测。
 //
 
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 跨平台统一的主导航 Tab 标识（iPadOS 与未来 macOS 共享）。
+enum AppTab: Hashable {
+    case search
+    case today
+    case dynamics
+    case bangumi
+    case libraryOverview
+    case history
+    case watchLater
+    case favorites
+    case subscriptions
+    case downloads
+    case recentCollection(String)
+}
+
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
 
+    @AppStorage("ipili.tabView.customization.v8") private var tabCustomization = TabViewCustomization()
+
+    @State private var selectedTab: AppTab = .today
     @State private var searchText = ""
     @State private var submittedQuery = ""
     @State private var playerRouter = PlayerRouter()
     @State private var searchHistory = SearchHistoryStore()
+    @State private var collectionsStore = LibraryCollectionsStore()
+    @State private var clipboardMonitor = ClipboardVideoMonitor()
+    @State private var sidebarState = SidebarPresentationState()
+    @State private var editingSidebarFolder: FavoriteFolder?
 
     var body: some View {
         @Bindable var bindableUIState = uiState
 
         ZStack {
-            TabView {
-                Tab("Today", systemImage: "text.rectangle.page") {
-                    HomeView()
-                }
-                Tab("动态", systemImage: "bubble.left.and.bubble.right") {
-                    DynamicsView()
-                }
-                Tab("番剧", systemImage: "movieclapper") {
-                    BangumiView()
-                }
-                Tab("资料库", systemImage: "rectangle.stack") {
-                    LibraryView()
-                }
-                Tab("搜索", systemImage: "magnifyingglass", role: .search) {
-                    NavigationStack {
-                        SearchView(
-                            draftQuery: searchText,
-                            submittedQuery: submittedQuery,
-                            historyStore: searchHistory,
-                            onSelectHistory: { keyword in
-                                KeyboardHelper.dismiss()
-                                searchText = keyword
-                                submittedQuery = keyword
-                                searchHistory.record(keyword)
-                            }
-                        )
-                        .navigationTitle("搜索")
-                    }
-                    .searchable(text: $searchText, prompt: "搜索视频或 UP 主")
-                    .onSubmit(of: .search) {
-                        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        submittedQuery = trimmed
-                        KeyboardHelper.dismiss()
-                        if !trimmed.isEmpty {
-                            searchHistory.record(trimmed)
-                        }
-                    }
-                    .onChange(of: searchText) { _, newValue in
-                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if trimmed.isEmpty {
-                            submittedQuery = ""
-                        } else if !submittedQuery.isEmpty && trimmed != submittedQuery {
-                            submittedQuery = ""
-                        }
-                    }
-                }
+            if DeviceLayoutMode.isPadOrMac {
+                adaptableSidebarTabView
+            } else {
+                compactPhoneTabView
             }
-            // 选中搜索 Tab 即激活搜索，搜索在底部栏区域交互。
-            .tabViewSearchActivation(.searchTabSelection)
 
             if let toast = uiState.toastMessage {
                 VStack {
@@ -89,11 +74,29 @@ struct RootView: View {
             }
         }
         .environment(playerRouter)
+        .environment(collectionsStore)
+        .environment(clipboardMonitor)
+        .environment(sidebarState)
+        .task(id: services.accountGeneration) {
+            await collectionsStore.loadIfNeeded(using: services)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            clipboardMonitor.handleScenePhaseChange(
+                newPhase,
+                isCurrentlyOnToday: selectedTab == .today && !playerRouter.isPresented,
+                repository: repository
+            )
+        }
         .sheet(isPresented: $bindableUIState.isAccountSheetPresented, onDismiss: {
             uiState.handleAccountSheetDismissed()
         }) {
             AccountSheetContainer()
                 .environment(playerRouter)
+        }
+        .sheet(item: $editingSidebarFolder) { folder in
+            FavoriteFolderEditorSheet(folder: folder) {
+                Task { await collectionsStore.refresh(using: services) }
+            }
         }
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
             VideoPlayerScreen(router: playerRouter)
@@ -122,6 +125,254 @@ struct RootView: View {
             }
             uiState.pendingImageExport = nil
         }
+    }
+
+    // MARK: - iPadOS / macOS 可切换侧边栏主导航（对齐 Apple Music 图 1）
+
+    private var adaptableSidebarTabView: some View {
+        TabView(selection: $selectedTab) {
+            // 侧边栏首位为搜索，顶栏末尾固定显示放大镜图标；搜索 / Today / 番剧均不可从 Tab 移除（对齐 Apple Music）
+            Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                searchTabContent
+            }
+            .customizationBehavior(.disabled, for: .sidebar, .tabBar)
+
+            Tab("Today", systemImage: "text.rectangle.page", value: AppTab.today) {
+                HomeView()
+            }
+            .customizationBehavior(.disabled, for: .sidebar, .tabBar)
+
+            Tab("动态", systemImage: "bubble.left.and.bubble.right", value: AppTab.dynamics) {
+                DynamicsView()
+            }
+            .customizationID("tab.dynamics")
+
+            Tab("番剧", systemImage: "movieclapper", value: AppTab.bangumi) {
+                BangumiView()
+            }
+            .customizationBehavior(.disabled, for: .sidebar, .tabBar)
+
+            TabSection("资料库") {
+                Tab("浏览记录", systemImage: "clock", value: AppTab.history) {
+                    sidebarLibraryTabHost { HistoryListView() }
+                }
+                .customizationID("tab.library.history")
+                .defaultVisibility(.hidden, for: .tabBar)
+
+                Tab("稍后再看", systemImage: "clock.badge", value: AppTab.watchLater) {
+                    sidebarLibraryTabHost { WatchLaterListView() }
+                }
+                .customizationID("tab.library.watchLater")
+                .defaultVisibility(.hidden, for: .tabBar)
+
+                Tab("收藏", systemImage: "star", value: AppTab.favorites) {
+                    sidebarLibraryTabHost { FavoritesListView() }
+                }
+                .customizationID("tab.library.favorites")
+                .defaultVisibility(.hidden, for: .tabBar)
+
+                Tab("订阅列表", systemImage: "rectangle.stack", value: AppTab.subscriptions) {
+                    sidebarLibraryTabHost { SubscriptionsListView() }
+                }
+                .customizationID("tab.library.subscriptions")
+                .defaultVisibility(.hidden, for: .tabBar)
+
+                Tab("已下载", systemImage: "arrow.down.circle", value: AppTab.downloads) {
+                    sidebarLibraryTabHost { DownloadsListView() }
+                }
+                .customizationID("tab.library.downloads")
+                .defaultVisibility(.hidden, for: .tabBar)
+            }
+            .customizationID("section.library")
+            .defaultVisibility(.hidden, for: .tabBar)
+
+            TabSection("最近添加") {
+                if collectionsStore.recentCollections.isEmpty {
+                    Tab(
+                        services.account.state.isAuthenticated ? "暂无最近添加" : "登录查看最近添加",
+                        systemImage: services.account.state.isAuthenticated ? "tray" : "person.crop.circle",
+                        value: AppTab.libraryOverview
+                    ) {
+                        LibraryView()
+                    }
+                    .customizationID("tab.recent.placeholder")
+                    .defaultVisibility(.hidden, for: .tabBar)
+                } else {
+                    ForEach(collectionsStore.recentCollections) { card in
+                        Tab(
+                            card.title,
+                            systemImage: sidebarSymbol(for: card),
+                            value: AppTab.recentCollection(card.id)
+                        ) {
+                            NavigationStack {
+                                recentCollectionDestination(card)
+                                    .toolbar {
+                                        ToolbarItem(placement: .topBarTrailing) {
+                                            AccountToolbarButton()
+                                        }
+                                    }
+                                    .libraryNavigationDestinations()
+                            }
+                        }
+                        .defaultVisibility(.hidden, for: .tabBar)
+                        .contextMenu {
+                            switch card.source {
+                            case .favoriteFolder(let folder):
+                                Button("编辑收藏夹", systemImage: "pencil") {
+                                    editingSidebarFolder = folder
+                                }
+                                if !folder.isDefaultFolder {
+                                    Button("删除收藏夹", systemImage: "trash", role: .destructive) {
+                                        Task {
+                                            await collectionsStore.removeCard(card, using: services, uiState: uiState)
+                                            if selectedTab == .recentCollection(card.id) {
+                                                selectedTab = .favorites
+                                            }
+                                        }
+                                    }
+                                }
+                            case .subscription:
+                                Button("取消订阅", systemImage: "trash", role: .destructive) {
+                                    Task {
+                                        await collectionsStore.removeCard(card, using: services, uiState: uiState)
+                                        if selectedTab == .recentCollection(card.id) {
+                                            selectedTab = .subscriptions
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .customizationID("section.recent")
+            .defaultVisibility(.hidden, for: .tabBar)
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .tabViewCustomization($tabCustomization)
+        #if os(iOS)
+        .tabViewSearchActivation(.searchTabSelection)
+        #endif
+    }
+
+    // MARK: - iPhone 端原样保留 5-Tab 底部导航栏（禁止改动 iPhone 资料库现状）
+
+    private var compactPhoneTabView: some View {
+        TabView(selection: $selectedTab) {
+            Tab("Today", systemImage: "text.rectangle.page", value: AppTab.today) {
+                HomeView()
+            }
+            Tab("动态", systemImage: "bubble.left.and.bubble.right", value: AppTab.dynamics) {
+                DynamicsView()
+            }
+            Tab("番剧", systemImage: "movieclapper", value: AppTab.bangumi) {
+                BangumiView()
+            }
+            Tab("资料库", systemImage: "rectangle.stack", value: AppTab.libraryOverview) {
+                LibraryView()
+            }
+            Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                searchTabContent
+            }
+        }
+        #if os(iOS)
+        .tabViewSearchActivation(.searchTabSelection)
+        #endif
+    }
+
+    // MARK: - 共享搜索 Tab 内容（支持 B 站链接 / BV 号直达且不记入搜索历史）
+
+    private var searchTabContent: some View {
+        NavigationStack {
+            SearchView(
+                draftQuery: searchText,
+                submittedQuery: submittedQuery,
+                historyStore: searchHistory,
+                onSelectHistory: { keyword in
+                    KeyboardHelper.dismiss()
+                    if BilibiliLinkParser.parse(keyword) != .none {
+                        Task { await openDirectVideoFromSearch(keyword) }
+                    } else {
+                        searchText = keyword
+                        submittedQuery = keyword
+                        searchHistory.record(keyword)
+                    }
+                }
+            )
+            .navigationTitle("搜索")
+            #if os(iOS)
+            .adaptiveRootTitleDisplayMode(compactDefault: .large)
+            #endif
+            .searchable(text: $searchText, prompt: "搜索视频、UP 主或输入 BV/链接")
+            .onSubmit(of: .search) {
+                let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                KeyboardHelper.dismiss()
+                guard !trimmed.isEmpty else { return }
+
+                // 自动识别 B 站链接 / 短链 / BV 号：直达对应视频且不计入搜索历史
+                if BilibiliLinkParser.parse(trimmed) != .none {
+                    Task { await openDirectVideoFromSearch(trimmed) }
+                    return
+                }
+
+                submittedQuery = trimmed
+                searchHistory.record(trimmed)
+            }
+            .onChange(of: searchText) { _, newValue in
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    submittedQuery = ""
+                } else if !submittedQuery.isEmpty && trimmed != submittedQuery {
+                    submittedQuery = ""
+                }
+            }
+        }
+    }
+
+    // MARK: - 侧边栏辅助视图与直达链接打开
+
+    private func sidebarLibraryTabHost<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        AccountToolbarButton()
+                    }
+                }
+                .libraryNavigationDestinations()
+        }
+    }
+
+    @ViewBuilder
+    private func recentCollectionDestination(_ card: RecentCollectionCard) -> some View {
+        switch card.source {
+        case .favoriteFolder(let folder):
+            FavoriteFolderDetailView(folder: folder)
+        case .subscription(let sub):
+            SubscriptionDetailView(item: sub)
+        }
+    }
+
+    private func sidebarSymbol(for card: RecentCollectionCard) -> String {
+        switch card.source {
+        case .favoriteFolder:
+            return "star.square.on.square"
+        case .subscription(let sub):
+            return sub.kind == .season ? "rectangle.stack.fill" : "folder.fill"
+        }
+    }
+
+    private func openDirectVideoFromSearch(_ rawInput: String) async {
+        submittedQuery = ""
+        let parsed = BilibiliLinkParser.parse(rawInput)
+        if case .shortURL = parsed {
+            uiState.showToast("正在解析视频链接…")
+        }
+        guard let bvid = await BilibiliLinkParser.resolveBVID(from: rawInput) else {
+            uiState.showToast("未能识别该链接中的视频")
+            return
+        }
+        playerRouter.open(bvid: bvid, title: bvid)
     }
 }
 

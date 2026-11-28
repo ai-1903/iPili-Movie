@@ -29,6 +29,9 @@ final class PlayerRouter {
     /// 播放层级栈；非空时展示播放器，最后一个为当前视频。
     var stack: [VideoHistoryEntry] = []
 
+    /// 通用连播队列：可供收藏夹、合集、订阅列表、稍后再看以及未来本地播放列表共享。
+    let queue = PlaybackQueue()
+
     @ObservationIgnored private var replyVideos: [String: Task<Video, Error>] = [:]
 
     func replyVideo(bvid: String, repository: any VideoRepository) async throws -> Video {
@@ -103,14 +106,17 @@ final class PlayerRouter {
     }
 
     func open(_ video: Video) {
+        queue.clear()
         stack = [VideoHistoryEntry(bvid: video.bvid, title: video.title)]
     }
 
     func open(bvid: String, title: String) {
+        queue.clear()
         stack = [VideoHistoryEntry(bvid: bvid, title: title)]
     }
 
     func openPGC(seasonID: Int?, episodeID: Int, title: String, season: PGCSeason? = nil) {
+        queue.clear()
         stack = [
             VideoHistoryEntry(
                 bvid: "ep:\(episodeID)",
@@ -122,12 +128,76 @@ final class PlayerRouter {
 
     func open(_ entry: HistoryEntry) {
         guard let key = entry.playbackKey else { return }
+        queue.clear()
         stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
                                    resume: key, resumeSeconds: entry.resumeSeconds)]
     }
 
     func openLocalDownload(title: String, bvid: String, url: URL) {
+        queue.clear()
         stack = [VideoHistoryEntry(bvid: bvid, title: title, localFileURL: url)]
+    }
+
+    /// 打开通用连播队列并从指定索引开始播放。
+    func openQueue(
+        title: String? = nil,
+        source: PlaybackQueueSource,
+        items: [PlaybackQueueItem],
+        startIndex: Int = 0
+    ) {
+        guard !items.isEmpty else { return }
+        queue.replace(title: title, source: source, items: items, startIndex: startIndex)
+        guard let current = queue.currentItem else { return }
+        stack = [Self.makeHistoryEntry(from: current)]
+    }
+
+    /// 跳转到当前队列中的指定条目。
+    func playQueueItem(_ item: PlaybackQueueItem) {
+        guard let target = queue.select(id: item.id) else { return }
+        replaceCurrentWithQueueItem(target)
+    }
+
+    /// 自然播完当前条目后按顺序模式推进连播队列。
+    @discardableResult
+    func advanceQueueOnCompletion(mode: PlaybackOrderMode) -> PlaybackQueueAdvanceResult {
+        let result = queue.advanceAfterCompletion(mode: mode)
+        if case .play(let nextItem) = result {
+            replaceCurrentWithQueueItem(nextItem)
+        }
+        return result
+    }
+
+    /// 手动切换队列下一条。
+    @discardableResult
+    func playNextInQueue(mode: PlaybackOrderMode) -> PlaybackQueueItem? {
+        guard let nextItem = queue.stepNext(mode: mode) else { return nil }
+        replaceCurrentWithQueueItem(nextItem)
+        return nextItem
+    }
+
+    /// 手动切换队列上一条。
+    @discardableResult
+    func playPreviousInQueue(mode: PlaybackOrderMode) -> PlaybackQueueItem? {
+        guard let prevItem = queue.stepPrevious(mode: mode) else { return nil }
+        replaceCurrentWithQueueItem(prevItem)
+        return prevItem
+    }
+
+    private func replaceCurrentWithQueueItem(_ item: PlaybackQueueItem) {
+        let entry = Self.makeHistoryEntry(from: item)
+        if stack.isEmpty {
+            stack = [entry]
+        } else {
+            stack[stack.count - 1] = entry
+        }
+    }
+
+    private static func makeHistoryEntry(from item: PlaybackQueueItem) -> VideoHistoryEntry {
+        VideoHistoryEntry(
+            bvid: item.bvid,
+            title: item.title,
+            localFileURL: item.localFileURL
+        )
     }
 
     func push(_ video: Video) {
@@ -142,6 +212,9 @@ final class PlayerRouter {
     func pop() {
         guard !stack.isEmpty else { return }
         stack.removeLast()
+        if stack.isEmpty {
+            queue.clear()
+        }
     }
 
     /// 跳回路径中指定的历史视频。
@@ -152,5 +225,6 @@ final class PlayerRouter {
 
     func dismiss() {
         stack.removeAll()
+        queue.clear()
     }
 }

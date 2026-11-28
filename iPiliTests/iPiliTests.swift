@@ -578,4 +578,79 @@ struct RoundTwoRegressionTests {
         #expect(extracted.paragraphs == ["第一段笔记内容", "第二段&重点"])
         #expect(extracted.images.first?.absoluteString == "https://i0.hdslb.com/bfs/note/demo.jpg")
     }
+
+    @Test func bilibiliLinkParserRecognizesBVAVAndShortLinks() {
+        #expect(BilibiliLinkParser.parse("BV1xx411c7mD") == .bvid("BV1xx411c7mD"))
+        #expect(BilibiliLinkParser.parse("bv1xx411c7mD") == .bvid("BV1xx411c7mD"))
+        #expect(
+            BilibiliLinkParser.parse("【超精彩视频】https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333")
+                == .bvid("BV1GJ411x7h7")
+        )
+        #expect(
+            BilibiliLinkParser.parse("https://m.bilibili.com/video/av170001")
+                == .bvid("BV17x411w7KC")
+        )
+        #expect(BilibiliLinkParser.parse("av170001") == .bvid("BV17x411w7KC"))
+
+        if case .shortURL(let url) = BilibiliLinkParser.parse("快来看 https://b23.tv/abc123XYZ 哈哈") {
+            #expect(url.absoluteString == "https://b23.tv/abc123XYZ")
+        } else {
+            Issue.record("Expected b23.tv short URL")
+        }
+
+        if case .shortURL(let url) = BilibiliLinkParser.parse("btv.cn/xyz789") {
+            #expect(url.absoluteString == "https://btv.cn/xyz789")
+        } else {
+            Issue.record("Expected btv short URL")
+        }
+
+        #expect(BilibiliLinkParser.parse("普通搜索关键词 avatar2026") == .none)
+    }
+
+    @Test @MainActor func playbackQueueSupportsOrderModesReorderAndInsertNext() {
+        let queue = PlaybackQueue()
+        let items = [
+            PlaybackQueueItem(bvid: "BV1000000001", title: "第一集"),
+            PlaybackQueueItem(bvid: "BV1000000002", title: "第二集"),
+            PlaybackQueueItem(bvid: "BV1000000003", title: "第三集"),
+        ]
+        queue.replace(source: .favoriteFolder(id: 9, title: "测试收藏夹"), items: items, startIndex: 0)
+        #expect(queue.currentItem?.bvid == "BV1000000001")
+
+        // 顺序播放推进
+        #expect(queue.advanceAfterCompletion(mode: .sequential) == .play(items[1]))
+        #expect(queue.currentIndex == 1)
+        // 单集循环保持原位
+        #expect(queue.advanceAfterCompletion(mode: .singleLoop) == .replayCurrent)
+        #expect(queue.currentIndex == 1)
+        // 播完暂停不推进
+        #expect(queue.advanceAfterCompletion(mode: .pauseAfter) == .pause)
+        // 顺序播到末尾
+        #expect(queue.advanceAfterCompletion(mode: .sequential) == .play(items[2]))
+        #expect(queue.advanceAfterCompletion(mode: .sequential) == .endOfQueue)
+        // 列表循环回绕到第一条
+        #expect(queue.advanceAfterCompletion(mode: .listLoop) == .play(items[0]))
+        #expect(queue.currentIndex == 0)
+
+        // 下一首插队
+        let inserted = PlaybackQueueItem(bvid: "BV1000000099", title: "插队视频")
+        queue.insertNext(inserted)
+        #expect(queue.items[1].bvid == "BV1000000099")
+    }
+
+    @Test func downloadItemDecodesLegacyPayloadWithoutCoverURL() throws {
+        let legacyJSON = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "key": {"video": {"aid": 42, "bvid": "BV1xx411c7mD"}, "cid": 100},
+          "title": "旧版下载任务",
+          "option": {"quality": 80, "title": "1080P", "estimatedBytes": 1024},
+          "phase": "completed",
+          "progress": 1.0
+        }
+        """
+        let decoded = try JSONDecoder().decode(DownloadItem.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.title == "旧版下载任务")
+        #expect(decoded.coverURL == nil)
+    }
 }

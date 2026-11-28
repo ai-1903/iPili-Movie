@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// 已下载二级页：实时订阅 DownloadService，支持暂停/继续/重试/删除、断网本地播放与底部展开搜索栏。
+/// 已下载：
+/// - iPhone 端原样保留 List + 左滑删除与底部搜索栏；
+/// - iPadOS / macOS 端使用自适应内容卡片网格 + 完整长按菜单（播放/暂停/继续/重试/删除）。
 struct DownloadsListView: View {
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
@@ -37,31 +39,133 @@ struct DownloadsListView: View {
                 } else {
                     ContentUnavailableView.search(text: searchText)
                 }
+            } else if DeviceLayoutMode.isPadOrMac {
+                cardGridContent
             } else {
-                List {
-                    ForEach(filteredItems) { item in
-                        downloadRow(item)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button("删除", systemImage: "trash", role: .destructive) {
-                                    Task { await remove(item) }
-                                }
-                            }
-                    }
-                }
-                .listStyle(.plain)
+                compactListContent
             }
         }
         .navigationTitle("已下载")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .adaptiveRootTitleDisplayMode(compactDefault: .inline)
         #endif
-        .libraryBottomSearch(text: $searchText, prompt: "搜索已下载视频")
+        .adaptiveLibrarySearch(text: $searchText, prompt: "搜索已下载视频")
         .task(id: services.accountGeneration) {
             await services.synchronizeDownloads()
             for await snapshot in await services.downloads.updates() {
                 items = snapshot
             }
         }
+    }
+
+    // MARK: - iPadOS / macOS 自适应卡片网格
+
+    private var cardGridContent: some View {
+        ScrollView {
+            AdaptiveCardGrid(minColumnWidth: 250, maxColumnWidth: 360) {
+                ForEach(filteredItems) { item in
+                    AdaptiveContentCard(
+                        descriptor: cardDescriptor(for: item),
+                        onTap: {
+                            if item.phase == .completed {
+                                Task { await playLocal(item) }
+                            }
+                        },
+                        trailingAccessory: {
+                            actionControl(for: item)
+                        },
+                        contextMenuContent: {
+                            switch item.phase {
+                            case .completed:
+                                Button("播放离线视频", systemImage: "play.fill") {
+                                    Task { await playLocal(item) }
+                                }
+                            case .downloading, .queued:
+                                Button("暂停下载", systemImage: "pause.circle") {
+                                    Task { try? await services.downloads.pause(item.id) }
+                                }
+                            case .paused, .failed:
+                                Button(
+                                    item.phase == .failed ? "重试下载" : "继续下载",
+                                    systemImage: "arrow.clockwise.circle"
+                                ) {
+                                    Task {
+                                        do {
+                                            try await services.downloads.resume(item.id)
+                                        } catch {
+                                            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "恢复下载失败"))
+                                        }
+                                    }
+                                }
+                            }
+                            Divider()
+                            Button("删除", systemImage: "trash", role: .destructive) {
+                                Task { await remove(item) }
+                            }
+                        }
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+    }
+
+    private func cardDescriptor(for item: DownloadItem) -> AdaptiveCardDescriptor {
+        let phaseBadge: AdaptiveCardDescriptor.Badge = .init(
+            shortPhaseLabel(for: item),
+            systemImage: icon(for: item.phase),
+            tint: color(for: item.phase)
+        )
+        let progress: Double? = {
+            if item.phase == .downloading { return item.progress ?? 0.05 }
+            return nil
+        }()
+        return AdaptiveCardDescriptor(
+            kind: .download,
+            title: item.title,
+            subtitle: item.option.title,
+            footnote: statusText(for: item),
+            coverURL: item.coverURL,
+            placeholderSymbol: icon(for: item.phase),
+            placeholderTint: color(for: item.phase),
+            topLeadingBadge: phaseBadge,
+            progress: progress,
+            progressTint: color(for: item.phase),
+            isPlayable: item.phase == .completed
+        )
+    }
+
+    private func shortPhaseLabel(for item: DownloadItem) -> String {
+        switch item.phase {
+        case .completed:
+            return "已完成"
+        case .downloading:
+            if let p = item.progress { return "\(Int((p * 100).rounded()))%" }
+            return "下载中"
+        case .queued:
+            return "等待中"
+        case .paused:
+            return "已暂停"
+        case .failed:
+            return "失败"
+        }
+    }
+
+    // MARK: - iPhone 原生列表（严格保留现状）
+
+    private var compactListContent: some View {
+        List {
+            ForEach(filteredItems) { item in
+                downloadRow(item)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button("删除", systemImage: "trash", role: .destructive) {
+                            Task { await remove(item) }
+                        }
+                    }
+            }
+        }
+        .listStyle(.plain)
     }
 
     private func downloadRow(_ item: DownloadItem) -> some View {
