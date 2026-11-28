@@ -1730,16 +1730,30 @@ struct VideoPlayerScreen: View {
     }
 
     private func expandPortraitVideoFromPiP(stopPiP: Bool) {
-        if stopPiP && pipManager.isPiPActive {
-            pipManager.stopPiP()
+        guard isPortraitVideoDismissed else {
+            if stopPiP && pipManager.isPiPActive {
+                pipManager.stopPiP()
+            }
+            return
         }
-        #if os(iOS)
-        pipManager.restoreLayerToInlineContainerIfMounted()
-        #endif
+        // 先展开内联视频容器使其恢复非零高度，待布局生效后再归位图层并关闭 PiP，避免 0x0 容器导致闪退或无法还原
         withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
             isPortraitVideoDismissed = false
             portraitDismissDragOffset = 0
         }
+        #if os(iOS)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(140))
+            pipManager.restoreLayerToInlineContainerIfMounted()
+            if stopPiP && pipManager.isPiPActive {
+                pipManager.stopPiP()
+            }
+        }
+        #else
+        if stopPiP && pipManager.isPiPActive {
+            pipManager.stopPiP()
+        }
+        #endif
     }
 
     private func triggerDownload() {

@@ -235,6 +235,9 @@ final class PlayerRouter {
     /// 供画中画「返回播放页面」或回前台自动回归时无损还原视频栈。
     func restore(stack saved: [VideoHistoryEntry]) {
         guard !saved.isEmpty else { return }
+        if stack.isEmpty {
+            presentationGeneration += 1
+        }
         if stack != saved {
             stack = saved
         }

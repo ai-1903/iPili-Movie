@@ -65,6 +65,7 @@ final class PictureInPictureManager: NSObject {
     @ObservationIgnored private var readyForDisplayObservation: NSKeyValueObservation?
     @ObservationIgnored private var sceneObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var enteredBackground = false
+    @ObservationIgnored private var isRestoringFromPiP = false
     @ObservationIgnored private var pendingRestoreCompletion: ((Bool) -> Void)?
     @ObservationIgnored private var pendingRestoreTimeoutTask: Task<Void, Never>?
     #endif
@@ -329,7 +330,8 @@ final class PictureInPictureManager: NSObject {
         pendingRestoreTimeoutTask = nil
         Task { @MainActor in
             // 等待一帧确保内联 AVPlayerLayer 布局完成后再告知系统完成还原动画
-            try? await Task.sleep(for: .milliseconds(60))
+            try? await Task.sleep(for: .milliseconds(80))
+            self.isRestoringFromPiP = false
             completion(true)
         }
     }
@@ -387,10 +389,11 @@ extension PictureInPictureManager: AVPictureInPictureControllerDelegate {
             self.isPiPActive = false
             self.playerController.isPiPActive = false
             self.restoreLayerToInlineContainerIfMounted()
-            // 若用户已离开播放页面且手动关闭了画中画（未触发返回播放页），彻底释放播放项避免幽灵音频残留
-            if self.router?.isPresented != true {
+            // 若用户已离开播放页面且手动关闭了画中画（非点击返回还原），彻底释放播放项避免幽灵音频残留
+            if self.router?.isPresented != true && !self.isRestoringFromPiP {
                 self.playerController.stopAndUnload()
             }
+            self.isRestoringFromPiP = false
             self.updateAutoStartFromInline()
         }
     }
@@ -400,15 +403,18 @@ extension PictureInPictureManager: AVPictureInPictureControllerDelegate {
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
         Task { @MainActor in
+            self.isRestoringFromPiP = true
             if self.router?.isPresented == true {
                 self.onRequestRestoreInlineVideo?()
                 self.restoreLayerToInlineContainerIfMounted()
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(100))
+                self.isRestoringFromPiP = false
                 completionHandler(true)
                 return
             }
 
             guard !self.savedRouteStack.isEmpty, let router = self.router else {
+                self.isRestoringFromPiP = false
                 completionHandler(false)
                 return
             }
@@ -417,9 +423,10 @@ extension PictureInPictureManager: AVPictureInPictureControllerDelegate {
             self.pendingRestoreCompletion = completionHandler
             self.pendingRestoreTimeoutTask?.cancel()
             self.pendingRestoreTimeoutTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .milliseconds(800))
                 guard let self, let fallback = self.pendingRestoreCompletion else { return }
                 self.pendingRestoreCompletion = nil
+                self.isRestoringFromPiP = false
                 fallback(true)
             }
             router.restore(stack: self.savedRouteStack)

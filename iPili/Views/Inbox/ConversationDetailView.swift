@@ -413,7 +413,7 @@ struct ConversationDetailView: View {
     ) -> some View {
         let hasVideoRef = (bvid?.isEmpty == false) || (aid ?? 0) > 0
         if hasVideoRef {
-            Button("稍后再看", systemImage: "clock.badge.plus") {
+            Button("稍后再看", systemImage: "clock.badge") {
                 Task { await addMessageVideoToWatchLater(bvid: bvid, aid: aid) }
             }
             Button("收藏", systemImage: "star") {

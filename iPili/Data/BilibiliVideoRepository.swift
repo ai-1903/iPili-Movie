@@ -83,19 +83,62 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
     // MARK: - 视频详情（WBI 优先，失败自动回退标准接口）
 
     func videoDetail(bvid: String) async throws -> Video {
+        var resolved: Video
         if let data: VideoDetailDTO = try? await client.getData(
             path: "/x/web-interface/wbi/view",
             params: ["bvid": bvid],
             signWBI: true
         ) {
-            return data.toVideo()
+            resolved = data.toVideo()
+        } else {
+            let fallback: VideoDetailDTO = try await client.getData(
+                path: "/x/web-interface/view",
+                params: ["bvid": bvid],
+                signWBI: false
+            )
+            resolved = fallback.toVideo()
         }
-        let fallback: VideoDetailDTO = try await client.getData(
-            path: "/x/web-interface/view",
-            params: ["bvid": bvid],
-            signWBI: false
-        )
-        return fallback.toVideo()
+
+        // 若主详情接口未返回完整分 P 列表，优先通过登录态/公开 `/x/player/pagelist` 补齐分 P
+        if resolved.pages.count <= 1 {
+            let pic = resolved.pic
+            if let api = accountAPI, let snapshot = try? await api.account.snapshot(),
+               let rawPages = try? await api.request(
+                   "/x/player/pagelist",
+                   query: ["bvid": bvid],
+                   signed: false,
+                   expectedGeneration: snapshot.generation
+               ),
+               let items = rawPages.items, items.count > resolved.pages.count {
+                resolved.pages = items.enumerated().compactMap { idx, row in
+                    guard let cid = row["cid"].int else { return nil }
+                    let pageNum = row["page"].int ?? (idx + 1)
+                    let part = row["part"].text
+                    return VideoPage(
+                        cid: cid,
+                        page: pageNum,
+                        part: (part?.isEmpty == false ? part! : "P\(pageNum)"),
+                        duration: row["duration"].int ?? 0,
+                        firstFrame: row["first_frame"].mediaURL?.absoluteString ?? pic
+                    )
+                }
+            } else if let pageDTOs: [VideoPageDTO] = try? await client.getData(
+                path: "/x/player/pagelist",
+                params: ["bvid": bvid],
+                signWBI: false
+            ), pageDTOs.count > resolved.pages.count {
+                resolved.pages = pageDTOs.map {
+                    VideoPage(
+                        cid: $0.cid,
+                        page: $0.page,
+                        part: ($0.part?.isEmpty == false ? $0.part! : "P\($0.page)"),
+                        duration: $0.duration ?? 0,
+                        firstFrame: BilibiliConstants.normalizedHTTPSURL(from: $0.firstFrame)?.absoluteString ?? pic
+                    )
+                }
+            }
+        }
+        return resolved
     }
 
     // MARK: - UP 主名片

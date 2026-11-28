@@ -356,11 +356,7 @@ final class PlayerController: NSObject {
             }
 
         if pendingSeekTime == nil && shouldResumeAfterLoad {
-<<<<<<< HEAD
             startPlaybackWithNotification()
-=======
-            resumePlayback()
->>>>>>> codex/player-live-text
         }
     }
 
@@ -368,6 +364,7 @@ final class PlayerController: NSObject {
         NotificationCenter.default.post(name: Self.playbackDidStartNotification, object: instanceID)
         player.play()
         player.rate = playbackRate
+        onLiveTextStateChanged?()
     }
 
     private func markUnavailable() {

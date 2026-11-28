@@ -608,8 +608,10 @@ struct DynamicXPostRow: View {
                         }
                         .clipped()
                         .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                        .contentShape(.rect(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .contentShape(.rect(cornerRadius: 10, style: .continuous))
                 .imageLightboxSource(url)
             }
         }
@@ -931,18 +933,36 @@ private struct DynamicDetailSheet: View {
                                                             .frame(width: 84, height: 84)
                                                             .clipped()
                                                             .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                                            .contentShape(.rect(cornerRadius: 8, style: .continuous))
                                                         }
                                                         .buttonStyle(.plain)
+                                                        .contentShape(.rect(cornerRadius: 8, style: .continuous))
                                                         .imageLightboxSource(url)
                                                     }
                                                 }
                                             }
                                         }
 
-                                        if reply.subReplyCount > 0 {
-                                            Text("共 \(reply.subReplyCount) 条回复 ›")
-                                                .font(.caption.weight(.medium))
-                                                .foregroundStyle(.secondary)
+                                        HStack(spacing: 18) {
+                                            Button {
+                                                Task { await toggleLikeDynamicReply(reply) }
+                                            } label: {
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: reply.isLiked ? "heart.fill" : "heart")
+                                                        .font(.caption)
+                                                    Text(reply.like > 0 ? Format.count(reply.like) : "赞")
+                                                        .font(.caption.monospacedDigit())
+                                                }
+                                                .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
+                                                .padding(.vertical, 2)
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            if reply.subReplyCount > 0 {
+                                                Text("共 \(reply.subReplyCount) 条回复 ›")
+                                                    .font(.caption.weight(.medium))
+                                                    .foregroundStyle(.secondary)
+                                            }
                                         }
                                     }
                                     .padding(.horizontal, 16)
@@ -1027,6 +1047,31 @@ private struct DynamicDetailSheet: View {
         .presentationDetents([.medium, .large])
         .task {
             await loadDetailAndReplies()
+        }
+    }
+
+    private func toggleLikeDynamicReply(_ reply: Reply) async {
+        guard let oid = commentOID,
+              let idx = replies.firstIndex(where: { $0.rpid == reply.rpid }) else { return }
+        guard services.account.state.isAuthenticated else {
+            uiState.presentAddAccountLoginSheet()
+            return
+        }
+        let target = !replies[idx].isLiked
+        replies[idx].isLiked = target
+        replies[idx].like = max(0, replies[idx].like + (target ? 1 : -1))
+        do {
+            try await ReplyPublisher.setReplyLiked(
+                using: services,
+                oid: oid,
+                type: commentType,
+                rpid: reply.rpid,
+                liked: target
+            )
+        } catch {
+            replies[idx].isLiked = !target
+            replies[idx].like = max(0, replies[idx].like + (target ? -1 : 1))
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "点赞失败"))
         }
     }
 

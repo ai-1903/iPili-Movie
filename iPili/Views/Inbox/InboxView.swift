@@ -221,8 +221,31 @@ struct InboxView: View {
     // MARK: - 单行会话及滑动操作
 
     private func conversationListItem(_ item: Conversation) -> some View {
-        conversationRow(item)
+        let isPadSelected = isPadSplitLayout && selectedPadConversation?.id == item.id
+        let selectedIndex = isPadSplitLayout
+            ? regularConversations.firstIndex(where: { $0.id == selectedPadConversation?.id })
+            : nil
+        let currentIndex = isPadSplitLayout
+            ? regularConversations.firstIndex(where: { $0.id == item.id })
+            : nil
+        let hideTopSeparator = isPadSelected || (selectedIndex != nil && currentIndex == selectedIndex! + 1)
+        let hideBottomSeparator = isPadSelected || (selectedIndex != nil && currentIndex == selectedIndex! - 1)
+
+        return conversationRow(item)
             .tag(item.id)
+            .listRowBackground(
+                Group {
+                    if isPadSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                            .padding(.horizontal, 8)
+                    } else {
+                        Color.clear
+                    }
+                }
+            )
+            .listRowSeparator(hideTopSeparator ? .hidden : .visible, edges: .top)
+            .listRowSeparator(hideBottomSeparator ? .hidden : .visible, edges: .bottom)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {
                     Task { await markRead(item) }
@@ -410,8 +433,7 @@ struct InboxView: View {
     // MARK: - 消息列表单行（圆形头像 + 左侧未读蓝点 + 特别关注黄色胶囊）
 
     private func conversationRow(_ item: Conversation) -> some View {
-        let isPadSelected = isPadSplitLayout && selectedPadConversation?.id == item.id
-        return Button {
+        Button {
             if !isSelecting {
                 openConversation(item)
             }
@@ -469,11 +491,6 @@ struct InboxView: View {
                 }
             }
             .padding(.vertical, 4)
-            .padding(.horizontal, isPadSelected ? 6 : 0)
-            .background(
-                isPadSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-                in: .rect(cornerRadius: 10, style: .continuous)
-            )
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

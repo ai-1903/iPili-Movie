@@ -139,7 +139,7 @@ struct PlayerInfoPanel: View {
                 .frame(width: 180)
             }
 
-            if !isPGCMode {
+            if !isPGCMode && isPadLandscape {
                 upSection
             }
 
@@ -747,7 +747,7 @@ struct PlayerRelatedPanel: View {
             Text(item.title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)
                 .frame(width: 210, alignment: .leading)
             Text(item.owner.name)
@@ -1158,6 +1158,7 @@ struct PlayerCommentsPanel: View {
                                     .frame(width: 92, height: 92)
                                     .clipped()
                                     .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                    .contentShape(.rect(cornerRadius: 8, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .imageLightboxSource(url)

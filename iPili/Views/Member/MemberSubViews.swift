@@ -102,60 +102,26 @@ struct MemberVideoGridCard: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .topLeading) {
-                    CoverView(
-                        assetName: item.coverURL?.absoluteString,
-                        duration: item.durationSeconds > 0 ? TimeInterval(item.durationSeconds) : nil
-                    )
-
-                    if let badge = item.badges.first {
-                        Text(badge)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(badge.contains("充电") ? Color.pink : Color.accentColor, in: .capsule)
-                            .padding(6)
-                    }
-                }
-
-                Text(item.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.primaryText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 8) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "play.circle")
-                        Text(Format.count(item.playCount))
-                    }
-                    HStack(spacing: 3) {
-                        Image(systemName: "quote.bubble")
-                        Text(Format.count(item.danmakuCount))
-                    }
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(palette.secondaryText)
+        TodayStyleVideoCard(
+            coverURLString: item.coverURL?.absoluteString,
+            duration: item.durationSeconds > 0 ? TimeInterval(item.durationSeconds) : nil,
+            title: item.title,
+            subtitle: fallbackOwner.name.isEmpty ? nil : fallbackOwner.name,
+            avatarURLString: fallbackOwner.face,
+            showAvatar: false,
+            sourceBadgeText: item.badges.first,
+            playCount: item.playCount,
+            danmakuCount: item.danmakuCount,
+            publishedAt: videoModel.publishedAt,
+            onTap: onTap,
+            coverContextMenu: {
+                VideoContextMenu(
+                    video: videoModel,
+                    onFavorite: onFavorite,
+                    onWatchLater: onWatchLater
+                )
             }
-            .padding(8)
-            .background(palette.cardSurface, in: .rect(cornerRadius: 14, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        #if !os(macOS)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
-        #endif
-        .contextMenu {
-            VideoContextMenu(
-                video: videoModel,
-                onFavorite: onFavorite,
-                onWatchLater: onWatchLater
-            )
-        }
+        )
     }
 }
 

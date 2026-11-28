@@ -7,16 +7,31 @@ import UIKit
 enum OrientationManager {
     #if os(iOS)
     static var orientationLock: UIInterfaceOrientationMask = .allButUpsideDown
+    private static var forcedLandscapeActive = false
+    private static var previousInterfaceOrientation: UIInterfaceOrientation = .portrait
 
     static func requestLandscape() {
+        if !forcedLandscapeActive, let current = activeWindowScene?.interfaceOrientation, current != .unknown {
+            previousInterfaceOrientation = current
+        }
+        forcedLandscapeActive = true
         updateOrientation(.landscapeRight)
     }
 
     static func requestPortrait() {
+        forcedLandscapeActive = false
         updateOrientation(.portrait)
     }
 
     static func resetToAutomatic() {
+        let shouldRestorePrevious = forcedLandscapeActive
+        forcedLandscapeActive = false
+        if shouldRestorePrevious {
+            let restoreMask: UIInterfaceOrientationMask = previousInterfaceOrientation.isLandscape
+                ? .landscape : .portrait
+            updateOrientation(restoreMask)
+            return
+        }
         orientationLock = .allButUpsideDown
         guard let windowScene = activeWindowScene else { return }
         windowScene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()

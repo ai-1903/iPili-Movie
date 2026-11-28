@@ -336,9 +336,18 @@ nonisolated struct DynamicsService: DynamicsAPI {
 
     func setLiked(_ liked: Bool, id: String) async throws {
         try validate(id)
-        _ = try await api.request("/x/dynamic/feed/dyn/thumb",
-                                  form: ["dyn_id_str": id, "up": liked ? "1" : "2", "spmid": "333.1365.0.0"],
-                                  csrfInQuery: true, referer: "https://t.bilibili.com")
+        // 参考 PiliPlus `lib/http/dynamics.dart`：`/x/dynamic/feed/dyn/thumb` 必须传 JSON body（up 为整型 1/2）+ csrf 在 query 中
+        let body = try JSONSerialization.data(withJSONObject: [
+            "dyn_id_str": id,
+            "up": liked ? 1 : 2,
+            "spmid": "333.1365.0.0",
+        ])
+        _ = try await api.request(
+            "/x/dynamic/feed/dyn/thumb",
+            csrfInQuery: true,
+            json: body,
+            referer: "https://t.bilibili.com/"
+        )
     }
 
     func mentions(matching keyword: String) async throws -> [DynamicMention] {
