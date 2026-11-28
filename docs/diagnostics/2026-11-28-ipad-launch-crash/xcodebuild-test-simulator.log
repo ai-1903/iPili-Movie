@@ -1,0 +1,1112 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -project iPili.xcodeproj -scheme iPili -destination id=9FFDB984-1132-482D-BAB2-6887A787FF8D -derivedDataPath /tmp/ipili-sim
+
+2026-11-28 17:02:21.783 xcodebuild[92216:3649462] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+ComputePackagePrebuildTargetDependencyGraph
+
+Prepare packages
+
+CreateBuildRequest
+
+SendProjectDescription
+
+CreateBuildOperation
+
+ComputeTargetDependencyGraph
+note: Building targets in dependency order
+note: Target dependency graph (3 targets)
+    Target 'iPiliUITests' in project 'iPili'
+        ➜ Explicit dependency on target 'iPili' in project 'iPili'
+    Target 'iPiliTests' in project 'iPili'
+        ➜ Explicit dependency on target 'iPili' in project 'iPili'
+    Target 'iPili' in project 'iPili' (no dependencies)
+
+GatherProvisioningInputs
+
+CreateBuildDescription
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/usr/bin/actool --print-asset-tag-combinations --output-format xml1 /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPili/Assets.xcassets
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
+
+ExecuteExternalTool /Applications/Xcode.app/Contents/Developer/usr/bin/actool --version --output-format xml1
+
+Build description signature: d2b3d96dd6ceadf0e1d2fb5b7a7ab940
+Build description path: /tmp/ipili-sim/Build/Intermediates.noindex/XCBuildData/d2b3d96dd6ceadf0e1d2fb5b7a7ab940.xcbuilddata
+ClangStatCache /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPili.xcodeproj
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -o /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-own-target-headers.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-own-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyMetadataFileList (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyMetadataFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyStaticMetadataFileList (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyStaticMetadataFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-project-headers.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-project-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-generated-files.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-generated-files.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-target-headers.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-non-framework-target-headers.hmap (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-non-framework-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/empty-iPiliUITests.plist (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/empty-iPiliUITests.plist
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/ProductTypeInfoPlistAdditions.plist (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/ProductTypeInfoPlistAdditions.plist
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.LinkFileList (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.LinkFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_const_extract_protocols.json (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_const_extract_protocols.json
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftConstValuesFileList (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftConstValuesFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-OutputFileMap.json (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-OutputFileMap.json
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/Entitlements-Simulated.plist (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/Entitlements-Simulated.plist
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyStaticMetadataFileList (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyStaticMetadataFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyMetadataFileList (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyMetadataFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-project-headers.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-project-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-own-target-headers.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-own-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-generated-files.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-generated-files.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-target-headers.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-non-framework-target-headers.hmap (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-non-framework-target-headers.hmap
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/empty-iPiliTests.plist (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/empty-iPiliTests.plist
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_const_extract_protocols.json (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_const_extract_protocols.json
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftConstValuesFileList (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftConstValuesFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.LinkFileList (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.LinkFileList
+
+WriteAuxiliaryFile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-OutputFileMap.json (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    write-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-OutputFileMap.json
+
+MkDir /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /bin/mkdir -p /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest
+
+MkDir /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /bin/mkdir -p /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest
+
+MkDir /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /bin/mkdir -p /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns
+
+ProcessProductPackaging "" /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Entitlements:
+    
+    {
+    "application-identifier" = "D7R496R2QW.com.icerya.iPili";
+}
+    
+    builtin-productPackagingUtility -entitlements -format xml -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent
+
+ProcessProductPackagingDER /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent.der (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /usr/bin/derq query -f xml -i /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent.der --raw
+
+ProcessInfoPlistFile /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/Info.plist /Volumes/Samsung/Devuki/Project/OS-X/iPili/AppInfo.plist (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-infoPlistUtility /Volumes/Samsung/Devuki/Project/OS-X/iPili/AppInfo.plist -producttype com.apple.product-type.application -genpkginfo /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PkgInfo -expandbuildsettings -format binary -platform iphonesimulator -additionalcontentfile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/assetcatalog_generated_info.plist -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/Info.plist
+
+Ld /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib normal (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios26.2-simulator -dynamiclib -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -filelist /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili.LinkFileList -install_name @rpath/iPili.debug.dylib -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -debug_variant -Xlinker -dependency_info -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili_dependency_info.dat -fobjc-link-runtime -fprofile-instr-generate -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili.swiftmodule -Xlinker -alias -Xlinker _main -Xlinker ___debug_main_executable_dylib_entry_point -Xlinker -no_adhoc_codesign -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib
+
+ProcessProductPackaging "" /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Entitlements:
+    
+    {
+    "application-identifier" = "D7R496R2QW.com.icerya.iPiliUITests.xctrunner";
+    "keychain-access-groups" =     (
+        "D7R496R2QW.com.icerya.iPiliUITests.xctrunner"
+    );
+}
+    
+    builtin-productPackagingUtility -entitlements -format xml -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent
+
+ProcessProductPackagingDER /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent.der (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /usr/bin/derq query -f xml -i /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent.der --raw
+
+SwiftDriver iPiliTests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-SwiftDriver -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliTests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList -DDEBUG -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+SwiftDriver iPiliUITests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-SwiftDriver -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliUITests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList -DDEBUG -module-alias Testing\=_Testing_Unavailable -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -parse-as-library -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+ConstructStubExecutorLinkFileList /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili-ExecutorLinkFileList-normal-arm64.txt (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    construct-stub-executor-link-file-list /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libPreviewsJITStubExecutor_no_swift_entry_point.a /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libPreviewsJITStubExecutor.a --output /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili-ExecutorLinkFileList-normal-arm64.txt
+note: Using stub executor library with Swift entry point. (in target 'iPili' from project 'iPili')
+
+Ld /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili normal (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios26.2-simulator -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Xlinker -rpath -Xlinker @executable_path -Xlinker -rpath -Xlinker @executable_path/Frameworks -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -debug_variant -e ___debug_blank_executor_main -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __debug_dylib -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili-DebugDylibPath-normal-arm64.txt -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __debug_instlnm -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili-DebugDylibInstallName-normal-arm64.txt -Xlinker -filelist -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili-ExecutorLinkFileList-normal-arm64.txt -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.app-Simulated.xcent.der /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib -Xlinker -no_adhoc_codesign -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili
+
+CopySwiftLibs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/Frameworks --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/SystemExtensions --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/Extensions --platform iphonesimulator --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
+
+ExtractAppIntentsMetadata (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name iPili --sdk-root /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 26.2 --bundle-identifier com.icerya.iPili --output /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app --target-triple arm64-apple-ios26.2-simulator --binary-file /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili --dependency-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili_dependency_info.dat --stringsdata-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili.SwiftFileList --metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.DependencyMetadataFileList --static-metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/iPili.DependencyStaticMetadataFileList --swift-const-vals-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPili.build/Objects-normal/arm64/iPili.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+2026-11-28 17:02:26.069 appintentsmetadataprocessor[92291:3650116] Starting App Intents metadata extraction
+2026-11-28 17:02:26.088 appintentsmetadataprocessor[92291:3650116] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+
+ProcessInfoPlistFile /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Info.plist /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/empty-iPiliTests.plist (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-infoPlistUtility /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/empty-iPiliTests.plist -producttype com.apple.product-type.bundle.unit-test -expandbuildsettings -format binary -platform iphonesimulator -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Info.plist
+
+SwiftExplicitDependencyGeneratePcm arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/XCUIAutomation-CDI557ESGOW82Q2NLWI22RTH7.pcm
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/Testing-MOLPSWC5DU57.swiftmodule
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/XCUIAutomation-17KZO5SP5QRVX.swiftmodule
+
+SwiftExplicitDependencyGeneratePcm arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/XCTest-2U534CY9PBKY1LM6MZMX1VLZL.pcm
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/_Testing_Foundation-1Y802POF848BZ.swiftmodule
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/_Testing_CoreGraphics-2QZ0UOUZ5V643.swiftmodule
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/_Testing_CoreTransferable-137DRFBLHUENJ.swiftmodule
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/XCTest-3HRMZOH0D4W8Q.swiftmodule
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ iPiliTests (in target 'iPiliTests' from project 'iPili')
+
+SwiftCompile normal arm64 (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+
+SwiftCompile normal arm64 Compiling\ iPiliTests.swift /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliTests/iPiliTests.swift (in target 'iPiliTests' from project 'iPili')
+
+SwiftCompile normal arm64 /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliTests/iPiliTests.swift (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-SwiftPerFileCompile iPiliTests.swift
+
+SwiftCompile normal arm64 Compiling\ MemberSpaceTests.swift /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliTests/MemberSpaceTests.swift (in target 'iPiliTests' from project 'iPili')
+
+SwiftCompile normal arm64 /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliTests/MemberSpaceTests.swift (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-SwiftPerFileCompile MemberSpaceTests.swift
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ iPiliUITests (in target 'iPiliUITests' from project 'iPili')
+
+SwiftCompile normal arm64 (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+
+SwiftCompile normal arm64 Compiling\ iPiliUITests.swift /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliUITests/iPiliUITests.swift (in target 'iPiliUITests' from project 'iPili')
+
+SwiftCompile normal arm64 /Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliUITests/iPiliUITests.swift (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-SwiftPerFileCompile iPiliUITests.swift
+
+SwiftDriverJobDiscovery normal arm64 Emitting module for iPiliUITests (in target 'iPiliUITests' from project 'iPili')
+
+SwiftDriver\ Compilation\ Requirements iPiliUITests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliUITests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList -DDEBUG -module-alias Testing\=_Testing_Unavailable -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -parse-as-library -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+SwiftMergeGeneratedHeaders /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/iPiliUITests-Swift.h /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-Swift.h (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-swiftHeaderTool -arch arm64 /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-Swift.h -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/iPiliUITests-Swift.h
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.swiftmodule /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.swiftmodule
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/Project/arm64-apple-ios-simulator.swiftsourceinfo /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftsourceinfo (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftsourceinfo /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/Project/arm64-apple-ios-simulator.swiftsourceinfo
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.swiftdoc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftdoc (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftdoc /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.swiftdoc
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.abi.json /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.abi.json (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.abi.json /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests.swiftmodule/arm64-apple-ios-simulator.abi.json
+
+SwiftDriverJobDiscovery normal arm64 Emitting module for iPiliTests (in target 'iPiliTests' from project 'iPili')
+
+SwiftDriver\ Compilation\ Requirements iPiliTests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliTests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList -DDEBUG -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+SwiftMergeGeneratedHeaders /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources/iPiliTests-Swift.h /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-Swift.h (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-swiftHeaderTool -arch arm64 /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-Swift.h -o /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources/iPiliTests-Swift.h
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.swiftdoc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftdoc (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftdoc /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.swiftdoc
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.swiftmodule /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.swiftmodule
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/Project/arm64-apple-ios-simulator.swiftsourceinfo /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftsourceinfo (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftsourceinfo /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/Project/arm64-apple-ios-simulator.swiftsourceinfo
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.abi.json /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.abi.json (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks -rename /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.abi.json /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliTests.swiftmodule/arm64-apple-ios-simulator.abi.json
+
+SwiftDriverJobDiscovery normal arm64 Compiling iPiliUITests.swift (in target 'iPiliUITests' from project 'iPili')
+
+SwiftDriver\ Compilation iPiliUITests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliUITests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList -DDEBUG -module-alias Testing\=_Testing_Unavailable -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -parse-as-library -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+SwiftDriverJobDiscovery normal arm64 Compiling MemberSpaceTests.swift (in target 'iPiliTests' from project 'iPili')
+
+SwiftDriverJobDiscovery normal arm64 Compiling iPiliTests.swift (in target 'iPiliTests' from project 'iPili')
+
+SwiftDriver\ Compilation iPiliTests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name iPiliTests -Onone @/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList -DDEBUG -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-bare-slash-regex -enable-upcoming-feature DisableOutwardActorInference -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature GlobalActorIsolatedTypesUsability -enable-upcoming-feature MemberImportVisibility -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -target arm64-apple-ios26.2-simulator -g -module-cache-path /tmp/ipili-sim/ModuleCache.noindex -Xfrontend -serialize-debugging-options -profile-coverage-mapping -profile-generate -enable-testing -index-store-path /tmp/ipili-sim/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 5 -I /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -Isystem /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F /tmp/ipili-sim/Build/Products/Debug-iphonesimulator -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -c -j11 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /tmp/ipili-sim/SDKStatCaches.noindex/iphonesimulator27.2-24B8118-cc78df9d8a9de6526dea716b1c70fd8e.sdkstatcache -output-file-map /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-OutputFileMap.json -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /tmp/ipili-sim/ModuleCache.noindex -sdk-module-cache-path /tmp/ipili-sim/SDKExplicitPrecompiledModules -emit-dependencies -emit-module -emit-module-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule -serialize-diagnostics -dependency-scan-serialize-diagnostics-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-dependency-scan.dia -validate-clang-modules-once -clang-build-session-file /tmp/ipili-sim/ModuleCache.noindex/Session.modulevalidation -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -emit-const-values -const-gather-protocols-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_const_extract_protocols.json -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-generated-files.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-own-target-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-all-target-headers.hmap -Xcc -iquote -Xcc /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests-project-headers.hmap -Xcc -I/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/include -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources-normal/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources/arm64 -Xcc -I/tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests-Swift.h -working-directory /Volumes/Samsung/Devuki/Project/OS-X/iPili -experimental-emit-module-separately -disable-cmo
+
+Ld /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/iPiliTests normal (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios26.2-simulator -bundle -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -L/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -iframework /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -iframework /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -filelist /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.LinkFileList -Xlinker -rpath -Xlinker @loader_path/Frameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -dead_strip -bundle_loader /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili -Xlinker -object_path_lto -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -debug_variant -Xlinker -dependency_info -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_dependency_info.dat -fobjc-link-runtime -fprofile-instr-generate -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.swiftmodule -Xlinker -needed_framework -Xlinker XCTest -framework XCTest -Xlinker -needed-lXCTestSwiftSupport -lXCTestSwiftSupport /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib -Xlinker -no_adhoc_codesign -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/iPiliTests
+
+CopySwiftLibs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/iPiliTests --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Frameworks --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/PlugIns --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/SystemExtensions --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Extensions --platform iphonesimulator --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Frameworks --strip-bitcode --scan-executable /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
+
+ExtractAppIntentsMetadata (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name iPiliTests --sdk-root /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 26.2 --bundle-identifier com.icerya.iPiliTests --output /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest --target-triple arm64-apple-ios26.2-simulator --binary-file /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/iPiliTests --dependency-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests_dependency_info.dat --stringsdata-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftFileList --metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyMetadataFileList --static-metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyStaticMetadataFileList --swift-const-vals-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/Objects-normal/arm64/iPiliTests.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+2026-11-28 17:02:31.020 appintentsmetadataprocessor[92347:3650792] Starting App Intents metadata extraction
+2026-11-28 17:02:31.022 appintentsmetadataprocessor[92347:3650792] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+
+AppIntentsSSUTraining (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsnltrainingprocessor --infoplist-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Info.plist --temp-dir-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/ssu --bundle-id com.icerya.iPiliTests --product-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest --extracted-metadata-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Metadata.appintents --metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliTests.build/iPiliTests.DependencyMetadataFileList --source-file /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest/Info.plist --archive-ssu-assets
+2026-11-28 17:02:31.064 appintentsnltrainingprocessor[92348:3650795] Parsing options for appintentsnltrainingprocessor
+2026-11-28 17:02:31.065 appintentsnltrainingprocessor[92348:3650795] Starting AppIntents SSU YAML Generation
+2026-11-28 17:02:31.067 appintentsnltrainingprocessor[92348:3650795] No AppShortcuts found - Skipping.
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest
+
+RegisterExecutionPolicyException /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-RegisterExecutionPolicyException /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest
+
+Touch /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest (in target 'iPiliTests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /usr/bin/touch -c /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/PlugIns/iPiliTests.xctest
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/iPili.debug.dylib
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/__preview.dylib (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/__preview.dylib
+/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app/__preview.dylib: replacing existing signature
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app
+
+Validate /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app (in target 'iPili' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-validationUtility /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPili.app -shallow-bundle -infoplist-subpath Info.plist
+
+ProcessInfoPlistFile /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Info.plist /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/empty-iPiliUITests.plist (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-infoPlistUtility /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/empty-iPiliUITests.plist -producttype com.apple.product-type.bundle.ui-testing -expandbuildsettings -format binary -platform iphonesimulator -additionalcontentfile /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/ProductTypeInfoPlistAdditions.plist -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Info.plist
+
+Ld /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/iPiliUITests normal (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios26.2-simulator -bundle -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk -O0 -Xlinker -no_warn_duplicate_libraries -L/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -L/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F/tmp/ipili-sim/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/tmp/ipili-sim/Build/Products/Debug-iphonesimulator -iframework /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -iframework /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk/Developer/Library/Frameworks -filelist /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.LinkFileList -Xlinker -rpath -Xlinker @loader_path/Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -debug_variant -Xlinker -dependency_info -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_dependency_info.dat -fobjc-link-runtime -fprofile-instr-generate -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.swiftmodule -Xlinker -needed_framework -Xlinker XCTest -framework XCTest -Xlinker -needed-lXCTestSwiftSupport -lXCTestSwiftSupport -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.xctest-Simulated.xcent.der -Xlinker -no_adhoc_codesign -o /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/iPiliUITests
+
+CopySwiftLibs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/iPiliUITests --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Frameworks --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/PlugIns --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/SystemExtensions --scan-folder /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Extensions --platform iphonesimulator --toolchain /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Frameworks --strip-bitcode --scan-executable /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib --strip-bitcode-tool /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
+
+ExtractAppIntentsMetadata (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name iPiliUITests --sdk-root /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.2.sdk --xcode-version 27B52 --platform-family iOS --deployment-target 26.2 --bundle-identifier com.icerya.iPiliUITests --output /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest --target-triple arm64-apple-ios26.2-simulator --binary-file /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/iPiliUITests --dependency-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests_dependency_info.dat --stringsdata-file /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftFileList --metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyMetadataFileList --static-metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyStaticMetadataFileList --swift-const-vals-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/Objects-normal/arm64/iPiliUITests.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+2026-11-28 17:02:31.570 appintentsmetadataprocessor[92358:3650892] Starting App Intents metadata extraction
+2026-11-28 17:02:31.571 appintentsmetadataprocessor[92358:3650892] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+
+AppIntentsSSUTraining (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsnltrainingprocessor --infoplist-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Info.plist --temp-dir-path /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/ssu --bundle-id com.icerya.iPiliUITests --product-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest --extracted-metadata-path /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Metadata.appintents --metadata-file-list /tmp/ipili-sim/Build/Intermediates.noindex/iPili.build/Debug-iphonesimulator/iPiliUITests.build/iPiliUITests.DependencyMetadataFileList --source-file /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Info.plist --archive-ssu-assets
+2026-11-28 17:02:31.598 appintentsnltrainingprocessor[92359:3650893] Parsing options for appintentsnltrainingprocessor
+2026-11-28 17:02:31.599 appintentsnltrainingprocessor[92359:3650893] Starting AppIntents SSU YAML Generation
+2026-11-28 17:02:31.599 appintentsnltrainingprocessor[92359:3650893] No AppShortcuts found - Skipping.
+
+CopyAndPreserveArchs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/iPiliUITests-Runner (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/lipo /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/XCTRunner -output /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/iPiliUITests-Runner -extract arm64
+
+CopyPlistFile /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/Info.plist /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Info.plist (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copyPlist --validate --convert xml1 --macro-expansion WRAPPEDPRODUCTNAME iPiliUITests-Runner --macro-expansion WRAPPEDPRODUCTBUNDLEIDENTIFIER com.icerya.iPiliUITests.xctrunner --macro-expansion TESTPRODUCTNAME iPiliUITests --macro-expansion TESTPRODUCTBUNDLEIDENTIFIER com.icerya.iPiliUITests --copy-value UIDeviceFamily /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest/Info.plist --outdir /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app -- /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Info.plist
+
+Copy /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PkgInfo /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/PkgInfo (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/PkgInfo /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app
+
+MkDir /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /bin/mkdir -p /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest
+
+CodeSign /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app
+/tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app: replacing existing signature
+
+RegisterExecutionPolicyException /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    builtin-RegisterExecutionPolicyException /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest
+
+Touch /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest (in target 'iPiliUITests' from project 'iPili')
+    cd /Volumes/Samsung/Devuki/Project/OS-X/iPili
+    /usr/bin/touch -c /tmp/ipili-sim/Build/Products/Debug-iphonesimulator/iPiliUITests-Runner.app/PlugIns/iPiliUITests.xctest
+
+PruneExplicitPrecompiledModules /tmp/ipili-sim/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /tmp/ipili-sim/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /tmp/ipili-sim/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+note: Disabling hardened runtime with ad-hoc codesigning. (in target 'iPili' from project 'iPili')
+2026-11-28 17:02:45.103920+0800 iPili[92414:3652042] [Pasteboard] ...requesting item failed with error: Error Domain=PBErrorDomain Code=13 "Operation not authorized." UserInfo={NSLocalizedDescription=Operation not authorized.}
+2026-11-28 17:02:45.496524+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:45.498333+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:45.883869+0800 iPili[92414:3651537] [XPCErrors] non-launching port is incompatible with service identifier "com.apple.PointerUI.pointeruid.default-service"
+2026-11-28 17:02:46.242700+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:46.245893+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:46.246148+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:46.333996+0800 iPili[92414:3651537] [TrackingElementWindowController] The tracking window controller is unable to get the keyboard scene from <UIWindowScene: 0x105cd0f00; role: UIWindowSceneSessionRoleApplication; persistentIdentifier: EAB84C90-C6E4-4711-BCFB-C34A389E1A0E; activationState: UISceneActivationStateForegroundInactive> for conversions
+2026-11-28 17:02:46.351796+0800 iPili[92414:3651537] [AXAppAccessibility] Got a keyboard will change frame notification, but keyboard was not even present.
+2026-11-28 17:02:46.351977+0800 iPili[92414:3651537] [AXAppAccessibility] Got a keyboard will hide notification, but keyboard was not even present.
+objc[92414]: Class UIAccessibilityLoaderWebShared is implemented in both /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.WQbum1/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x106990310) and /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.WQbum1/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x106a74398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+2026-11-28 17:02:46.496444+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:46.528643+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:46.528746+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:49.610720+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:49.616412+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:49.617894+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:49.617960+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:49.618000+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+Test Suite 'All tests' started at 2026-11-28 5:02:49.835 PM.
+Test Suite 'All tests' passed at 2026-11-28 5:02:49.837 PM.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 2403
+↳ Target Platform: arm64-apple-ios17.0-simulator
+◇ Suite MemberSpaceTests started.
+◇ Suite FeatureSettingsTests started.
+◇ Test neutralCoverWithTinyGreenAccentStaysNeutral() started.
+◇ Suite iPiliTests started.
+◇ Test userWithoutPlayableContentHidesLatestVideoAndExpandsFollowButton() started.
+◇ Suite DynamicsAndPGCTests started.
+◇ Test coverLuminanceDeterminesLightOrDarkThemeLikeAppleMusic() started.
+◇ Test spaceDataParsesCoreFieldsGuardChargeAndTabs() started.
+◇ Test preferencesAndRulesRestoreTogether() started.
+◇ Suite RoundTwoRegressionTests started.
+◇ Test audioOnlyCreatorCountsAsPlayableContent() started.
+◇ Test relationStateMapsFollowSpecialMutualAndBlockCorrectly() started.
+◇ Test recentCollectionsMergeAndCapAtTwenty() started.
+◇ Test writeFormEncodesLiteralPlusAndUnicode() started.
+◇ Test usernameRulesMatchWholeNamesInTheirOwnScope() started.
+◇ Test inboxSequencePreservesIntegerPrecision() started.
+◇ Test missingMembershipFieldsRemainUnknown() started.
+◇ Test searchHistoryPinFilterDelete() started.
+◇ Test biliAppSignProducesDeterministicSignature() started.
+◇ Test shareURLConstruction() started.
+◇ Test wbiSigningDeterminismAndFiltering() started.
+◇ Test completedHistoryStartsPlaybackAtBeginning() started.
+◇ Test writeResponseAcceptsSuccessWithoutDataAndRejectsBusinessError() started.
+◇ Test receivedLikesMergeLatestAndTotalWithoutDuplicates() started.
+◇ Test inboxOfficialAccountFilterRecognizesSystemHelpers() started.
+◇ Test urlNormalization() started.
+◇ Test danmakuProtobufDecode() started.
+◇ Test dynamicIDsRemainStringsAndTopicCardsUnwrap() started.
+◇ Test pgcPlayURLUnwrapsResultAndUsesServerQuality() started.
+◇ Test accountProfileParsesCoinsExpAndVipAprilFoolsHighlight() started.
+◇ Test dynamicCursorKeepsEmptyPageAndStopsRepeatedOffset() started.
+◇ Test wbiKeyExtractionAndMixin() started.
+◇ Test danmakuRebuildScreenRestoresCurrentSpritesDeterministically() started.
+◇ Test settingsStoreWebDAVExportImportAndCloudDanmakuMerge() started.
+◇ Test mobileDanmakuUsesUncompressedGRPCFraming() started.
+◇ Test pgcSeasonDecodesMultiSeasonsAndBadges() started.
+◇ Test bilibiliLinkParserRecognizesBVAVAndShortLinks() started.
+◇ Test inboxStructuredMessagesDecodeNotifyVideoMultiAndTip() started.
+◇ Test playbackQueueSupportsOrderModesReorderAndInsertNext() started.
+◇ Test denseScrollingDanmakuCanShareTracks() started.
+◇ Test playerControllerRecoversAfterUnavailableEpisode() started.
+◇ Test videoRelationTransitionsRemainDeterministic() started.
+◇ Test biliRichTextParserSplitsInlineEmotes() started.
+◇ Test settingsStoreRuleFoldersControlRuleActivationAndReset() started.
+◇ Test searchFilterStateBuildsExpectedQueryParameters() started.
+◇ Test danmakuProtobufDecodesVIPColorfulField24() started.
+◇ Test danmakuCRC32AndCloudMergeWorkCorrectly() started.
+◇ Test inboxInteractionBadgeExcludesPrivateMessagesAndSystem() started.
+◇ Test officialVerifyKindMapsPersonalAndOrganization() started.
+◇ Test videoNoteHTMLExtractsParagraphsAndImages() started.
+◇ Test downloadItemDecodesLegacyPayloadWithoutCoverURL() started.
+◇ Test inboxUserCardsHandlesBothArrayAndObject() started.
+◇ Test restoringPiPRestoresTheSuspendedVideo() started.
+◇ Test replyVideoReferencesKeepOrderAndIgnoreForeignURLs() started.
+✔ Test audioOnlyCreatorCountsAsPlayableContent() passed after 0.009 seconds.
+✔ Test relationStateMapsFollowSpecialMutualAndBlockCorrectly() passed after 0.009 seconds.
+✔ Test inboxSequencePreservesIntegerPrecision() passed after 0.008 seconds.
+✔ Test biliAppSignProducesDeterministicSignature() passed after 0.009 seconds.
+✔ Test shareURLConstruction() passed after 0.008 seconds.
+✔ Test userWithoutPlayableContentHidesLatestVideoAndExpandsFollowButton() passed after 0.009 seconds.
+✔ Test wbiSigningDeterminismAndFiltering() passed after 0.008 seconds.
+✔ Test writeResponseAcceptsSuccessWithoutDataAndRejectsBusinessError() passed after 0.008 seconds.
+✔ Test neutralCoverWithTinyGreenAccentStaysNeutral() passed after 0.008 seconds.
+✔ Test urlNormalization() passed after 0.008 seconds.
+✔ Test danmakuProtobufDecode() passed after 0.008 seconds.
+✔ Test writeFormEncodesLiteralPlusAndUnicode() passed after 0.009 seconds.
+✔ Test completedHistoryStartsPlaybackAtBeginning() passed after 0.012 seconds.
+✔ Test inboxOfficialAccountFilterRecognizesSystemHelpers() passed after 0.026 seconds.
+✔ Test receivedLikesMergeLatestAndTotalWithoutDuplicates() passed after 0.026 seconds.
+✔ Test coverLuminanceDeterminesLightOrDarkThemeLikeAppleMusic() passed after 0.027 seconds.
+✔ Test recentCollectionsMergeAndCapAtTwenty() passed after 0.027 seconds.
+✔ Test missingMembershipFieldsRemainUnknown() passed after 0.027 seconds.
+✔ Test spaceDataParsesCoreFieldsGuardChargeAndTabs() passed after 0.027 seconds.
+✔ Test accountProfileParsesCoinsExpAndVipAprilFoolsHighlight() passed after 0.028 seconds.
+✔ Test dynamicIDsRemainStringsAndTopicCardsUnwrap() passed after 0.026 seconds.
+✔ Test wbiKeyExtractionAndMixin() passed after 0.028 seconds.
+✔ Test pgcPlayURLUnwrapsResultAndUsesServerQuality() passed after 0.028 seconds.
+✔ Test videoRelationTransitionsRemainDeterministic() passed after 0.025 seconds.
+✔ Test mobileDanmakuUsesUncompressedGRPCFraming() passed after 0.025 seconds.
+✔ Test biliRichTextParserSplitsInlineEmotes() passed after 0.020 seconds.
+✔ Test dynamicCursorKeepsEmptyPageAndStopsRepeatedOffset() passed after 0.028 seconds.
+✔ Test searchFilterStateBuildsExpectedQueryParameters() passed after 0.020 seconds.
+✔ Test danmakuProtobufDecodesVIPColorfulField24() passed after 0.020 seconds.
+✔ Test officialVerifyKindMapsPersonalAndOrganization() passed after 0.026 seconds.
+✔ Test danmakuCRC32AndCloudMergeWorkCorrectly() passed after 0.021 seconds.
+✔ Suite MemberSpaceTests passed after 0.033 seconds.
+✔ Test inboxStructuredMessagesDecodeNotifyVideoMultiAndTip() passed after 0.026 seconds.
+✔ Test inboxInteractionBadgeExcludesPrivateMessagesAndSystem() passed after 0.020 seconds.
+✔ Test pgcSeasonDecodesMultiSeasonsAndBadges() passed after 0.026 seconds.
+✔ Test inboxUserCardsHandlesBothArrayAndObject() passed after 0.021 seconds.
+✔ Suite DynamicsAndPGCTests passed after 0.033 seconds.
+✔ Test replyVideoReferencesKeepOrderAndIgnoreForeignURLs() passed after 0.021 seconds.
+✔ Test bilibiliLinkParserRecognizesBVAVAndShortLinks() passed after 0.026 seconds.
+✔ Test videoNoteHTMLExtractsParagraphsAndImages() passed after 0.022 seconds.
+✔ Test downloadItemDecodesLegacyPayloadWithoutCoverURL() passed after 0.034 seconds.
+2026-11-28 17:02:50.815609+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:50.815783+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:50.815853+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:50.862570+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:50.862655+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+2026-11-28 17:02:50.862710+0800 iPili[92414:3651537] [API] cannot add handler to 0 from 0 - dropping
+✔ Test searchHistoryPinFilterDelete() passed after 1.002 seconds.
+✔ Suite iPiliTests passed after 1.006 seconds.
+✔ Test danmakuRebuildScreenRestoresCurrentSpritesDeterministically() passed after 1.009 seconds.
+2026-11-28 17:02:51.040229+0800 iPili[92414:3651537] [plugin] AddInstanceForFactory: No factory registered for id <CFUUID 0x106504ca0> F8BB1C28-BAE8-11D6-9C31-00039315CD46
+2026-11-28 17:02:51.102261+0800 iPili[92414:3651537] [AVAudioSession Hang Risk]     AVAudioSession_iOS.mm:978   __delegate_identifier__:Performance Diagnostics__:::____message__:This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+✔ Test playerControllerRecoversAfterUnavailableEpisode() passed after 1.343 seconds.
+✔ Test playbackQueueSupportsOrderModesReorderAndInsertNext() passed after 1.343 seconds.
+✔ Test settingsStoreRuleFoldersControlRuleActivationAndReset() passed after 1.339 seconds.
+✔ Test denseScrollingDanmakuCanShareTracks() passed after 1.414 seconds.
+2026-11-28 17:02:51.285164+0800 iPili[92414:3651537] [AVAudioSession Hang Risk]            SessionCore.mm:631   __delegate_identifier__:Performance Diagnostics__:::____message__:This method can lead to UI unresponsiveness if called on the main thread while the audio session is active.
+2026-11-28 17:02:51.285497+0800 iPili[92414:3651537] [AVAudioSession Hang Risk]     AVAudioSession_iOS.mm:978   __delegate_identifier__:Performance Diagnostics__:::____message__:This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+✔ Test restoringPiPRestoresTheSuspendedVideo() passed after 1.433 seconds.
+✔ Test settingsStoreWebDAVExportImportAndCloudDanmakuMerge() passed after 1.448 seconds.
+✔ Suite RoundTwoRegressionTests passed after 1.452 seconds.
+2026-11-28 17:02:51.586275+0800 iPili[92414:3652623] [] CVPixelBufferCreate returned err -6680. width 300, height 300, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.586574+0800 iPili[92414:3652625] [] CVPixelBufferCreate returned err -6680. width 512, height 511, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.586923+0800 iPili[92414:3651917] [] CVPixelBufferCreate returned err -6680. width 1192, height 670, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.586966+0800 iPili[92414:3652791] [] CVPixelBufferCreate returned err -6680. width 201, height 201, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.587809+0800 iPili[92414:3652627] [] CVPixelBufferCreate returned err -6680. width 512, height 512, pixe2026-11-28 17:02:51.589252+0800 iPili[92414:3652040] [] CVPixelBufferCreate returned err -6680. width 300, height 300, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.590047+0800 iPili[92414:3652610] [] CVPixelBufferCreate returned err -6680. width 1920, height 1080, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+l format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.588874+0800 iPili[92414:3652612] [] CVPixelBufferCreate returned err -6680. width 2016, height 1134, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.589939+0800 iPili[92414:3652410] [] CVPixelBufferCreate returned err -6680. width 1146, height 644, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:2026-11-28 17:02:51.589474+0800 iPili[92414:3652042] [] CVPixelBufferCreate returned err -6680. width 300, height 300, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+51.588497+0800 iPili[92414:3652624] [] CVPixelBufferCreate returned err -6680. width 1920, height 1080, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663446+0800 iPili[92414:3652035] [] CVPixelBufferCreate returned err -6680. width 465, height 465, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663492+0800 iPili[92414:3652626] [] CVPixelBufferCreate returned err -6680. width 375, height 375, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663513+0800 iPili[92414:3652409] [] CVPixelBufferCreate returned err -6680. width 1381, height 777, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663640+0800 iPili[92414:3652035] [] CVPixelBufferCreate returned err -6680. width 465, height 465, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663672+0800 iPili[92414:3652626] [] CVPixelBufferCreate returned err -6680. width 375, height 375, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.663703+0800 iPili[92414:3652409] [] CVPixelBufferCreate returned err -6680. width 1381, height 777, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.664630+0800 iPili[92414:3652408] [] CVPixelBufferCreate returned err -6680. width 2544, height 1431, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.664916+0800 iPili[92414:3652408] [] CVPixelBufferCreate returned err -6680. width 2544, height 1431, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.705342+0800 iPili[92414:3652409] [] CVPixelBufferCreate returned err -6680. width 512, height 512, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.707311+0800 iPili[92414:3652612] [] CVPixelBufferCreate returned err -6680. width 1200, height 675, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.707431+0800 iPili[92414:3652612] [] CVPixelBufferCreate returned err -6680. width 1200, height 675, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.707880+0800 iPili[92414:3652034] [] CVPixelBufferCreate returned err -6680. width 800, height 800, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+✔ Test usernameRulesMatchWholeNamesInTheirOwnScope() passed after 1.891 seconds.
+✔ Test preferencesAndRulesRestoreTogether() passed after 1.891 seconds.
+✔ Suite FeatureSettingsTests passed after 1.891 seconds.
+✔ Test run with 49 tests in 5 suites passed after 1.900 seconds.
+2026-11-28 17:02:51.764511+0800 iPili[92414:3652409] [] CVPixelBufferCreate returned err -6680. width 1920, height 1080, pixel format RGBA, options [ExtendedPixelsRight = 0, ExtendedPixelsBottom = 0, BytesPerRowAlignment = 64]
+2026-11-28 17:02:51.868089+0800 iPili[92414:3652408] [] << CFHTTP >> signalled err=-12938 at <>:4001
+2026-11-28 17:02:56.710689+0800 iPiliUITests-Runner[92574:3653059] [Default] Running tests...
+2026-11-28 17:02:56.900338+0800 iPiliUITests-Runner[92574:3653059] [UIKit App Config] Update the Info.plist: Launch screens will soon be required.
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-11-28 5:02:57.274 PM.
+Test Suite 'iPiliUITests.xctest' started at 2026-11-28 5:02:57.275 PM.
+Test Suite 'iPiliUITests' started at 2026-11-28 5:02:57.275 PM.
+Test Case '-[iPiliUITests.iPiliUITests testPlayerPortraitAndLandscape]' started.
+    t =     0.01s Start Test at 2026-11-28 5:02:57.282 PM
+    t =     0.22s Set Up
+    t =     0.23s     Setting device orientation to Portrait
+objc[92574]: Class UIAccessibilityLoaderWebShared is implemented in both /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.WQbum1/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x106338310) and /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.WQbum1/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x10638c398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+    t =     0.30s         Wait for com.apple.springboard to idle
+    t =     0.32s Open com.icerya.iPili
+    t =     0.32s     Launch com.icerya.iPili
+2026-11-28 17:02:57.930 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-11-28 17:02:57.930 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     0.90s         Setting up automation session
+    t =     5.49s         Wait for com.icerya.iPili to idle
+    t =    12.53s Added attachment named '01-home'
+    t =    12.54s Find the Button (First Match)
+    t =    12.89s Find the "夜骑，阿月，时长 01:35" Button
+    t =    12.96s Find the "夜骑，阿月，时长 01:35" Button
+    t =    13.04s Find the "夜骑，阿月，时长 01:35" Button
+    t =    13.11s Waiting 8.0s for "夜骑，阿月，时长 01:35" Button to exist
+    t =    14.20s     Checking `Expect predicate `existsNoRetry == 1` for object "夜骑，阿月，时长 01:35" Button`
+    t =    14.22s         Checking existence of `"夜骑，阿月，时长 01:35" Button`
+    t =    14.27s Tap "夜骑，阿月，时长 01:35" Button
+    t =    14.27s     Wait for com.icerya.iPili to idle
+    t =    14.28s     Find the "夜骑，阿月，时长 01:35" Button
+    t =    14.33s     Check for interrupting elements affecting "夜骑，阿月，时长 01:35" Button
+    t =    14.44s         Wait for com.apple.springboard to idle
+    t =    14.56s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    14.57s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    14.57s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    14.57s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    14.59s     Synthesize event
+<unknown>:0: warning: -[iPiliUITests.iPiliUITests testPlayerPortraitAndLandscape] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+    t =    14.95s     Wait for com.icerya.iPili to idle
+    t =    17.79s Added attachment named '02-player-portrait'
+    t =    17.80s Waiting 6.0s for "tab.简介" Button to exist
+    t =    18.89s     Checking `Expect predicate `existsNoRetry == 1` for object "tab.简介" Button`
+    t =    18.89s         Checking existence of `"tab.简介" Button`
+    t =    19.12s Tap "tab.简介" Button
+    t =    19.12s     Wait for com.icerya.iPili to idle
+    t =    19.13s     Find the "tab.简介" Button
+    t =    19.25s     Check for interrupting elements affecting "tab.简介" Button
+    t =    19.40s         Wait for com.apple.springboard to idle
+    t =    19.43s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    19.44s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    19.44s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    19.44s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    19.46s     Synthesize event
+    t =    19.78s     Wait for com.icerya.iPili to idle
+    t =    22.08s Added attachment named '03-portrait-info-collapsed'
+    t =    22.08s Waiting 5.0s for "info.toggleDesc" Button to exist
+    t =    23.13s     Checking `Expect predicate `existsNoRetry == 1` for object "info.toggleDesc" Button`
+    t =    23.13s         Checking existence of `"info.toggleDesc" Button`
+    t =    23.36s Tap "info.toggleDesc" Button
+    t =    23.36s     Wait for com.icerya.iPili to idle
+    t =    23.36s     Find the "info.toggleDesc" Button
+    t =    23.60s     Check for interrupting elements affecting "info.toggleDesc" Button
+    t =    23.78s         Wait for com.apple.springboard to idle
+    t =    23.82s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    23.83s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    23.83s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    23.83s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    23.87s     Synthesize event
+    t =    23.93s         Scroll element to visible
+    t =    23.94s         Find the "info.toggleDesc" Button
+    t =    24.19s         Computed hit point {-1, -1} after scrolling to visible
+    t =    24.49s     Wait for com.icerya.iPili to idle
+    t =    25.67s Added attachment named '04-portrait-info-expanded'
+    t =    25.67s Tap "tab.评论" Button
+    t =    25.67s     Wait for com.icerya.iPili to idle
+    t =    25.68s     Find the "tab.评论" Button
+    t =    25.86s     Check for interrupting elements affecting "tab.评论" Button
+    t =    26.00s         Wait for com.apple.springboard to idle
+    t =    26.02s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    26.03s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    26.03s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    26.03s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    26.03s     Synthesize event
+    t =    26.34s     Wait for com.icerya.iPili to idle
+    t =    27.51s Added attachment named '05-portrait-comments'
+    t =    27.51s Tap "action.like" Button
+    t =    27.51s     Wait for com.icerya.iPili to idle
+    t =    27.52s     Find the "action.like" Button
+    t =    27.71s     Check for interrupting elements affecting "action.like" Button
+    t =    27.84s         Wait for com.apple.springboard to idle
+    t =    27.87s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    27.87s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    27.87s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    27.88s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    27.88s     Synthesize event
+    t =    28.19s     Wait for com.icerya.iPili to idle
+<unknown>:0: warning: -[iPiliUITests.iPiliUITests testPlayerPortraitAndLandscape] : This method can lead to UI unresponsiveness if called on the main thread while the audio session is active.
+    t =    28.49s Tap "action.coin" Button
+    t =    28.49s     Wait for com.icerya.iPili to idle
+    t =    29.02s     Find the "action.coin" Button
+    t =    29.33s     Check for interrupting elements affecting "action.coin" Button
+    t =    29.47s         Wait for com.apple.springboard to idle
+    t =    29.49s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    29.49s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    29.49s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    29.49s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    29.50s     Synthesize event
+    t =    29.53s         Scroll element to visible
+    t =    29.53s         Find the "action.coin" Button
+    t =    29.79s         Computed hit point {-1, -1} after scrolling to visible
+    t =    30.08s     Wait for com.icerya.iPili to idle
+    t =    30.09s Tap "action.favorite" Button
+    t =    30.09s     Wait for com.icerya.iPili to idle
+    t =    30.09s     Find the "action.favorite" Button
+    t =    30.28s     Check for interrupting elements affecting "action.favorite" Button
+    t =    30.43s         Wait for com.apple.springboard to idle
+    t =    30.45s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    30.45s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    30.46s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    30.46s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    30.46s     Synthesize event
+    t =    30.49s         Scroll element to visible
+    t =    30.50s         Find the "action.favorite" Button
+    t =    30.71s         Computed hit point {-1, -1} after scrolling to visible
+    t =    31.00s     Wait for com.icerya.iPili to idle
+    t =    32.20s Added attachment named '06-portrait-comments-interacted'
+    t =    32.20s Tap "tab.相关视频" Button
+    t =    32.20s     Wait for com.icerya.iPili to idle
+    t =    32.20s     Find the "tab.相关视频" Button
+    t =    32.39s     Check for interrupting elements affecting "tab.相关视频" Button
+    t =    32.53s         Wait for com.apple.springboard to idle
+    t =    32.55s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    32.55s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    32.55s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    32.55s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    32.56s     Synthesize event
+    t =    32.57s         Scroll element to visible
+    t =    32.57s         Find the "tab.相关视频" Button
+    t =    32.76s         Computed hit point {-1, -1} after scrolling to visible
+    t =    33.05s     Wait for com.icerya.iPili to idle
+    t =    34.94s Added attachment named '07-portrait-related'
+    t =    34.94s Waiting 6.0s for Button (First Match) to exist
+    t =    35.98s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    35.98s         Checking existence of `Button (First Match)`
+    t =    36.08s Tap Button (First Match)
+    t =    36.08s     Wait for com.icerya.iPili to idle
+    t =    36.08s     Find the Button (First Match)
+    t =    36.16s     Check for interrupting elements affecting "【4K 修复】一口气看完城市建筑纪录片：从老城街巷到玻璃幕墙，十年间一座城市如何重新长出天际线（完整版合集，附制作幕后花絮），城市观察研究所官方频道·建筑与空间叙事" Button
+    t =    36.35s         Wait for com.apple.springboard to idle
+    t =    36.37s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    36.37s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    36.38s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    36.38s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    36.39s     Synthesize event
+    t =    36.69s     Wait for com.icerya.iPili to idle
+    t =    39.34s Added attachment named '08-level2-long-title'
+    t =    39.34s Setting device orientation to Landscape Left
+    t =    39.35s     Device orientation changed to Landscape Left
+    t =    39.93s     Interface orientation changed to Landscape Right
+    t =    41.04s     Wait for com.icerya.iPili to idle
+    t =    41.05s     Wait for com.apple.springboard to idle
+    t =    43.49s Checking existence of `"tab.相关视频" Button`
+    t =    44.01s Tap "tab.相关视频" Button
+    t =    44.01s     Wait for com.icerya.iPili to idle
+    t =    44.01s     Find the "tab.相关视频" Button
+    t =    44.19s     Check for interrupting elements affecting "tab.相关视频" Button
+    t =    44.31s         Wait for com.apple.springboard to idle
+    t =    44.34s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    44.34s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    44.34s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    44.34s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    44.34s     Synthesize event
+    t =    44.35s         Scroll element to visible
+    t =    44.35s         Find the "tab.相关视频" Button
+    t =    44.53s         Computed hit point {-1, -1} after scrolling to visible
+    t =    44.82s     Wait for com.icerya.iPili to idle
+    t =    46.80s Added attachment named '09-landscape-controls'
+    t =    46.80s Tap "tab.简介" Button
+    t =    46.80s     Wait for com.icerya.iPili to idle
+    t =    46.81s     Find the "tab.简介" Button
+    t =    47.02s     Check for interrupting elements affecting "tab.简介" Button
+    t =    47.16s         Wait for com.apple.springboard to idle
+    t =    47.19s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    47.19s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    47.19s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    47.19s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    47.20s     Synthesize event
+    t =    47.50s     Wait for com.icerya.iPili to idle
+    t =    48.69s Added attachment named '10-landscape-info'
+    t =    48.69s Tap "tab.相关视频" Button
+    t =    48.69s     Wait for com.icerya.iPili to idle
+    t =    48.69s     Find the "tab.相关视频" Button
+    t =    48.89s     Check for interrupting elements affecting "tab.相关视频" Button
+    t =    49.01s         Wait for com.apple.springboard to idle
+    t =    49.03s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    49.04s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    49.04s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    49.04s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    49.05s     Synthesize event
+    t =    49.35s     Wait for com.icerya.iPili to idle
+    t =    50.56s Added attachment named '11-landscape-related'
+    t =    50.56s Setting device orientation to Portrait
+    t =    50.57s     Device orientation changed to Portrait
+    t =    51.05s     Interface orientation changed to Portrait
+    t =    51.17s     Wait for com.icerya.iPili to idle
+    t =    53.28s     Wait for com.apple.springboard to idle
+    t =    54.29s Tap "player.back" Button
+    t =    54.29s     Wait for com.icerya.iPili to idle
+    t =    54.29s     Find the "player.back" Button
+    t =    54.60s     Check for interrupting elements affecting "player.back" Button
+    t =    54.76s         Wait for com.apple.springboard to idle
+    t =    54.80s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    54.80s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    54.80s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    54.81s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    54.82s     Synthesize event
+    t =    55.16s     Wait for com.icerya.iPili to idle
+    t =    57.02s Added attachment named '12-back-to-level1'
+    t =    57.02s Tap "player.back" Button
+    t =    57.02s     Wait for com.icerya.iPili to idle
+    t =    57.02s     Find the "player.back" Button
+    t =    58.10s         Find the "player.back" Button (retry 1)
+    t =    59.19s         Find the "player.back" Button (retry 2)
+    t =    59.29s Requesting snapshot of accessibility hierarchy for app with pid 92612
+/Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliUITests/iPiliUITests.swift:114: error: -[iPiliUITests.iPiliUITests testPlayerPortraitAndLandscape] : Failed to tap "player.back" Button: No matches found for Elements matching predicate '"player.back" IN identifiers' from input {(
+    Button, identifier: 'ToggleSideBar', label: 'Toggle sidebar',
+    Button, identifier: 'text.rectangle.page', label: 'Today', Selected,
+    Button, identifier: 'movieclapper', label: '番剧',
+    Button, identifier: 'bubble.left.and.bubble.right', label: '动态',
+    Button, identifier: 'magnifyingglass', label: '搜索',
+    Button, identifier: 'text.rectangle.page', label: 'Today', Selected,
+    Button, identifier: 'movieclapper', label: '番剧',
+    Button, identifier: 'bubble.left.and.bubble.right', label: '动态',
+    Button, identifier: 'toolbar.inbox', label: '收件箱',
+    Button, identifier: 'toolbar.account', label: '登录 BiliBili 账户',
+    Button, label: '夜骑，阿月，时长 01:35',
+    Button, label: '【4K 修复】一口气看完城市建筑纪录片：从老城街巷到玻璃幕墙，十年间一座城市如何重新长出天际线（完整版合集，附制作幕后花絮），城市观察研究所官方频道·建筑与空间叙事，时长 1:23:45',
+    Button, label: '三分钟学会手冲咖啡，豆子老师，时长 03:08',
+    Button, label: '缺失封面示例：本地拍摄素材整理与归档的一些小技巧，Sam，时长 12:22',
+    Button, label: '暂无播放资源的视频（用于验证播放不可用状态），深夜食堂研究员，时长 05:21',
+    Button, label: '咖啡馆里的白噪音 · 学习与工作 BGM，代码与咖啡，时长 1:00:00',
+    Button, label: '一个人的厨房：二十分钟做完一周便当，深夜食堂研究员，时长 20:12',
+    Button, label: 'SwiftUI 导航与搜索的原生写法，代码与咖啡，时长 15:05',
+    Button, label: '雨天的城市漫游，城市观察研究所官方频道·建筑与空间叙事，时长 07:16',
+    Button, label: '查看 阿月 主页',
+    Button, label: '夜骑, 阿月, 128K 次播放，2.3K 条弹幕, 3 hours ago',
+    Button, label: '查看 城市观察研究所官方频道·建筑与空间叙事 主页',
+    Button, label: '【4K 修复】一口气看完城市建筑纪录片：从老城街巷到玻璃幕墙，十年间一座城市如何重新长出天际线（完整版合集，附制作幕后花絮）, 城市观察研究所官方频道·建筑与空间叙事, 3.5M 次播放，56K 条弹幕, 2 days ago',
+    Button, label: '查看 豆子老师 主页',
+    Button, label: '三分钟学会手冲咖啡, 豆子老师, 45K 次播放，612 条弹幕, 5 days ago',
+    Button, label: '查看 Sam 主页',
+    Button, label: '缺失封面示例：本地拍摄素材整理与归档的一些小技巧, Sam, 980 次播放，12 条弹幕, 2 weeks ago',
+    Button, label: '查看 深夜食堂研究员 主页',
+    Button, label: '暂无播放资源的视频（用于验证播放不可用状态）, 深夜食堂研究员, 7.2K 次播放，88 条弹幕, 9 hours ago',
+    Button, label: '查看 代码与咖啡 主页',
+    Button, label: '咖啡馆里的白噪音 · 学习与工作 BGM, 代码与咖啡, 612K 次播放，9.8K 条弹幕, last month',
+    Button, label: '查看 深夜食堂研究员 主页',
+    Button, label: '一个人的厨房：二十分钟做完一周便当, 深夜食堂研究员, 220K 次播放，3.1K 条弹幕, yesterday',
+    Button, label: '查看 代码与咖啡 主页',
+    Button, label: 'SwiftUI 导航与搜索的原生写法, 代码与咖啡, 19K 次播放，240 条弹幕, 6 hours ago',
+    Button, label: '查看 城市观察研究所官方频道·建筑与空间叙事 主页',
+    Button, label: '雨天的城市漫游, 城市观察研究所官方频道·建筑与空间叙事, 66K 次播放，701 条弹幕, last week'
+)}
+Possibly caused by runtime issues:
+Automation type mismatch: computed Button from legacy attributes vs Cell from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 75;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeTraits" = 146297323520;
+}
+Automation type mismatch: computed Button from legacy attributes vs Cell from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 75;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeTraits" = 146297323528;
+}
+Automation type mismatch: computed Button from legacy attributes vs Other from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 0;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeTraits" = 8858370056;
+}
+Automation type mismatch: computed Button from legacy attributes vs Other from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 0;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeTraits" = 8858370048;
+}
+See test report attachments for more detail.
+    t =    60.05s Tear Down
+    t =    60.05s     Setting device orientation to Portrait
+    t =    60.05s         Wait for com.icerya.iPili to idle
+    t =    60.06s         Wait for com.apple.springboard to idle
+Test Case '-[iPiliUITests.iPiliUITests testPlayerPortraitAndLandscape]' failed (60.442 seconds).
+Test Case '-[iPiliUITests.iPiliUITests testSearchAndEdgeCases]' started.
+    t =     0.00s Start Test at 2026-11-28 5:03:57.727 PM
+    t =     0.05s Set Up
+    t =     0.05s     Setting device orientation to Portrait
+    t =     0.06s         Wait for com.icerya.iPili to idle
+    t =     0.06s         Wait for com.apple.springboard to idle
+    t =     0.06s Open com.icerya.iPili
+    t =     0.06s     Launch com.icerya.iPili
+    t =     0.06s         Terminate com.icerya.iPili:92612
+2026-11-28 17:03:58.827 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-11-28 17:03:58.827 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     2.14s         Setting up automation session
+    t =     7.35s         Wait for com.icerya.iPili to idle
+    t =    13.71s Tap Button (First Match)
+    t =    13.71s     Wait for com.icerya.iPili to idle
+    t =    13.71s     Find the Button (First Match)
+    t =    15.04s         Find the Button (First Match) (retry 1)
+    t =    16.27s         Find the Button (First Match) (retry 2)
+    t =    16.41s Requesting snapshot of accessibility hierarchy for app with pid 93097
+/Volumes/Samsung/Devuki/Project/OS-X/iPili/iPiliUITests/iPiliUITests.swift:145: error: -[iPiliUITests.iPiliUITests testSearchAndEdgeCases] : Failed to tap Button (First Match): No matches found for first query match sequence: `Descendants matching type TabBar` -> `Descendants matching type Button` -> `Elements matching predicate 'label IN {"搜索", "Search"}'`, given input App element pid: 93097
+Possibly caused by runtime issues:
+Automation type mismatch: computed Button from legacy attributes vs Other from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 0;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeTraits" = 8858370048;
+}
+Automation type mismatch: computed Button from legacy attributes vs Cell from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 75;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeTraits" = 146297323528;
+}
+Automation type mismatch: computed Button from legacy attributes vs Cell from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 75;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemCell";
+    "XC_kAXXCAttributeTraits" = 146297323520;
+}
+Automation type mismatch: computed Button from legacy attributes vs Other from modern attribute. Input attributes and values: {
+    "XC_kAXXCAttributeAutomationType" = 0;
+    "XC_kAXXCAttributeElementBaseType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeElementType" = "_UIFloatingTabBarItemView";
+    "XC_kAXXCAttributeTraits" = 8858370056;
+}
+See test report attachments for more detail.
+    t =    16.56s Tear Down
+    t =    16.56s     Setting device orientation to Portrait
+    t =    16.56s         Wait for com.icerya.iPili to idle
+    t =    16.56s         Wait for com.apple.springboard to idle
+Test Case '-[iPiliUITests.iPiliUITests testSearchAndEdgeCases]' failed (16.803 seconds).
+Test Case '-[iPiliUITests.iPiliUITests testVideoDetailOpensSubtitleAndDanmakuSettings]' started.
+    t =     0.00s Start Test at 2026-11-28 5:04:14.529 PM
+    t =     0.03s Set Up
+    t =     0.03s     Setting device orientation to Portrait
+    t =     0.04s         Wait for com.icerya.iPili to idle
+    t =     0.04s         Wait for com.apple.springboard to idle
+    t =     0.05s Open com.icerya.iPili
+    t =     0.05s     Launch com.icerya.iPili
+    t =     0.05s         Terminate com.icerya.iPili:93097
+2026-11-28 17:04:15.624 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: debugger version lookup failed for path '<nil>': noURL
+2026-11-28 17:04:15.624 xcodebuild[92216:3649462] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     1.31s         Setting up automation session
+    t =     4.20s         Wait for com.icerya.iPili to idle
+    t =     7.46s Find the Button (First Match)
+    t =     7.76s Find the "夜骑，阿月，时长 01:35" Button
+    t =     7.83s Find the "夜骑，阿月，时长 01:35" Button
+    t =     7.90s Find the "夜骑，阿月，时长 01:35" Button
+    t =     7.97s Waiting 8.0s for "夜骑，阿月，时长 01:35" Button to exist
+    t =     9.00s     Checking `Expect predicate `existsNoRetry == 1` for object "夜骑，阿月，时长 01:35" Button`
+    t =     9.00s         Checking existence of `"夜骑，阿月，时长 01:35" Button`
+    t =     9.06s Tap "夜骑，阿月，时长 01:35" Button
+    t =     9.06s     Wait for com.icerya.iPili to idle
+    t =     9.06s     Find the "夜骑，阿月，时长 01:35" Button
+    t =     9.11s     Check for interrupting elements affecting "夜骑，阿月，时长 01:35" Button
+    t =     9.19s         Wait for com.apple.springboard to idle
+    t =     9.31s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =     9.31s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =     9.31s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =     9.31s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =     9.32s     Synthesize event
+<unknown>:0: warning: -[iPiliUITests.iPiliUITests testVideoDetailOpensSubtitleAndDanmakuSettings] : This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+    t =     9.63s     Wait for com.icerya.iPili to idle
+    t =    10.95s Waiting 8.0s for "player.more" Button to exist
+    t =    11.97s     Checking `Expect predicate `existsNoRetry == 1` for object "player.more" Button`
+    t =    11.97s         Checking existence of `"player.more" Button`
+    t =    12.12s Tap "player.more" Button
+    t =    12.12s     Wait for com.icerya.iPili to idle
+    t =    12.12s     Find the "player.more" Button
+    t =    12.31s     Check for interrupting elements affecting "player.more" Button
+    t =    12.40s         Wait for com.apple.springboard to idle
+    t =    12.44s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    12.44s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    12.44s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    12.44s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    12.44s     Synthesize event
+    t =    12.74s     Wait for com.icerya.iPili to idle
+    t =    23.86s Waiting 4.0s for "字幕" Button to exist
+    t =    24.89s     Checking `Expect predicate `existsNoRetry == 1` for object "字幕" Button`
+    t =    24.89s         Checking existence of `"字幕" Button`
+    t =    25.06s Tap "弹幕设置" Button
+    t =    25.06s     Wait for com.icerya.iPili to idle
+    t =    25.06s     Find the "弹幕设置" Button
+    t =    25.14s     Check for interrupting elements affecting "captions.bubble" Button
+    t =    25.27s         Wait for com.apple.springboard to idle
+    t =    25.31s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    25.31s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    25.31s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    25.31s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    25.32s     Synthesize event
+    t =    25.62s     Wait for com.icerya.iPili to idle
+    t =    27.42s Waiting 4.0s for "弹幕不重叠" Switch to exist
+    t =    28.46s     Checking `Expect predicate `existsNoRetry == 1` for object "弹幕不重叠" Switch`
+    t =    28.46s         Checking existence of `"弹幕不重叠" Switch`
+    t =    28.65s Find the "弹幕不重叠" Switch
+    t =    28.77s Tap "弹幕不重叠" Switch[0.90, 0.50]
+    t =    28.77s     Wait for com.icerya.iPili to idle
+    t =    28.77s     Find the "弹幕不重叠" Switch
+    t =    28.89s     Check for interrupting elements affecting "弹幕不重叠" Switch
+    t =    28.98s         Wait for com.apple.springboard to idle
+    t =    29.00s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    29.00s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    29.01s Ignoring failure to get hierarchy for remote element in process 69795 (Error getting main window kAXErrorServerNotFound)
+    t =    29.01s Ignoring failure to get hierarchy for remote element in process 63336 (Error getting main window kAXErrorServerNotFound)
+    t =    29.01s     Synthesize event
+    t =    29.01s         Find the "弹幕不重叠" Switch
+    t =    29.13s         Find the "弹幕不重叠" Switch
+    t =    29.26s         Find the "弹幕不重叠" Switch
+    t =    29.68s     Wait for com.icerya.iPili to idle
+    t =    31.24s Added attachment named 'danmaku-settings-overlap'
+    t =    32.27s Checking `Expect predicate `value == "1"` for object "弹幕不重叠" Switch`
+    t =    32.27s     Find the "弹幕不重叠" Switch
+    t =    32.41s Tear Down
+    t =    32.41s     Setting device orientation to Portrait
+    t =    32.41s         Wait for com.icerya.iPili to idle
+    t =    32.41s         Wait for com.apple.springboard to idle
+Test Case '-[iPiliUITests.iPiliUITests testVideoDetailOpensSubtitleAndDanmakuSettings]' passed (32.677 seconds).
+Test Suite 'iPiliUITests' failed at 2026-11-28 5:04:47.205 PM.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 109.922 (109.930) seconds
+Test Suite 'iPiliUITests.xctest' failed at 2026-11-28 5:04:47.220 PM.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 109.922 (109.945) seconds
+Test Suite 'All tests' failed at 2026-11-28 5:04:47.221 PM.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 109.922 (109.947) seconds
+2026-11-28 17:05:05.216 xcodebuild[92216:3649462] [MT] IDETestOperationsObserverDebug: 153.518 elapsed -- Testing started completed.
+2026-11-28 17:05:05.217 xcodebuild[92216:3649462] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-11-28 17:05:05.217 xcodebuild[92216:3649462] [MT] IDETestOperationsObserverDebug: 153.518 sec, +153.518 sec -- end
+
+Test session results, code coverage, and logs:
+	/tmp/ipili-sim/Logs/Test/Test-iPili-2026.11.28_5-02-21-+0800.xcresult
+
+Failing tests:
+	iPiliUITests.testPlayerPortraitAndLandscape()
+	iPiliUITests.testSearchAndEdgeCases()
+
+** TEST FAILED **
+
+Testing started
+EXIT=65
