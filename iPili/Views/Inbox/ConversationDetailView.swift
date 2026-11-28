@@ -19,6 +19,7 @@ struct ConversationDetailView: View {
     @State private var showEmoteSheet = false
     @State private var selectedEmotePackageID: Int?
     @State private var lightboxPayload: ImageLightboxPayload?
+    @State private var selectedMember: MemberSpaceRoute?
 
     var body: some View {
         LoadableContent(state: state, retry: { Task { await loadLatest() } }) { _ in
@@ -69,6 +70,29 @@ struct ConversationDetailView: View {
                 .ignoresSafeArea()
         }
         #endif
+        .toolbar {
+            if !conversation.isOfficial && conversation.id.mid > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        selectedMember = MemberSpaceRoute(
+                            mid: conversation.id.mid,
+                            initialName: conversation.title,
+                            initialFace: conversation.avatarURL?.absoluteString
+                        )
+                    } label: {
+                        Image(systemName: "person.crop.circle")
+                    }
+                    .accessibilityLabel("查看对方主页")
+                }
+            }
+        }
+        .navigationDestination(item: $selectedMember) { route in
+            MemberSpaceView(
+                mid: route.mid,
+                initialName: route.initialName,
+                initialFace: route.initialFace
+            )
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !conversation.isOfficial {
                 messageComposerBar

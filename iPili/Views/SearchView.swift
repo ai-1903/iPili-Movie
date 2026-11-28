@@ -25,6 +25,7 @@ struct SearchView: View {
     @State private var showFilterSheet = false
     @State private var safariURL: IdentifiableSearchURL?
     @State private var selectedCreator: SearchUserResult?
+    @State private var selectedMemberRoute: MemberSpaceRoute?
 
     @State private var hotwords: [SearchHotwordItem] = []
     @State private var trendingItems: [SearchHotwordItem] = []
@@ -75,9 +76,17 @@ struct SearchView: View {
         }
         #endif
         .navigationDestination(item: $selectedCreator) { creator in
-            CreatorDynamicsView(
+            MemberSpaceView(
                 mid: creator.mid,
-                title: creator.uname
+                initialName: creator.uname,
+                initialFace: creator.avatarURL?.absoluteString
+            )
+        }
+        .navigationDestination(item: $selectedMemberRoute) { route in
+            MemberSpaceView(
+                mid: route.mid,
+                initialName: route.initialName,
+                initialFace: route.initialFace
             )
         }
         .toolbar {
@@ -320,6 +329,14 @@ struct SearchView: View {
                                     video: video,
                                     onWatchLater: {
                                         Task { await uiState.addWatchLater(video: video, using: services) }
+                                    },
+                                    onOpenProfile: {
+                                        KeyboardHelper.dismiss()
+                                        selectedMemberRoute = MemberSpaceRoute(
+                                            mid: video.owner.mid,
+                                            initialName: video.owner.name,
+                                            initialFace: video.owner.face
+                                        )
                                     },
                                     onBlock: {
                                         Task {

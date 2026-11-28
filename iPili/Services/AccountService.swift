@@ -617,4 +617,75 @@ nonisolated struct SignedInAPI: Sendable {
             throw error
         }
     }
+
+    /// 登录态优先、游客态降级的公开读取请求（适用于空间信息、公开投稿、动态、大航海、充电榜等）。
+    func optionalRequest(
+        _ path: String,
+        host: BiliAccountTransport.Host = .api,
+        query: [String: String] = [:],
+        signed: Bool = false,
+        referer: String = BilibiliConstants.referer
+    ) async throws -> BiliJSON {
+        let session = try? await account.snapshot()
+        let result = try await account.transport.request(
+            path,
+            host: host,
+            query: query,
+            form: nil,
+            cookies: session?.cookies,
+            signed: signed,
+            mutation: false,
+            referer: referer
+        )
+        if let session {
+            try await account.check(session.generation)
+        }
+        return result.data
+    }
+
+    /// App 端 GET 签名请求：已登录时附带 `access_key`，游客态自动以公开身份访问。
+    func appGet(
+        _ path: String,
+        host: BiliAccountTransport.Host = .app,
+        query: [String: String]
+    ) async throws -> BiliJSON {
+        let session = try? await account.snapshot()
+        let data = try await account.transport.appSignedGet(
+            path,
+            host: host,
+            query: query,
+            accessKey: session?.accessKey
+        )
+        if let session {
+            try await account.check(session.generation)
+        }
+        return data
+    }
+
+    /// 提交返回 `{"status": true}` 或 `{"code": 0}` 的表单接口（如举报 UP 主）。
+    func postStatus(
+        _ path: String,
+        host: BiliAccountTransport.Host,
+        form: [String: String],
+        referer: String = BilibiliConstants.referer
+    ) async throws -> Bool {
+        let session = try await account.snapshot()
+        guard let csrf = session.cookies.csrf else { throw ServiceError.sessionExpired }
+        var body = form
+        body["csrf"] = csrf
+        let envelope = try await account.transport.postRawEnvelope(
+            path,
+            host: host,
+            form: body,
+            cookies: session.cookies,
+            referer: referer
+        )
+        try await account.check(session.generation)
+        if envelope["status"].flag == true { return true }
+        if envelope["code"].int == 0 { return true }
+        if let msg = envelope["message"].text ?? envelope["data"].text, !msg.isEmpty {
+            throw ServiceError.rejected(code: envelope["code"].int ?? -1, message: msg)
+        }
+        return false
+    }
 }

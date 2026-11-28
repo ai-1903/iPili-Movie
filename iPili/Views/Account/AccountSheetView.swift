@@ -18,13 +18,17 @@ struct AccountSheetView: View {
         case about
         case contacts(initialTab: ContactsView.Tab)
         case myDynamics
+        case mySpace
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    profileCard
+                    NavigationLink(value: Destination.mySpace) {
+                        profileCard
+                    }
+                    .buttonStyle(.plain)
 
                     statsBar
 
@@ -109,6 +113,12 @@ struct AccountSheetView: View {
                     ContactsView(initialTab: initialTab)
                 case .myDynamics:
                     CreatorDynamicsView(mid: profile.mid, title: "我的动态")
+                case .mySpace:
+                    MemberSpaceView(
+                        mid: profile.mid,
+                        initialName: profile.name,
+                        initialFace: profile.avatarURL?.absoluteString
+                    )
                 }
             }
             .task {

@@ -59,6 +59,7 @@ struct DynamicsView: View {
     @State private var selectedPostForDetail: DynamicPost?
     @State private var selectedSafariURL: URL?
     @State private var lightboxPayload: ImageLightboxPayload?
+    @State private var selectedMember: MemberSpaceRoute?
 
     private var effectiveFeed: DynamicsFeed {
         switch activeFilter {
@@ -175,6 +176,9 @@ struct DynamicsView: View {
                                                 onTapImages: { urls, index in
                                                     lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
                                                 },
+                                                onTapAuthor: { route in
+                                                    selectedMember = route
+                                                },
                                                 onTapComment: {
                                                     selectedPostForDetail = post
                                                 },
@@ -237,6 +241,13 @@ struct DynamicsView: View {
             }
             .fullScreenCover(item: $lightboxPayload) { payload in
                 ImageLightboxView(payload: payload)
+            }
+            .navigationDestination(item: $selectedMember) { route in
+                MemberSpaceView(
+                    mid: route.mid,
+                    initialName: route.initialName,
+                    initialFace: route.initialFace
+                )
             }
             #if os(iOS)
             .sheet(item: $selectedSafariURL) { url in
@@ -319,21 +330,51 @@ struct DynamicXPostRow: View {
     let onTapBangumi: (Int?, Int?, String) -> Void
     let onTapLink: (URL) -> Void
     var onTapImages: (([URL], Int) -> Void)? = nil
+    var onTapAuthor: ((MemberSpaceRoute) -> Void)? = nil
     let onTapComment: () -> Void
     var onRepost: (() -> Void)? = nil
     let onToggleLike: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AvatarView(assetName: post.authorFaceURL?.absoluteString, size: 42)
+            if let onTapAuthor, let mid = post.authorID, mid > 0 {
+                Button {
+                    onTapAuthor(MemberSpaceRoute(
+                        mid: mid,
+                        initialName: post.authorName,
+                        initialFace: post.authorFaceURL?.absoluteString
+                    ))
+                } label: {
+                    AvatarView(assetName: post.authorFaceURL?.absoluteString, size: 42)
+                }
+                .buttonStyle(.plain)
+            } else {
+                AvatarView(assetName: post.authorFaceURL?.absoluteString, size: 42)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 // 作者名 + 认证徽章 + 动态动作 + 时间
                 HStack(alignment: .center, spacing: 5) {
-                    Text(post.authorName ?? "UP 主")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(post.authorIsVIP ? Color.pink : Color.primary)
-                        .lineLimit(1)
+                    if let onTapAuthor, let mid = post.authorID, mid > 0 {
+                        Button {
+                            onTapAuthor(MemberSpaceRoute(
+                                mid: mid,
+                                initialName: post.authorName,
+                                initialFace: post.authorFaceURL?.absoluteString
+                            ))
+                        } label: {
+                            Text(post.authorName ?? "UP 主")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(post.authorIsVIP ? Color.pink : Color.primary)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(post.authorName ?? "UP 主")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(post.authorIsVIP ? Color.pink : Color.primary)
+                            .lineLimit(1)
+                    }
 
                     OfficialVerifyBadge(kind: post.authorVerify, font: .caption)
 
@@ -781,6 +822,7 @@ private struct DynamicDetailSheet: View {
     @State private var selectedRootReply: Reply?
     @State private var showRootReplySheet = false
     @State private var lightboxPayload: ImageLightboxPayload?
+    @State private var selectedMember: MemberSpaceRoute?
 
     private var displayedPost: DynamicPost { fullPost ?? post }
     private var commentOID: Int? { displayedPost.commentID.flatMap(Int.init) }
@@ -806,6 +848,9 @@ private struct DynamicDetailSheet: View {
                             onTapLink: { _ in },
                             onTapImages: { urls, idx in
                                 lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: idx)
+                            },
+                            onTapAuthor: { route in
+                                selectedMember = route
                             },
                             onTapComment: {},
                             onToggleLike: {}
@@ -954,6 +999,13 @@ private struct DynamicDetailSheet: View {
             }
             .fullScreenCover(item: $lightboxPayload) { payload in
                 ImageLightboxView(payload: payload)
+            }
+            .navigationDestination(item: $selectedMember) { route in
+                MemberSpaceView(
+                    mid: route.mid,
+                    initialName: route.initialName,
+                    initialFace: route.initialFace
+                )
             }
         }
         .presentationDetents([.medium, .large])

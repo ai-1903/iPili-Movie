@@ -12,6 +12,7 @@ enum HomeDestination: Hashable {
     case conversation(Conversation)
     case contacts
     case notifications(NotificationKind)
+    case member(MemberSpaceRoute)
 }
 
 struct HomeView: View {
@@ -56,11 +57,29 @@ struct HomeView: View {
                                 VideoCard(
                                     video: video,
                                     onTap: { playerRouter.open(video) },
+                                    onTapAuthor: {
+                                        navPath.append(HomeDestination.member(
+                                            MemberSpaceRoute(
+                                                mid: video.owner.mid,
+                                                initialName: video.owner.name,
+                                                initialFace: video.owner.face
+                                            )
+                                        ))
+                                    },
                                     coverContextMenu: {
                                         VideoContextMenu(
                                             video: video,
                                             onWatchLater: {
                                                 Task { await uiState.addWatchLater(video: video, using: services) }
+                                            },
+                                            onOpenProfile: {
+                                                navPath.append(HomeDestination.member(
+                                                    MemberSpaceRoute(
+                                                        mid: video.owner.mid,
+                                                        initialName: video.owner.name,
+                                                        initialFace: video.owner.face
+                                                    )
+                                                ))
                                             },
                                             onNotInterested: { hiddenIDs.insert(video.id) },
                                             onBlock: {
@@ -126,6 +145,13 @@ struct HomeView: View {
                     ContactsView(initialTab: .following)
                 case .notifications(let kind):
                     NotificationFeedView(kind: kind)
+                case .member(let route):
+                    MemberSpaceView(
+                        mid: route.mid,
+                        initialName: route.initialName,
+                        initialFace: route.initialFace,
+                        fromViewAid: route.fromViewAid
+                    )
                 }
             }
             .refreshable { await loadInitial(showLoading: false) }

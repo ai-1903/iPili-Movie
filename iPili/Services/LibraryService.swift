@@ -1,8 +1,9 @@
 import Foundation
 
-nonisolated struct VideoKey: Hashable, Codable, Sendable {
+nonisolated struct VideoKey: Identifiable, Hashable, Codable, Sendable {
     let aid: Int
     let bvid: String
+    var id: String { "\(aid)-\(bvid)" }
 
     init(aid: Int, bvid: String) { self.aid = aid; self.bvid = bvid }
     init(_ video: Video) { self.init(aid: video.aid, bvid: video.bvid) }

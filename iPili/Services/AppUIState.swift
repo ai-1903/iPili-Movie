@@ -112,12 +112,16 @@ final class AppUIState {
     }
 
     func addWatchLater(video: Video, using services: AppServices) async {
+        await addWatchLater(videoKey: VideoKey(video), using: services)
+    }
+
+    func addWatchLater(videoKey: VideoKey, using services: AppServices) async {
         if !services.account.state.isAuthenticated {
             presentAddAccountLoginSheet()
             return
         }
         do {
-            try await services.later.setIncluded(true, video: VideoKey(video))
+            try await services.later.setIncluded(true, video: videoKey)
             showToast("已加入稍后再看")
         } catch ServiceError.loginRequired, ServiceError.sessionExpired {
             presentAddAccountLoginSheet()

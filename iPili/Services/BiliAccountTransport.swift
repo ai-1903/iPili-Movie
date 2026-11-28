@@ -68,6 +68,8 @@ actor BiliAccountTransport {
         case passport = "passport.bilibili.com"
         case messages = "api.vc.bilibili.com"
         case system = "message.bilibili.com"
+        case space = "space.bilibili.com"
+        case live = "api.live.bilibili.com"
     }
 
     private let session: URLSession
@@ -200,6 +202,92 @@ actor BiliAccountTransport {
         default: throw ServiceError.transport
         }
         return try Self.decodeResponse(result.0, writes: true)
+    }
+
+    /// App 端 GET 签名请求（参照 PiliPlus `account_mgr.dart`，登录态附带 `access_key`，游客态不附带亦可访问公开空间）。
+    func appSignedGet(
+        _ path: String,
+        host: Host = .app,
+        query: [String: String],
+        accessKey: String?
+    ) async throws -> BiliJSON {
+        var params = query
+        if let accessKey, !accessKey.isEmpty {
+            params["access_key"] = accessKey
+        }
+        if params["mobi_app"] == nil { params["mobi_app"] = "android" }
+        if params["platform"] == nil { params["platform"] = "android" }
+        if params["build"] == nil { params["build"] = "8430300" }
+        let signed = BiliAppSign.signed(params)
+
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host.rawValue
+        components.path = path
+        components.percentEncodedQuery = BiliAppSign.canonicalQuery(signed)
+        guard let url = components.url else { throw ServiceError.invalidInput }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        request.setValue(BilibiliConstants.appHDUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("cronet", forHTTPHeaderField: "bili-http-engine")
+
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw ServiceError.transport
+        }
+        guard let response = result.1 as? HTTPURLResponse else { throw ServiceError.invalidResponse }
+        switch response.statusCode {
+        case 200..<300: break
+        case 401: throw ServiceError.sessionExpired
+        case 403: throw ServiceError.forbidden
+        case 429: throw ServiceError.rateLimited(retryAfterSeconds: response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
+        default: throw ServiceError.transport
+        }
+        return try Self.decodeResponse(result.0, writes: false)
+    }
+
+    /// 兼容返回 `{"status": true}`（如 `/ajax/report/add`）或标准 `{"code": 0}` 的写请求。
+    func postRawEnvelope(
+        _ path: String,
+        host: Host,
+        form: [String: String],
+        cookies: AccountCookies,
+        referer: String = BilibiliConstants.referer
+    ) async throws -> BiliJSON {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host.rawValue
+        components.path = path
+        guard let url = components.url else { throw ServiceError.invalidInput }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue(BilibiliConstants.pcUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        request.setValue("https://\(host.rawValue)", forHTTPHeaderField: "Origin")
+        request.setValue(cookies.header, forHTTPHeaderField: "Cookie")
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.formBody(form)
+
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            throw ServiceError.outcomeUnknown
+        }
+        guard let response = result.1 as? HTTPURLResponse else { throw ServiceError.invalidResponse }
+        guard (200..<300).contains(response.statusCode) else { throw ServiceError.transport }
+        guard let envelope = try? JSONDecoder().decode(BiliJSON.self, from: result.0) else {
+            throw ServiceError.invalidResponse
+        }
+        return envelope
     }
 
     nonisolated static func formBody(_ fields: [String: String]) -> Data {

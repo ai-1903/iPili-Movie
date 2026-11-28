@@ -5,12 +5,14 @@
 
 import SwiftUI
 
-/// 视频长按菜单（支持分享、复制链接、保存封面、稍后再看、不感兴趣与拉黑）。
+/// 视频长按菜单（支持分享、复制链接、保存封面、收藏、稍后再看、查看 UP 主页、不感兴趣与拉黑）。
 struct VideoContextMenu: View {
     @Environment(AppUIState.self) private var uiState: AppUIState?
 
     let video: Video
+    var onFavorite: (() -> Void)? = nil
     var onWatchLater: (() -> Void)? = nil
+    var onOpenProfile: (() -> Void)? = nil
     var onNotInterested: (() -> Void)? = nil
     var onBlock: (() -> Void)? = nil
 
@@ -34,8 +36,14 @@ struct VideoContextMenu: View {
             }
         }
         Divider()
+        if let onFavorite {
+            Button("添加到收藏夹", systemImage: "star", action: onFavorite)
+        }
         if let onWatchLater {
             Button("稍后再看", systemImage: "clock.badge", action: onWatchLater)
+        }
+        if let onOpenProfile, video.owner.mid > 0 {
+            Button("查看 UP 主页", systemImage: "person.crop.circle", action: onOpenProfile)
         }
         if let onNotInterested {
             Button("不感兴趣", systemImage: "hand.thumbsdown", action: onNotInterested)
@@ -51,6 +59,7 @@ struct VideoContextMenu: View {
 struct VideoCard<MenuContent: View>: View {
     let video: Video
     let onTap: () -> Void
+    var onTapAuthor: (() -> Void)? = nil
     @ViewBuilder let coverContextMenu: () -> MenuContent
 
     var body: some View {
@@ -62,9 +71,18 @@ struct VideoCard<MenuContent: View>: View {
                 }
                 .onTapGesture(perform: onTap)
 
-            Button(action: onTap) {
-                HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if let onTapAuthor, video.owner.mid > 0 {
+                    Button(action: onTapAuthor) {
+                        AvatarView(assetName: video.owner.face, size: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看 \(video.owner.name) 主页")
+                } else {
                     AvatarView(assetName: video.owner.face, size: 36)
+                }
+
+                Button(action: onTap) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(video.title)
                             .font(.headline)
@@ -81,11 +99,11 @@ struct VideoCard<MenuContent: View>: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
                 }
-                .contentShape(.rect)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(video.title)，\(video.owner.name)，时长 \(Format.duration(TimeInterval(video.duration)))")
@@ -93,9 +111,10 @@ struct VideoCard<MenuContent: View>: View {
 }
 
 extension VideoCard where MenuContent == EmptyView {
-    init(video: Video, onTap: @escaping () -> Void = {}) {
+    init(video: Video, onTap: @escaping () -> Void = {}, onTapAuthor: (() -> Void)? = nil) {
         self.video = video
         self.onTap = onTap
+        self.onTapAuthor = onTapAuthor
         self.coverContextMenu = { EmptyView() }
     }
 }

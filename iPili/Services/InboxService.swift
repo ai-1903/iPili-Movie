@@ -342,8 +342,18 @@ nonisolated protocol InboxAPI: Sendable {
     func setMuted(_ muted: Bool, talkerMID: Int) async throws
     func removeConversation(_ id: Conversation.ID) async throws
     func notifications(_ kind: NotificationKind, after: NotificationCursor?) async throws -> CursorPage<InboxNotification, NotificationCursor>
-    func followings(page: Int) async throws -> (items: [ContactUser], hasMore: Bool)
-    func fans(page: Int) async throws -> (items: [ContactUser], hasMore: Bool)
+    func followings(mid: Int?, page: Int) async throws -> (items: [ContactUser], hasMore: Bool)
+    func fans(mid: Int?, page: Int) async throws -> (items: [ContactUser], hasMore: Bool)
+}
+
+extension InboxAPI {
+    nonisolated func followings(page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
+        try await followings(mid: nil, page: page)
+    }
+
+    nonisolated func fans(page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
+        try await fans(mid: nil, page: page)
+    }
 }
 
 nonisolated struct InboxService: InboxAPI {
@@ -780,27 +790,51 @@ nonisolated struct InboxService: InboxAPI {
         return CursorPage(items: items, next: next == cursor ? nil : next)
     }
 
-    // MARK: - 通讯录（关注 / 粉丝）
+    // MARK: - 通讯录（关注 / 粉丝，支持本人或指定 UP 主）
 
-    func followings(page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
-        let session = try await api.account.snapshot()
-        let data = try await api.request("/x/relation/followings", query: [
-            "vmid": String(session.mid),
-            "pn": String(max(1, page)),
-            "ps": "20",
-            "order": "desc",
-        ], expectedGeneration: session.generation)
+    func followings(mid: Int?, page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
+        let targetMID: Int
+        let data: BiliJSON
+        if let mid, mid > 0 {
+            targetMID = mid
+            data = try await api.optionalRequest("/x/relation/followings", query: [
+                "vmid": String(targetMID),
+                "pn": String(max(1, page)),
+                "ps": "20",
+                "order": "desc",
+            ])
+        } else {
+            let session = try await api.account.snapshot()
+            data = try await api.request("/x/relation/followings", query: [
+                "vmid": String(session.mid),
+                "pn": String(max(1, page)),
+                "ps": "20",
+                "order": "desc",
+            ], expectedGeneration: session.generation)
+        }
         return Self.parseContactPage(data, page: page)
     }
 
-    func fans(page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
-        let session = try await api.account.snapshot()
-        let data = try await api.request("/x/relation/fans", query: [
-            "vmid": String(session.mid),
-            "pn": String(max(1, page)),
-            "ps": "20",
-            "order": "desc",
-        ], expectedGeneration: session.generation)
+    func fans(mid: Int?, page: Int) async throws -> (items: [ContactUser], hasMore: Bool) {
+        let targetMID: Int
+        let data: BiliJSON
+        if let mid, mid > 0 {
+            targetMID = mid
+            data = try await api.optionalRequest("/x/relation/fans", query: [
+                "vmid": String(targetMID),
+                "pn": String(max(1, page)),
+                "ps": "20",
+                "order": "desc",
+            ])
+        } else {
+            let session = try await api.account.snapshot()
+            data = try await api.request("/x/relation/fans", query: [
+                "vmid": String(session.mid),
+                "pn": String(max(1, page)),
+                "ps": "20",
+                "order": "desc",
+            ], expectedGeneration: session.generation)
+        }
         return Self.parseContactPage(data, page: page)
     }
 

@@ -40,6 +40,7 @@ struct PlayerInfoPanel: View {
     var onOpenProgram: (() -> Void)? = nil
     var onSelectPGCEpisode: ((PGCEpisode) -> Void)? = nil
     var onSelectUGCEpisode: ((UGCSeasonEpisode) -> Void)? = nil
+    var onOpenAuthor: ((MemberSpaceRoute) -> Void)? = nil
     let onRestart: () -> Void
     let onDownload: () -> Void
     let onToggleFollow: () -> Void
@@ -302,21 +303,36 @@ struct PlayerInfoPanel: View {
 
     private func upInfoRow(card: MemberCard) -> some View {
         HStack(spacing: 12) {
-            AvatarView(assetName: card.face, size: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(card.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    OfficialVerifyBadge(kind: card.officialVerify, font: .caption)
+            Button {
+                guard card.mid > 0 else { return }
+                onOpenAuthor?(MemberSpaceRoute(
+                    mid: card.mid,
+                    initialName: card.name,
+                    initialFace: card.face,
+                    fromViewAid: video.aid > 0 ? String(video.aid) : nil
+                ))
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarView(assetName: card.face, size: 42)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(card.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            OfficialVerifyBadge(kind: card.officialVerify, font: .caption)
+                        }
+                        Text("\(Format.count(card.follower)) 粉丝 · \(card.archiveCount) 视频")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
                 }
-                Text("\(Format.count(card.follower)) 粉丝 · \(card.archiveCount) 视频")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
+                .contentShape(.rect)
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看 \(card.name) 主页")
 
             // 液态玻璃关注按钮
             Button(action: onToggleFollow) {
@@ -548,6 +564,7 @@ struct PlayerCommentsPanel: View {
     let onTapRootReply: () -> Void
     var onToggleLikeReply: ((Reply) -> Void)? = nil
     var onTapReplyImage: (([URL], Int) -> Void)? = nil
+    var onOpenCommentAuthor: ((MemberSpaceRoute) -> Void)? = nil
     let onLoadMore: () -> Void
 
     private var visibleReplies: [Reply] {
@@ -657,7 +674,14 @@ struct PlayerCommentsPanel: View {
                             Button("复制评论", systemImage: "doc.on.doc") {
                                 onCopyText(reply.content.message, "已复制评论")
                             }
-                            if Int(reply.member.mid) != nil {
+                            if let mid = Int(reply.member.mid), mid > 0 {
+                                Button("查看 \(reply.member.uname) 主页", systemImage: "person.crop.circle") {
+                                    onOpenCommentAuthor?(MemberSpaceRoute(
+                                        mid: mid,
+                                        initialName: reply.member.uname,
+                                        initialFace: reply.member.avatar
+                                    ))
+                                }
                                 Divider()
                                 Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
                                     onBlockReplyAuthor(reply.member)
@@ -799,7 +823,18 @@ struct PlayerCommentsPanel: View {
         return VStack(alignment: .leading, spacing: 8) {
             // 头像 + 用户名/大会员粉色/认证徽章 + IP 属地（放用户名下方）
             HStack(alignment: .top, spacing: 12) {
-                AvatarView(assetName: reply.member.avatar, size: 38)
+                Button {
+                    if let mid = Int(reply.member.mid), mid > 0 {
+                        onOpenCommentAuthor?(MemberSpaceRoute(
+                            mid: mid,
+                            initialName: reply.member.uname,
+                            initialFace: reply.member.avatar
+                        ))
+                    }
+                } label: {
+                    AvatarView(assetName: reply.member.avatar, size: 38)
+                }
+                .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .center, spacing: 5) {
                         Text(reply.member.uname)

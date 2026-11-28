@@ -64,6 +64,7 @@ struct VideoPlayerScreen: View {
     @State private var showLoginSheetInPlayer = false
     @State private var showRootReplySheet = false
     @State private var lightboxPayload: ImageLightboxPayload? = nil
+    @State private var presentedMemberSpace: MemberSpaceRoute? = nil
     @State private var activeSettingsTab: PlayerSettingsTab? = nil
     @State private var isLandscapeSnapshot = false
 
@@ -213,6 +214,24 @@ struct VideoPlayerScreen: View {
         }
         .fullScreenCover(item: $lightboxPayload) { payload in
             ImageLightboxView(payload: payload)
+        }
+        .sheet(item: $presentedMemberSpace) { route in
+            NavigationStack {
+                MemberSpaceView(
+                    mid: route.mid,
+                    initialName: route.initialName,
+                    initialFace: route.initialFace,
+                    fromViewAid: route.fromViewAid,
+                    showCloseButton: true,
+                    onOpenVideoFromSheet: { bvid, title in
+                        presentedMemberSpace = nil
+                        router.push(bvid: bvid, title: title)
+                    }
+                )
+            }
+            .environment(router)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(item: $activeSettingsTab) { tab in
             PlayerSettingsContainerSheet(
@@ -1199,6 +1218,9 @@ struct VideoPlayerScreen: View {
                             onSelectUGCEpisode: { ep in
                                 router.push(bvid: ep.bvid, title: ep.title)
                             },
+                            onOpenAuthor: { route in
+                                presentedMemberSpace = route
+                            },
                             onRestart: { controller.restartFromBeginning() },
                             onDownload: { triggerDownload() },
                             onToggleFollow: { Task { await toggleFollow() } },
@@ -1276,6 +1298,9 @@ struct VideoPlayerScreen: View {
                             },
                             onTapReplyImage: { urls, index in
                                 lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
+                            },
+                            onOpenCommentAuthor: { route in
+                                presentedMemberSpace = route
                             },
                             onLoadMore: {
                                 Task { await loadMoreReplies() }
@@ -1956,111 +1981,6 @@ private struct CoinActionSheet: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
-    }
-}
-
-// MARK: - 收藏夹选择弹窗（按差集提交）
-
-private struct FavoriteFoldersSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let video: Video
-    let services: AppServices
-    let onSaved: (VideoRelation) -> Void
-
-    @State private var folders: [FavoriteFolder] = []
-    @State private var originalSelection: Set<Int> = []
-    @State private var selectedIDs: Set<Int> = []
-    @State private var state: LoadState<[FavoriteFolder]> = .loading
-    @State private var isSaving = false
-    @State private var errorMessage: String?
-
-    var body: some View {
-        NavigationStack {
-            LoadableContent(state: state, retry: { Task { await loadFolders() } }) { list in
-                List(list) { folder in
-                    Button {
-                        if selectedIDs.contains(folder.id) {
-                            selectedIDs.remove(folder.id)
-                        } else {
-                            selectedIDs.insert(folder.id)
-                        }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(folder.title)
-                                    .foregroundStyle(.primary)
-                                Text("\(folder.mediaCount) 个内容")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: selectedIDs.contains(folder.id) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selectedIDs.contains(folder.id) ? Color.accentColor : Color.secondary)
-                                .font(.title3)
-                        }
-                    }
-                }
-                .listStyle(.plain)
-            }
-            .navigationTitle("添加到收藏夹")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                    } else {
-                        Button("完成") {
-                            Task { await save() }
-                        }
-                        .fontWeight(.semibold)
-                    }
-                }
-            }
-            .alert("保存失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-                Button("好的", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .task { await loadFolders() }
-    }
-
-    private func loadFolders() async {
-        state = .loading
-        do {
-            let list = try await services.interactions.folders(for: VideoKey(video))
-            folders = list
-            originalSelection = Set(list.filter(\.containsVideo).map(\.id))
-            selectedIDs = originalSelection
-            state = .loaded(list)
-        } catch {
-            state = .failed
-        }
-    }
-
-    private func save() async {
-        let add = selectedIDs.subtracting(originalSelection)
-        let remove = originalSelection.subtracting(selectedIDs)
-        if add.isEmpty && remove.isEmpty {
-            dismiss()
-            return
-        }
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            let updated = try await services.interactions.updateFavorites(for: VideoKey(video), add: add, remove: remove)
-            onSaved(updated)
-            dismiss()
-        } catch {
-            errorMessage = AppUIState.errorMessage(for: error, fallback: "更新收藏失败")
-        }
     }
 }
 
