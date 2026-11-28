@@ -16,12 +16,25 @@ struct RootView: View {
     @State private var searchText = ""
     @State private var submittedQuery = ""
     @State private var playerRouter = PlayerRouter()
+    @State private var pipManager = PictureInPictureManager()
     @State private var searchHistory = SearchHistoryStore()
 
     var body: some View {
         @Bindable var bindableUIState = uiState
 
         ZStack {
+            #if os(iOS)
+            GeometryReader { geo in
+                let hostSize = pipManager.preferredPiPHostSize(for: geo.size)
+                PiPBackgroundHostView(manager: pipManager)
+                    .frame(width: hostSize.width, height: hostSize.height)
+                    .opacity(0.001)
+                    .allowsHitTesting(false)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            #endif
+
             TabView {
                 Tab("Today", systemImage: "text.rectangle.page") {
                     HomeView()
@@ -89,13 +102,29 @@ struct RootView: View {
             }
         }
         .environment(playerRouter)
+        .environment(pipManager)
+        .onAppear {
+            pipManager.router = playerRouter
+            pipManager.autoPiPOnBackground = services.settings.preferences.autoPiPOnBackground
+        }
+        .onChange(of: services.settings.preferences.autoPiPOnBackground) { _, enabled in
+            pipManager.autoPiPOnBackground = enabled
+        }
+        .onChange(of: playerRouter.stack) { _, newStack in
+            if !newStack.isEmpty {
+                pipManager.recordRouteStack(newStack)
+            }
+            pipManager.updateAutoStartFromInline()
+        }
         .sheet(isPresented: $bindableUIState.isAccountSheetPresented, onDismiss: {
             uiState.handleAccountSheetDismissed()
         }) {
             AccountSheetContainer()
+                .environment(playerRouter)
+                .environment(pipManager)
         }
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
-            VideoPlayerScreen(router: playerRouter)
+            VideoPlayerScreen(router: playerRouter, pipManager: pipManager)
         }
         .sheet(item: Binding(
             get: { uiState.presentedProgramSeasonID.map { IdentifiableSeasonID(id: $0) } },

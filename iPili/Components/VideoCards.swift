@@ -10,7 +10,9 @@ struct VideoContextMenu: View {
     @Environment(AppUIState.self) private var uiState: AppUIState?
 
     let video: Video
+    var onSaveCover: (() -> Void)? = nil
     var onWatchLater: (() -> Void)? = nil
+    var onFavorite: (() -> Void)? = nil
     var onNotInterested: (() -> Void)? = nil
     var onBlock: (() -> Void)? = nil
 
@@ -28,14 +30,21 @@ struct VideoContextMenu: View {
         }
         if video.pic != nil {
             Button("保存封面", systemImage: "photo.badge.arrow.down") {
-                Task {
-                    await uiState?.saveCoverImage(urlString: video.pic, title: video.title)
+                if let onSaveCover {
+                    onSaveCover()
+                } else {
+                    Task {
+                        await uiState?.saveCoverImage(urlString: video.pic, title: video.title)
+                    }
                 }
             }
         }
         Divider()
         if let onWatchLater {
             Button("稍后再看", systemImage: "clock.badge", action: onWatchLater)
+        }
+        if let onFavorite {
+            Button("收藏", systemImage: "star", action: onFavorite)
         }
         if let onNotInterested {
             Button("不感兴趣", systemImage: "hand.thumbsdown", action: onNotInterested)

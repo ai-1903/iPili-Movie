@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum DynamicsFeed: Hashable, Sendable {
-    case all, video, pgc, article, creator(Int), topic(id: String, sort: Int)
+    case all, video, pgc, article, creator(Int), space(Int), topic(id: String, sort: Int)
 }
 
 nonisolated struct DynamicsCursor: Hashable, Sendable {
@@ -261,6 +261,11 @@ nonisolated struct DynamicsService: DynamicsAPI {
         case .creator(let mid):
             guard mid > 0 else { throw ServiceError.invalidInput }
             query["host_mid"] = String(mid)
+        case .space(let mid):
+            guard mid > 0 else { throw ServiceError.invalidInput }
+            path = "/x/polymer/web-dynamic/v1/feed/space"
+            query["host_mid"] = String(mid)
+            query["timezone_offset"] = "-480"
         case .topic(let id, let sort):
             try validate(id)
             path = "/x/polymer/web-dynamic/v1/feed/topic"

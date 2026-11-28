@@ -29,6 +29,7 @@ struct ReplyDetailSheet: View {
     var currentVideoContext: (bvid: String, title: String, timestamp: Double)? = nil
     var onRequireLogin: (() -> Void)? = nil
     var onReplyPublished: ((Reply) -> Void)? = nil
+    var onOpenVideo: ((String, String) -> Void)? = nil
 
     @State private var detent: PresentationDetent = .medium
     @State private var subReplies: [Reply] = []
@@ -48,6 +49,10 @@ struct ReplyDetailSheet: View {
     @State private var errorToast: String?
     @State private var dialogRequest: ReplyDialogRequest?
     @State private var lightboxPayload: ImageLightboxPayload?
+    #if os(iOS)
+    @State private var selectableCopyPayload: SelectableCopyPayload?
+    @State private var safariURL: URL?
+    #endif
 
     private var blockedMIDs: Set<Int> {
         uiState?.blockedMIDs ?? []
@@ -71,19 +76,22 @@ struct ReplyDetailSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if services?.settings.blocks(rootReply.member.uname, in: .comments) != true {
-                            Button {
-                                selectTarget(rootReply)
-                            } label: {
-                                rootReplyCard
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 14)
-                                    .background(replyTarget?.rpid == rootReply.rpid ? Color.accentColor.opacity(0.1) : Color.clear)
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                replyContextMenu(for: rootReply, dismissAfterBlock: true)
-                            }
+                            rootReplyCard
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+                                .background(replyTarget?.rpid == rootReply.rpid ? Color.accentColor.opacity(0.1) : Color.clear)
+                                .contentShape(.rect)
+                                .onTapGesture {
+                                    selectTarget(rootReply)
+                                }
+                                .contextMenu {
+                                    replyContextMenu(for: rootReply, dismissAfterBlock: true)
+                                } preview: {
+                                    rootReplyCard
+                                        .padding(16)
+                                        .frame(width: 344, alignment: .leading)
+                                        .background(Color(white: 0.14), in: .rect(cornerRadius: 16, style: .continuous))
+                                }
                         }
 
                         Rectangle()
@@ -134,24 +142,27 @@ struct ReplyDetailSheet: View {
                         } else {
                             ForEach(visibleSubReplies) { item in
                                 let isSelected = replyTarget?.rpid == item.rpid
-                                Button {
-                                    selectTarget(item)
-                                } label: {
-                                    nestedReplyRow(item)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 10)
-                                        .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    replyContextMenu(for: item, dismissAfterBlock: false)
-                                }
-                                .onAppear {
-                                    if item.id == visibleSubReplies.last?.id && !isEnd {
-                                        Task { await loadMore() }
+                                nestedReplyRow(item)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                    .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+                                    .contentShape(.rect)
+                                    .onTapGesture {
+                                        selectTarget(item)
                                     }
-                                }
+                                    .contextMenu {
+                                        replyContextMenu(for: item, dismissAfterBlock: false)
+                                    } preview: {
+                                        nestedReplyRow(item)
+                                            .padding(16)
+                                            .frame(width: 344, alignment: .leading)
+                                            .background(Color(white: 0.14), in: .rect(cornerRadius: 16, style: .continuous))
+                                    }
+                                    .onAppear {
+                                        if item.id == visibleSubReplies.last?.id && !isEnd {
+                                            Task { await loadMore() }
+                                        }
+                                    }
                                 Divider()
                                     .overlay(Color.white.opacity(0.08))
                                     .padding(.leading, 56)
@@ -234,9 +245,23 @@ struct ReplyDetailSheet: View {
                 onTapReply: { target in
                     dialogRequest = nil
                     selectTarget(target)
+                },
+                onOpenVideo: { bvid, title in
+                    dialogRequest = nil
+                    dismiss()
+                    onOpenVideo?(bvid, title)
                 }
             )
         }
+        #if os(iOS)
+        .sheet(item: $selectableCopyPayload) { payload in
+            SelectableTextCopySheet(payload: payload)
+        }
+        .sheet(item: $safariURL) { url in
+            SafariSheetView(url: url)
+                .ignoresSafeArea()
+        }
+        #endif
         .fullScreenCover(item: $lightboxPayload) { payload in
             ImageLightboxView(payload: payload)
         }
@@ -264,10 +289,15 @@ struct ReplyDetailSheet: View {
                 dialogRequest = ReplyDialogRequest(dialogID: dialogID, focusRPID: reply.rpid)
             }
         }
-        Button("复制评论", systemImage: "doc.on.doc") {
+        Button("拷贝", systemImage: "doc.on.doc") {
             VideoShareHelper.copyToPasteboard(reply.content.message)
-            showLocalToast("已复制评论")
+            showLocalToast("已拷贝评论")
         }
+        #if os(iOS)
+        Button("选择拷贝…", systemImage: "character.cursor.ibeam") {
+            selectableCopyPayload = SelectableCopyPayload(title: "选择拷贝", text: reply.content.message)
+        }
+        #endif
         if let mid = Int(reply.member.mid), mid > 0, let services, let uiState {
             Divider()
             Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
@@ -305,10 +335,31 @@ struct ReplyDetailSheet: View {
                 }
             }
 
-            BiliRichTextView(text: rootReply.content.message, emotes: rootReply.content.emotes, emoteSize: 20)
-                .font(.body)
-                .foregroundStyle(.white.opacity(0.95))
-                .multilineTextAlignment(.leading)
+            BiliRichTextView(
+                text: rootReply.content.message,
+                emotes: rootReply.content.emotes,
+                emoteSize: 20,
+                detectLinks: true,
+                onTapURL: { url in
+                    #if os(iOS)
+                    safariURL = url
+                    #endif
+                }
+            )
+            .font(.body)
+            .foregroundStyle(.white.opacity(0.95))
+            .multilineTextAlignment(.leading)
+
+            let rootVideoCards = BiliCommentLinkAnalyzer.extractVideoCards(
+                in: rootReply.content.message,
+                jumpURLs: rootReply.content.jumpURLs
+            )
+            if !rootVideoCards.isEmpty {
+                CommentVideoCardsView(cards: rootVideoCards) { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                }
+            }
 
             if !rootReply.content.pictures.isEmpty {
                 replyPicturesStrip(rootReply.content.pictures)
@@ -349,10 +400,31 @@ struct ReplyDetailSheet: View {
                 }
             }
 
-            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.88))
-                .multilineTextAlignment(.leading)
+            BiliRichTextView(
+                text: item.content.message,
+                emotes: item.content.emotes,
+                emoteSize: 18,
+                detectLinks: true,
+                onTapURL: { url in
+                    #if os(iOS)
+                    safariURL = url
+                    #endif
+                }
+            )
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.88))
+            .multilineTextAlignment(.leading)
+
+            let itemVideoCards = BiliCommentLinkAnalyzer.extractVideoCards(
+                in: item.content.message,
+                jumpURLs: item.content.jumpURLs
+            )
+            if !itemVideoCards.isEmpty {
+                CommentVideoCardsView(cards: itemVideoCards) { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                }
+            }
 
             if !item.content.pictures.isEmpty {
                 replyPicturesStrip(item.content.pictures)
@@ -560,10 +632,15 @@ private struct ReplyDialogSheet: View {
     let dialogID: Int
     let focusRPID: Int
     let onTapReply: (Reply) -> Void
+    var onOpenVideo: ((String, String) -> Void)? = nil
 
     @State private var items: [Reply] = []
     @State private var isLoading = true
     @State private var loadError = false
+    #if os(iOS)
+    @State private var selectableCopyPayload: SelectableCopyPayload?
+    @State private var safariURL: URL?
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -582,42 +659,30 @@ private struct ReplyDialogSheet: View {
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 ForEach(items) { item in
                                     let isFocused = item.rpid == focusRPID
-                                    Button {
-                                        onTapReply(item)
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            HStack(alignment: .top, spacing: 10) {
-                                                AvatarView(assetName: item.member.avatar, size: 32)
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    HStack(spacing: 5) {
-                                                        Text(item.member.uname)
-                                                            .font(.subheadline.weight(.semibold))
-                                                            .foregroundStyle(item.member.isVIP ? Color.pink : Color.white)
-                                                        OfficialVerifyBadge(kind: item.member.officialVerify, font: .caption2)
-                                                        Spacer()
-                                                        Text(item.postedAt, format: .relative(presentation: .named))
-                                                            .font(.caption2)
-                                                            .foregroundStyle(.white.opacity(0.5))
-                                                    }
-                                                    if let loc = item.location, !loc.isEmpty {
-                                                        Text(loc)
-                                                            .font(.caption2)
-                                                            .foregroundStyle(.white.opacity(0.45))
-                                                    }
-                                                }
-                                            }
-                                            BiliRichTextView(text: item.content.message, emotes: item.content.emotes, emoteSize: 18)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.white.opacity(0.92))
-                                                .multilineTextAlignment(.leading)
-                                        }
+                                    dialogItemView(item)
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 12)
                                         .background(isFocused ? Color.accentColor.opacity(0.16) : Color.clear)
                                         .contentShape(.rect)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .id(item.rpid)
+                                        .onTapGesture {
+                                            onTapReply(item)
+                                        }
+                                        .contextMenu {
+                                            Button("拷贝", systemImage: "doc.on.doc") {
+                                                VideoShareHelper.copyToPasteboard(item.content.message)
+                                            }
+                                            #if os(iOS)
+                                            Button("选择拷贝…", systemImage: "character.cursor.ibeam") {
+                                                selectableCopyPayload = SelectableCopyPayload(title: "选择拷贝", text: item.content.message)
+                                            }
+                                            #endif
+                                        } preview: {
+                                            dialogItemView(item)
+                                                .padding(16)
+                                                .frame(width: 344, alignment: .leading)
+                                                .background(Color(white: 0.14), in: .rect(cornerRadius: 16, style: .continuous))
+                                        }
+                                        .id(item.rpid)
 
                                     Divider().overlay(Color.white.opacity(0.08))
                                 }
@@ -648,8 +713,67 @@ private struct ReplyDialogSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        #if os(iOS)
+        .sheet(item: $selectableCopyPayload) { payload in
+            SelectableTextCopySheet(payload: payload)
+        }
+        .sheet(item: $safariURL) { url in
+            SafariSheetView(url: url)
+                .ignoresSafeArea()
+        }
+        #endif
         .task {
             await loadDialog()
+        }
+    }
+
+    private func dialogItemView(_ item: Reply) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                AvatarView(assetName: item.member.avatar, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(item.member.uname)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(item.member.isVIP ? Color.pink : Color.white)
+                        OfficialVerifyBadge(kind: item.member.officialVerify, font: .caption2)
+                        Spacer()
+                        Text(item.postedAt, format: .relative(presentation: .named))
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    if let loc = item.location, !loc.isEmpty {
+                        Text(loc)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                }
+            }
+            BiliRichTextView(
+                text: item.content.message,
+                emotes: item.content.emotes,
+                emoteSize: 18,
+                detectLinks: true,
+                onTapURL: { url in
+                    #if os(iOS)
+                    safariURL = url
+                    #endif
+                }
+            )
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.92))
+            .multilineTextAlignment(.leading)
+
+            let cards = BiliCommentLinkAnalyzer.extractVideoCards(
+                in: item.content.message,
+                jumpURLs: item.content.jumpURLs
+            )
+            if !cards.isEmpty {
+                CommentVideoCardsView(cards: cards) { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                }
+            }
         }
     }
 

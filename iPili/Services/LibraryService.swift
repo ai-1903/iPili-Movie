@@ -174,6 +174,7 @@ nonisolated protocol InteractionAPI: Sendable {
     func setDisliked(_ disliked: Bool, for video: VideoKey) async throws -> VideoRelation
     func addCoins(_ amount: CoinAmount, alsoLike: Bool, to video: VideoKey) async throws -> VideoRelation
     func setFollowing(_ following: Bool, mid: Int) async throws
+    func followRelations(mids: [Int]) async throws -> [Int: Bool]
     func folders(for video: VideoKey) async throws -> [FavoriteFolder]
     func favoriteFolders() async throws -> [FavoriteFolder]
     func favorites(in folderID: Int, keyword: String, after: FavoritesCursor?) async throws -> CursorPage<FavoriteVideo, FavoritesCursor>
@@ -434,6 +435,29 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             "act": following ? "1" : "2",
             "re_src": "11",
         ])
+    }
+
+    /// 批量查询合作视频成员关注态（参照 PiliPlus `Api.relations` `/x/relation/relations`）。
+    func followRelations(mids: [Int]) async throws -> [Int: Bool] {
+        let valid = Array(Set(mids.filter { $0 > 0 }))
+        guard !valid.isEmpty else { return [:] }
+        let generation = try await api.account.snapshot().generation
+        let data = try await api.request(
+            "/x/relation/relations",
+            query: ["fids": valid.map(String.init).joined(separator: ",")],
+            expectedGeneration: generation
+        )
+        var result: [Int: Bool] = [:]
+        if let dict = data.object {
+            for (key, value) in dict {
+                let mid = value["mid"].int ?? Int(key) ?? 0
+                guard mid > 0 else { continue }
+                let attr = value["attribute"].int ?? 0
+                // B 站关系属性：1=悄悄关注, 2=已关注, 6=互相关注
+                result[mid] = (attr == 1 || attr == 2 || attr == 6)
+            }
+        }
+        return result
     }
 
     func folders(for video: VideoKey) async throws -> [FavoriteFolder] {

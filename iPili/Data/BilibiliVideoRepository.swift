@@ -415,6 +415,17 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             }
         }
         let pictures = (contentObj["pictures"].items ?? []).compactMap { $0["img_src"].mediaURL }
+        var jumpURLs: [String: ReplyJumpLink] = [:]
+        if let jumpDict = contentObj["jump_url"].object {
+            for (key, value) in jumpDict {
+                let title = value["title"].text ?? key
+                let rawURL = value["url"].text ?? key
+                let parsedURL = BilibiliConstants.normalizedHTTPSURL(from: rawURL) ?? URL(string: rawURL)
+                let isSearch = (value["extra"]["is_word_search"].flag ?? false)
+                    || (value["extra"]["is_word_search"].int == 1)
+                jumpURLs[key] = ReplyJumpLink(key: key, title: title, url: parsedURL, isWordSearch: isSearch)
+            }
+        }
         let previews = (row["replies"].items ?? []).compactMap { parseBiliJSONReply($0) }
         let isVIP = (member["vip"]["vipStatus"].int ?? member["vip"]["status"].int ?? 0) == 1
         let verify = OfficialVerifyKind(
@@ -435,7 +446,8 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             content: ReplyContent(
                 message: contentObj["message"].text ?? "",
                 emotes: emotes,
-                pictures: pictures
+                pictures: pictures,
+                jumpURLs: jumpURLs
             ),
             location: row["reply_control"]["location"].text,
             subReplyCount: row["rcount"].int ?? previews.count,
@@ -693,6 +705,30 @@ private nonisolated struct UGCSeasonArcDTO: Decodable, Sendable {
     let duration: Int?
 }
 
+private nonisolated struct VideoStaffDTO: Decodable, Sendable {
+    let mid: Int?
+    let title: String?
+    let name: String?
+    let face: String?
+    let follower: Int?
+    let vip: ReplyVIPDTO?
+    let official: OfficialVerifyDTO?
+
+    func toStaff() -> VideoStaff? {
+        guard let mid, mid > 0 else { return nil }
+        let isVIP = (vip?.vipStatus ?? vip?.status ?? 0) == 1
+        return VideoStaff(
+            mid: mid,
+            title: title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? title! : "合作成员",
+            name: name ?? "UP 主",
+            face: BilibiliConstants.normalizedHTTPSURL(from: face)?.absoluteString,
+            follower: follower ?? 0,
+            isVIP: isVIP,
+            officialVerify: OfficialVerifyKind(role: official?.role, type: official?.type)
+        )
+    }
+}
+
 private nonisolated struct VideoDetailDTO: Decodable, Sendable {
     let bvid: String
     let aid: Int
@@ -707,9 +743,10 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
     let dimension: DimensionDTO?
     let pages: [VideoPageDTO]?
     let ugcSeason: UGCSeasonDTO?
+    let staff: [VideoStaffDTO]?
 
     enum CodingKeys: String, CodingKey {
-        case bvid, aid, cid, pic, title, pubdate, desc, duration, owner, stat, dimension, pages
+        case bvid, aid, cid, pic, title, pubdate, desc, duration, owner, stat, dimension, pages, staff
         case ugcSeason = "ugc_season"
     }
 
@@ -741,6 +778,7 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
             return UGCSeasonSection(id: sec.id ?? idx, title: secTitle, episodes: eps)
         }
         let seasonEps = mappedSections.flatMap(\.episodes)
+        let mappedStaff = (staff ?? []).compactMap { $0.toStaff() }
         return Video(
             bvid: bvid,
             aid: aid,
@@ -756,7 +794,8 @@ private nonisolated struct VideoDetailDTO: Decodable, Sendable {
             pages: mappedPages,
             ugcSeasonTitle: ugcSeason?.title,
             ugcSeasonEpisodes: seasonEps,
-            ugcSeasonSections: mappedSections
+            ugcSeasonSections: mappedSections,
+            staff: mappedStaff
         )
     }
 }
@@ -956,7 +995,8 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
             content: ReplyContent(
                 message: content?.message ?? "",
                 emotes: content?.resolvedEmotes ?? [:],
-                pictures: content?.resolvedPictures ?? []
+                pictures: content?.resolvedPictures ?? [],
+                jumpURLs: content?.resolvedJumpURLs ?? [:]
             ),
             location: replyControl?.location,
             subReplyCount: rcount ?? (replies?.count ?? 0),
@@ -1030,10 +1070,41 @@ private nonisolated struct ReplyPictureDTO: Decodable, Sendable {
     }
 }
 
+private nonisolated struct ReplyJumpExtraDTO: Decodable, Sendable {
+    let isWordSearch: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case isWordSearch = "is_word_search"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let flag = try? c.decode(Bool.self, forKey: .isWordSearch) {
+            isWordSearch = flag
+        } else if let num = try? c.decode(Int.self, forKey: .isWordSearch) {
+            isWordSearch = num != 0
+        } else {
+            isWordSearch = nil
+        }
+    }
+}
+
+private nonisolated struct ReplyJumpURLDTO: Decodable, Sendable {
+    let title: String?
+    let url: String?
+    let extra: ReplyJumpExtraDTO?
+}
+
 private nonisolated struct ReplyContentDTO: Decodable, Sendable {
     let message: String?
     let emote: [String: ReplyEmoteDTO]?
     let pictures: [ReplyPictureDTO]?
+    let jumpURL: [String: ReplyJumpURLDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case message, emote, pictures
+        case jumpURL = "jump_url"
+    }
 
     var resolvedEmotes: [String: URL] {
         guard let emote else { return [:] }
@@ -1048,6 +1119,22 @@ private nonisolated struct ReplyContentDTO: Decodable, Sendable {
 
     var resolvedPictures: [URL] {
         (pictures ?? []).compactMap { BilibiliConstants.normalizedHTTPSURL(from: $0.imgSrc) }
+    }
+
+    var resolvedJumpURLs: [String: ReplyJumpLink] {
+        guard let jumpURL else { return [:] }
+        var map: [String: ReplyJumpLink] = [:]
+        for (key, value) in jumpURL {
+            let rawURL = value.url ?? key
+            let parsedURL = BilibiliConstants.normalizedHTTPSURL(from: rawURL) ?? URL(string: rawURL)
+            map[key] = ReplyJumpLink(
+                key: key,
+                title: value.title ?? key,
+                url: parsedURL,
+                isWordSearch: value.extra?.isWordSearch ?? false
+            )
+        }
+        return map
     }
 }
 

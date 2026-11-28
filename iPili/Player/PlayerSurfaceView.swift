@@ -14,8 +14,19 @@ import SwiftUI
 
 struct PlayerSurfaceView: UIViewRepresentable {
     let controller: PlayerController
+    var pipManager: PictureInPictureManager? = nil
 
-    func makeUIView(context: Context) -> PlayerLayerUIView {
+    func makeUIView(context: Context) -> UIView {
+        if let pipManager {
+            let container = PlayerSurfaceHostContainer()
+            container.backgroundColor = .black
+            container.onDismantle = { [weak pipManager, weak container] in
+                guard let pipManager, let container else { return }
+                pipManager.detachFromInlineContainer(container)
+            }
+            pipManager.attachToInlineContainer(container)
+            return container
+        }
         let view = PlayerLayerUIView()
         view.playerLayer.player = controller.player
         view.playerLayer.videoGravity = .resizeAspect
@@ -24,11 +35,35 @@ struct PlayerSurfaceView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerUIView, context: Context) {
-        if uiView.playerLayer.player !== controller.player {
-            uiView.playerLayer.player = controller.player
+    func updateUIView(_ uiView: UIView, context: Context) {
+        if let pipManager {
+            pipManager.attachToInlineContainer(uiView)
+            return
         }
-        controller.attachPiP(to: uiView.playerLayer)
+        if let layerView = uiView as? PlayerLayerUIView {
+            if layerView.playerLayer.player !== controller.player {
+                layerView.playerLayer.player = controller.player
+            }
+            controller.attachPiP(to: layerView.playerLayer)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
+        // 交由生命周期回调或容器自身在移除窗口时迁回后台宿主
+        if let container = uiView as? PlayerSurfaceHostContainer {
+            container.onDismantle?()
+        }
+    }
+}
+
+final class PlayerSurfaceHostContainer: UIView {
+    var onDismantle: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for sub in subviews {
+            sub.frame = bounds
+        }
     }
 }
 

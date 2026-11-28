@@ -412,10 +412,14 @@ struct AccountAboutView: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 10) {
-                    Image(systemName: "play.tv.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.pink)
+                VStack(spacing: 12) {
+                    Image("AboutAppIcon")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 84, height: 84)
+                        .clipShape(.rect(cornerRadius: 19, style: .continuous))
+                        .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+                        .accessibilityHidden(true)
                     Text("iPili")
                         .font(.title2.weight(.bold))
                     Text("原生 SwiftUI Bilibili 客户端")
