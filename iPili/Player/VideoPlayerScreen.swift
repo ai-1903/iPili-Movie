@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct VideoPlayerScreen: View {
@@ -57,6 +58,7 @@ struct VideoPlayerScreen: View {
     @State private var showControls = true
     @State private var loadError = false
     @State private var scrubbingTime: Double? = nil
+    @State private var bottomControlsHeight: CGFloat = 0
     @State private var showDanmakuComposerHint = false
     @State private var toastMessage: String? = nil
 
@@ -198,6 +200,11 @@ struct VideoPlayerScreen: View {
             }
         }
         .onDisappear {
+            if swipeSeekPreviewTime != nil || scrubbingTime != nil {
+                swipeSeekPreviewTime = nil
+                scrubbingTime = nil
+                controller.cancelScrubbing()
+            }
             controller.historyRecorder.flush(.leaving)
             activePlaybackTask?.cancel()
             activePlaybackTask = nil
@@ -462,22 +469,17 @@ struct VideoPlayerScreen: View {
 
                 // 唯一稳定的视频容器，确保点击简介/相关视频/评论时平滑缩放上移而不销毁重建
                 ZStack {
-                    PlayerSurfaceView(controller: controller, pipManager: pipManager)
-                        .contentShape(.rect)
-                        .onTapGesture {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
-                                if panelOpen {
-                                    selectedPanel = nil
-                                    if isPortraitVideoDismissed {
-                                        expandPortraitVideoFromPiP(stopPiP: true)
-                                    }
-                                    showControls = true
-                                } else {
-                                    showControls.toggle()
-                                }
-                            }
-                        }
-                        .simultaneousGesture(horizontalSeekGesture)
+                    PlayerSurfaceView(
+                        controller: controller,
+                        pipManager: pipManager,
+                        isInlineVisible: !isPortraitVideoDismissed,
+                        liveTextInsets: UIEdgeInsets(
+                            top: 0, left: leadingPad,
+                            bottom: !panelOpen && showControls ? bottomControlsHeight + bottomPad : bottomPad,
+                            right: trailingPad
+                        ),
+                        gestures: surfaceGestures(isLandscape: isLandscape, panelOpen: panelOpen)
+                    )
                         .accessibilityIdentifier("player.surface")
 
                     if !controller.isUnavailable && activeVideoHeight > 40 {
@@ -512,6 +514,9 @@ struct VideoPlayerScreen: View {
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             bottomControls(isLandscape: isLandscape)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    bottomControlsHeight = $0
+                                }
                                 .padding(.leading, leadingPad)
                                 .padding(.trailing, trailingPad)
                                 .padding(.bottom, bottomPad)
@@ -572,28 +577,7 @@ struct VideoPlayerScreen: View {
                 }
                 .frame(width: fullSize.width, height: activeVideoHeight)
                 .clipped()
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16)
-                        .onChanged { value in
-                            // 仅当原生画中画可用且处于暂停态时才允许上滑收起
-                            guard !isLandscape && panelOpen && !isPortraitVideoDismissed && !controller.isPlaying && pipManager.isPiPPossible else { return }
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            if abs(dy) > abs(dx), dy < 0 {
-                                portraitDismissDragOffset = dy
-                            }
-                        }
-                        .onEnded { _ in
-                            guard !isLandscape && panelOpen && !isPortraitVideoDismissed else { return }
-                            if portraitDismissDragOffset < -65, !controller.isPlaying, pipManager.isPiPPossible {
-                                collapseVideoIntoPausedPiP()
-                            } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                                    portraitDismissDragOffset = 0
-                                }
-                            }
-                        }
-                )
+
 
                 if !isLandscape && panelOpen && !isPortraitVideoDismissed {
                     Color.black
@@ -646,26 +630,77 @@ struct VideoPlayerScreen: View {
     }
 
     /// 全屏/横屏左右滑动快进/快退手势。
-    private var horizontalSeekGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .onChanged { value in
-                guard selectedPanel == nil,
-                      services?.settings.preferences.enableHorizontalSwipeSeek ?? true,
-                      !controller.isUnavailable,
-                      controller.duration > 0,
-                      abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
-                if swipeSeekPreviewTime == nil {
-                    swipeSeekStartTime = controller.currentTime
+    private func surfaceGestures(isLandscape: Bool, panelOpen: Bool) -> PlayerSurfaceGestures {
+        PlayerSurfaceGestures(
+            onTap: {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
+                    if panelOpen {
+                        selectedPanel = nil
+                        if isPortraitVideoDismissed {
+                            expandPortraitVideoFromPiP(stopPiP: true)
+                        }
+                        showControls = true
+                    } else {
+                        showControls.toggle()
+                    }
                 }
-                let delta = Double(value.translation.width) * 0.28
-                swipeSeekPreviewTime = max(0, min(controller.duration, swipeSeekStartTime + delta))
-            }
-            .onEnded { _ in
-                if let target = swipeSeekPreviewTime {
-                    swipeSeekPreviewTime = nil
-                    controller.seek(to: target)
+            },
+            canSeek: {
+                selectedPanel == nil && (services?.settings.preferences.enableHorizontalSwipeSeek ?? true)
+                    && !controller.isUnavailable && controller.duration > 0
+            },
+            canCollapse: {
+                !isLandscape && panelOpen && !isPortraitVideoDismissed
+                    && !controller.isPlaying && pipManager.isPiPPossible
+            },
+            onPan: { horizontal, translation, state in
+                if horizontal {
+                    handleSurfaceSeek(translation.x, state: state)
+                } else {
+                    handleSurfaceCollapse(translation.y, state: state)
                 }
             }
+        )
+    }
+
+    private func handleSurfaceSeek(_ offset: CGFloat, state: UIGestureRecognizer.State) {
+        switch state {
+        case .began, .changed:
+            if swipeSeekPreviewTime == nil {
+                guard abs(offset) >= 24 else { return }
+                swipeSeekStartTime = controller.currentTime
+                controller.beginScrubbing()
+            }
+            let delta = Double(offset) * 0.28
+            swipeSeekPreviewTime = max(0, min(controller.duration, swipeSeekStartTime + delta))
+        case .ended:
+            guard let target = swipeSeekPreviewTime else { return }
+            swipeSeekPreviewTime = nil
+            controller.endScrubbing(at: target)
+        case .cancelled, .failed:
+            guard swipeSeekPreviewTime != nil else { return }
+            swipeSeekPreviewTime = nil
+            controller.cancelScrubbing()
+        default:
+            break
+        }
+    }
+
+    private func handleSurfaceCollapse(_ offset: CGFloat, state: UIGestureRecognizer.State) {
+        switch state {
+        case .began, .changed:
+            if offset <= -16 || portraitDismissDragOffset < 0 {
+                portraitDismissDragOffset = min(0, offset)
+            }
+        case .ended where portraitDismissDragOffset < -65 && !controller.isPlaying && pipManager.isPiPPossible:
+            collapseVideoIntoPausedPiP()
+        case .ended, .cancelled, .failed:
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                portraitDismissDragOffset = 0
+            }
+        default:
+            break
+        }
     }
 
     @ViewBuilder
@@ -1787,8 +1822,10 @@ struct VideoPlayerScreen: View {
         partRequest = UUID()
         let request = partRequest
         pipManager.recordRouteStack(router.stack)
+        defer { controller.endSourceChange(request) }
 
         if !reusingActivePlayback {
+            controller.beginSourceChange(request)
             controller.historyRecorder.flush(.leaving)
             controller.stopAndUnload()
             controller.presentationSize = .zero
@@ -1911,6 +1948,7 @@ struct VideoPlayerScreen: View {
                 )
             }
 
+            controller.endSourceChange(request)
             let loadedCard = try? await card
             let loadedRelation = try? await rel
             let loadedStaffRel = await staffRel
@@ -2024,6 +2062,7 @@ struct VideoPlayerScreen: View {
                 }
             }
 
+            controller.endSourceChange(request)
             if let aid = episode.aid, aid > 0 {
                 if let repPage = try? await repository.replies(aid: aid, bvid: displayVideo.bvid, sort: replySort, cursor: 0, nextOffset: nil) {
                     replies = repPage.items
@@ -2049,6 +2088,8 @@ struct VideoPlayerScreen: View {
         controller.stopAndUnload()
         partRequest = UUID()
         let request = partRequest
+        controller.beginSourceChange(request)
+        defer { controller.endSourceChange(request) }
         activePGCEpisode = episode
         currentCID = episode.cid
         danmakuController.configure(cid: episode.cid, repository: repository)
@@ -2075,6 +2116,7 @@ struct VideoPlayerScreen: View {
             info: info ?? PlayInfo(url: nil, cid: episode.cid, quality: controller.selectedQuality, acceptQuality: [], acceptDesc: [], subtitles: []),
             autoplay: services?.settings.preferences.autoplay ?? true
         )
+        controller.endSourceChange(request)
         if let aid = episode.aid, aid > 0 {
             await reloadReplies()
         }
@@ -2086,6 +2128,8 @@ struct VideoPlayerScreen: View {
         controller.stopAndUnload()
         partRequest = UUID()
         let request = partRequest
+        controller.beginSourceChange(request)
+        defer { controller.endSourceChange(request) }
         currentCID = page.cid
         currentPageNumber = page.page
         danmakuController.configure(cid: page.cid, repository: repository)

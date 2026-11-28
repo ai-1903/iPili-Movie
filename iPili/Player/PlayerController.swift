@@ -25,11 +25,17 @@ final class PlayerController: NSObject {
     var duration: Double = 0
     var isUnavailable = false
     var unavailableReason: String? = nil
-    var isSwitchingQuality = false
+    var isSwitchingQuality = false {
+        didSet { onLiveTextStateChanged?() }
+    }
 
     var playbackRate: Float = 1.0
     var selectedQuality: Int = 80
-    var isDanmakuEnabled = true
+    var isDanmakuEnabled = true {
+        didSet {
+            if oldValue != isDanmakuEnabled { onLiveTextStateChanged?() }
+        }
+    }
     var selectedSubtitleID: Int? = nil
     var isLoadingSubtitle = false
     var playInfo: PlayInfo?
@@ -38,7 +44,11 @@ final class PlayerController: NSObject {
     var seekGeneration: Int = 0
 
     var isPiPPossible = false
-    var isPiPActive = false
+    var isPiPActive = false {
+        didSet {
+            if oldValue != isPiPActive { onLiveTextStateChanged?() }
+        }
+    }
     var presentationSize: CGSize = .zero
 
     /// 当前已装载的视频标识，供画中画还原 VideoPlayerScreen 时判断是否复用现有播放进度而免重载。
@@ -77,6 +87,16 @@ final class PlayerController: NSObject {
     @ObservationIgnored private var loadedBVID: String?
     @ObservationIgnored private var loadedCID: Int = 0
     @ObservationIgnored private var isScrubbing = false
+    @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var pendingSourceRequest: UUID?
+    @ObservationIgnored var onLiveTextStateChanged: (() -> Void)?
+
+    var canAnalyzePausedFrame: Bool {
+        !isDanmakuEnabled && !isPiPActive && !isScrubbing && !isSeeking
+            && pendingSourceRequest == nil && !isSwitchingQuality
+            && pendingSeekTime == nil && isReadyToPlay && !isUnavailable
+            && player.timeControlStatus == .paused
+    }
     @ObservationIgnored private var pendingSeekTime: Double?
     @ObservationIgnored private var shouldResumeAfterLoad = true
     @ObservationIgnored private var candidateURLs: [URL] = []
@@ -266,11 +286,13 @@ final class PlayerController: NSObject {
         isUnavailable = false
         isReadyToPlay = false
         isActuallyPlaying = false
+        isSeeking = false
         if pendingSeekTime == nil {
             currentTime = 0
         }
 
         player.replaceCurrentItem(with: item)
+        onLiveTextStateChanged?()
         endCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -297,23 +319,19 @@ final class PlayerController: NSObject {
                     }
                     if let target = self.pendingSeekTime {
                         self.pendingSeekTime = nil
-                        let cmTime = CMTime(seconds: target, preferredTimescale: 600)
-                        self.player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                            let controller = self
-                            Task { @MainActor in
-                                guard let controller,
-                                      token == controller.playbackToken,
-                                      controller.player.currentItem === item else { return }
-                                if controller.shouldResumeAfterLoad {
-                                    controller.startPlaybackWithNotification()
-                                } else {
-                                    controller.player.pause()
-                                }
+                        self.performSeek(to: target) { controller in
+                            guard token == controller.playbackToken,
+                                  controller.player.currentItem === item else { return }
+                            if controller.shouldResumeAfterLoad {
+                                controller.startPlaybackWithNotification()
+                            } else {
+                                controller.pause()
                             }
                         }
                     } else if self.shouldResumeAfterLoad {
                         self.startPlaybackWithNotification()
                     }
+                    self.onLiveTextStateChanged?()
                 case .failed:
                     // DASH 播放失败时自动无缝回退到 durl 候选流
                     if self.isUsingDashStream {
@@ -338,7 +356,11 @@ final class PlayerController: NSObject {
             }
 
         if pendingSeekTime == nil && shouldResumeAfterLoad {
+<<<<<<< HEAD
             startPlaybackWithNotification()
+=======
+            resumePlayback()
+>>>>>>> codex/player-live-text
         }
     }
 
@@ -349,7 +371,9 @@ final class PlayerController: NSObject {
     }
 
     private func markUnavailable() {
+        isSeeking = false
         player.replaceCurrentItem(with: nil)
+        onLiveTextStateChanged?()
         isPlaying = false
         isReadyToPlay = false
         isActuallyPlaying = false
@@ -362,14 +386,14 @@ final class PlayerController: NSObject {
 
     func togglePlayPause() {
         if isPlaying {
-            shouldResumeAfterLoad = false
-            player.pause()
+            pause()
         } else {
             if duration > 0 && currentTime >= duration - 0.2 {
                 seek(to: 0)
             }
             shouldResumeAfterLoad = true
             startPlaybackWithNotification()
+            onLiveTextStateChanged?()
         }
     }
 
@@ -383,10 +407,28 @@ final class PlayerController: NSObject {
         seek(to: 0)
         shouldResumeAfterLoad = true
         startPlaybackWithNotification()
+        onLiveTextStateChanged?()
+    }
+
+    func beginSourceChange(_ request: UUID) {
+        pendingSourceRequest = request
+        onLiveTextStateChanged?()
+    }
+
+    func endSourceChange(_ request: UUID) {
+        guard pendingSourceRequest == request else { return }
+        pendingSourceRequest = nil
+        onLiveTextStateChanged?()
     }
 
     func beginScrubbing() {
         isScrubbing = true
+        onLiveTextStateChanged?()
+    }
+
+    func cancelScrubbing() {
+        isScrubbing = false
+        onLiveTextStateChanged?()
     }
 
     func endScrubbing(at time: Double) {
@@ -396,9 +438,31 @@ final class PlayerController: NSObject {
 
     func seek(to seconds: Double) {
         currentTime = seconds
+        performSeek(to: seconds)
+    }
+
+    private func performSeek(to seconds: Double, onComplete: ((PlayerController) -> Void)? = nil) {
         seekGeneration &+= 1
+        guard let item = player.currentItem else { return }
+        let generation = seekGeneration
+        isSeeking = true
+        onLiveTextStateChanged?()
         let cmTime = CMTime(seconds: seconds, preferredTimescale: 600)
-        player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
+            Task { @MainActor in
+                guard let self, let item, self.player.currentItem === item,
+                      self.seekGeneration == generation else { return }
+                self.isSeeking = false
+                if finished { onComplete?(self) }
+                self.onLiveTextStateChanged?()
+            }
+        }
+    }
+
+    private func resumePlayback() {
+        player.play()
+        player.rate = playbackRate
+        onLiveTextStateChanged?()
     }
 
     func setRate(_ rate: Float) {
@@ -448,6 +512,7 @@ final class PlayerController: NSObject {
     func pause() {
         shouldResumeAfterLoad = false
         player.pause()
+        onLiveTextStateChanged?()
     }
 
     /// 彻底停止当前音视频并释放 AVPlayerItem，防止旧视频缓冲/回调在后台残留出声。
@@ -513,6 +578,7 @@ final class PlayerController: NSObject {
                     self.isReadyToPlay = true
                 }
                 self.isActuallyPlaying = (status == .playing) && self.isReadyToPlay
+                self.onLiveTextStateChanged?()
             }
 
         crossPlayerObserver = NotificationCenter.default.addObserver(

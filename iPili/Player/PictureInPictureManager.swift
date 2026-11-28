@@ -170,6 +170,7 @@ final class PictureInPictureManager: NSObject {
     func detachFromInlineContainer(_ container: UIView) {
         guard inlineContainerView === container else { return }
         inlineContainerView = nil
+        (container as? PlayerSurfaceHostContainer)?.setPlayerLayer(nil)
         if let backgroundHostView {
             mountSharedPlayerView(into: backgroundHostView)
         }
@@ -212,6 +213,7 @@ final class PictureInPictureManager: NSObject {
 
     private func mountSharedPlayerView(into container: UIView) {
         if sharedPlayerView.superview !== container {
+            (sharedPlayerView.superview as? PlayerSurfaceHostContainer)?.setPlayerLayer(nil)
             sharedPlayerView.removeFromSuperview()
             sharedPlayerView.translatesAutoresizingMaskIntoConstraints = true
             sharedPlayerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -222,6 +224,7 @@ final class PictureInPictureManager: NSObject {
         }
         sharedPlayerView.playerLayer.player = playerController.player
         sharedPlayerView.playerLayer.videoGravity = .resizeAspect
+        (container as? PlayerSurfaceHostContainer)?.setPlayerLayer(sharedPlayerView.playerLayer)
         if pipController == nil {
             setupPiPController()
         }

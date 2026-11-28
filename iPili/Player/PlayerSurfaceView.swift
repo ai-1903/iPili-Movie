@@ -11,6 +11,9 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+#if os(iOS)
+import VisionKit
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -19,55 +22,127 @@ import AppKit
 struct PlayerSurfaceView: UIViewRepresentable {
     let controller: PlayerController
     var pipManager: PictureInPictureManager? = nil
+    var isInlineVisible = true
+    var liveTextInsets = UIEdgeInsets.zero
+    var gestures = PlayerSurfaceGestures()
 
-    func makeUIView(context: Context) -> UIView {
+    func makeUIView(context: Context) -> PlayerSurfaceHostContainer {
+        let container = PlayerSurfaceHostContainer()
+        container.controller = controller
         if let pipManager {
-            let container = PlayerSurfaceHostContainer()
-            container.backgroundColor = .black
             container.onDismantle = { [weak pipManager, weak container] in
-                guard let pipManager, let container else { return }
-                pipManager.detachFromInlineContainer(container)
+                guard let container else { return }
+                pipManager?.detachFromInlineContainer(container)
             }
-            pipManager.attachToInlineContainer(container)
-            return container
+        } else {
+            let view = PlayerLayerUIView()
+            view.playerLayer.player = controller.player
+            view.playerLayer.videoGravity = .resizeAspect
+            container.insertSubview(view, at: 0)
+            controller.attachPiP(to: view.playerLayer)
+            container.setPlayerLayer(view.playerLayer)
         }
-        let view = PlayerLayerUIView()
-        view.playerLayer.player = controller.player
-        view.playerLayer.videoGravity = .resizeAspect
-        view.backgroundColor = .black
-        controller.attachPiP(to: view.playerLayer)
-        return view
+        updateUIView(container, context: context)
+        return container
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        if let pipManager {
-            pipManager.attachToInlineContainer(uiView)
-            return
-        }
-        if let layerView = uiView as? PlayerLayerUIView {
-            if layerView.playerLayer.player !== controller.player {
-                layerView.playerLayer.player = controller.player
-            }
-            controller.attachPiP(to: layerView.playerLayer)
+    func updateUIView(_ container: PlayerSurfaceHostContainer, context: Context) {
+        container.gestures = gestures
+        container.setLiveTextInsets(liveTextInsets)
+        if isInlineVisible {
+            pipManager?.attachToInlineContainer(container)
         }
     }
 
-    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
-        // 交由生命周期回调或容器自身在移除窗口时迁回后台宿主
-        if let container = uiView as? PlayerSurfaceHostContainer {
-            container.onDismantle?()
-        }
+    static func dismantleUIView(_ container: PlayerSurfaceHostContainer, coordinator: ()) {
+        container.setPlayerLayer(nil)
+        container.onDismantle?()
     }
 }
 
-final class PlayerSurfaceHostContainer: UIView {
+struct PlayerSurfaceGestures {
+    var onTap: () -> Void = {}
+    var canSeek: () -> Bool = { false }
+    var canCollapse: () -> Bool = { false }
+    var onPan: (Bool, CGPoint, UIGestureRecognizer.State) -> Void = { _, _, _ in }
+}
+
+final class PlayerSurfaceHostContainer: UIView, UIGestureRecognizerDelegate {
+    weak var controller: PlayerController?
     var onDismantle: (() -> Void)?
+    var gestures = PlayerSurfaceGestures()
+
+    private let gestureSurface = UIView()
+    private let liveText = ImageAnalyzer.isSupported ? PlayerLiveTextCoordinator() : nil
+    private weak var playerLayer: AVPlayerLayer?
+    private var isHorizontalPan = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+        addSubview(gestureSurface)
+
+        gestureSurface.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        gestureSurface.addGestureRecognizer(pan)
+        if let liveText { addSubview(liveText.view) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setPlayerLayer(_ layer: AVPlayerLayer?) {
+        playerLayer = layer
+        updateLiveText()
+    }
+
+    func setLiveTextInsets(_ insets: UIEdgeInsets) {
+        liveText?.setSupplementaryInsets(insets)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateLiveText()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        for sub in subviews {
-            sub.frame = bounds
+        for subview in subviews { subview.frame = bounds }
+        updateLiveText()
+    }
+
+    private func updateLiveText() {
+        if window != nil, let controller, let playerLayer {
+            liveText?.bind(controller: controller, layer: playerLayer)
+        } else {
+            liveText?.detach()
         }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard let hit, let liveText,
+              hit === liveText.view || hit.isDescendant(of: liveText.view) else { return hit }
+        let interactionPoint = convert(point, to: liveText.view)
+        // The sibling surfaces keep the gesture owner fixed for the whole touch sequence.
+        return liveText.ownsTouch(at: interactionPoint) ? hit : gestureSurface
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: gestureSurface)
+        isHorizontalPan = abs(velocity.x) > abs(velocity.y) * 1.4
+        if isHorizontalPan { return gestures.canSeek() }
+        return velocity.y < 0 && abs(velocity.y) > abs(velocity.x) && gestures.canCollapse()
+    }
+
+    @objc private func tapped() { gestures.onTap() }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        gestures.onPan(isHorizontalPan, pan.translation(in: gestureSurface), pan.state)
     }
 }
 
