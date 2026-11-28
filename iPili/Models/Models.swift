@@ -86,6 +86,20 @@ nonisolated struct UGCSeasonSection: Identifiable, Hashable, Sendable {
     let episodes: [UGCSeasonEpisode]
 }
 
+/// 对应合作视频成员 `staff[]`（参照 PiliPlus `Staff`）。
+nonisolated struct VideoStaff: Identifiable, Hashable, Sendable {
+    let mid: Int
+    /// 合作职责，如「UP主」「参演」「后期」「配音」。
+    let title: String
+    let name: String
+    let face: String?
+    let follower: Int
+    var isVIP: Bool = false
+    var officialVerify: OfficialVerifyKind = .none
+
+    var id: Int { mid }
+}
+
 /// 对应 `VideoDetailData`（以及推荐 / 相关视频条目）。`pubdate` 为秒级时间戳，`duration` 为秒。
 nonisolated struct Video: Identifiable, Hashable, Sendable {
     let bvid: String
@@ -98,12 +112,14 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     let desc: String
     let duration: Int
     let owner: Owner
-    let stat: VideoStat
+    var stat: VideoStat
     let dimension: Dimension
     var pages: [VideoPage] = []
     var ugcSeasonTitle: String? = nil
     var ugcSeasonEpisodes: [UGCSeasonEpisode] = []
     var ugcSeasonSections: [UGCSeasonSection] = []
+    /// 合作视频成员列表（非合作视频为空）。
+    var staff: [VideoStaff] = []
 
     var id: String { bvid }
     var publishedAt: Date { Date(timeIntervalSince1970: TimeInterval(pubdate)) }
@@ -191,10 +207,19 @@ nonisolated struct ReplyMember: Hashable, Sendable {
     var officialVerify: OfficialVerifyKind = .none
 }
 
+/// 评论正文中的跳转链接元信息（对应 B 站评论接口 `content.jump_url`）。
+nonisolated struct ReplyJumpLink: Hashable, Sendable {
+    let key: String
+    let title: String
+    let url: URL?
+    let isWordSearch: Bool
+}
+
 nonisolated struct ReplyContent: Hashable, Sendable {
     let message: String
     var emotes: [String: URL] = [:]
     var pictures: [URL] = []
+    var jumpURLs: [String: ReplyJumpLink] = [:]
 }
 
 nonisolated struct Reply: Identifiable, Hashable, Sendable {

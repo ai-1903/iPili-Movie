@@ -136,11 +136,15 @@ final class EmoteImageCache {
     }
 }
 
-/// 支持 B 站 `[表情]` 图文混排的原生 `Text` 视图。
+/// 支持 B 站 `[表情]` 图文混排 + 普通链接自动识别点击（可选，默认用于评论区与富文本）的原生 `Text` 视图。
 struct BiliRichTextView: View {
     let text: String
     var emotes: [String: URL] = [:]
     var emoteSize: CGFloat = 20
+    /// 是否自动识别普通外部链接并渲染为可点击链接（排除已渲染为视频卡片的 BV/B 站视频链接）。
+    var detectLinks: Bool = false
+    /// 点击普通链接时的回调（通常弹出 Safari Sheet）。
+    var onTapURL: ((URL) -> Void)? = nil
 
     private var cache: EmoteImageCache { EmoteImageCache.shared }
 
@@ -148,6 +152,13 @@ struct BiliRichTextView: View {
         let merged = mergedEmoteMap()
         let segments = BiliRichTextParser.segments(in: text, emotes: merged)
         composedText(segments)
+            .environment(\.openURL, OpenURLAction { url in
+                if let onTapURL {
+                    onTapURL(url)
+                    return .handled
+                }
+                return .systemAction
+            })
             .onAppear {
                 if !emotes.isEmpty {
                     cache.register(emotes)
@@ -166,7 +177,11 @@ struct BiliRichTextView: View {
         segments.reduce(Text("")) { partial, segment in
             switch segment {
             case .text(let chunk):
-                return Text("\(partial)\(Text(chunk))")
+                if detectLinks {
+                    return Text("\(partial)\(linkifiedText(chunk))")
+                } else {
+                    return Text("\(partial)\(Text(chunk))")
+                }
             case .emote(let name, let url):
                 if let img = cache.image(for: url, pointSize: emoteSize) {
                     #if os(iOS)
@@ -176,6 +191,110 @@ struct BiliRichTextView: View {
                     #endif
                 } else {
                     return Text("\(partial)\(Text(name))")
+                }
+            }
+        }
+    }
+
+    private func linkifiedText(_ chunk: String) -> Text {
+        let links = BiliCommentLinkAnalyzer.detectExternalLinks(in: chunk)
+        guard !links.isEmpty else { return Text(chunk) }
+
+        var attributed = AttributedString(chunk)
+        for item in links {
+            guard let attrRange = Range(item.range, in: attributed) else { continue }
+            attributed[attrRange].link = item.url
+            attributed[attrRange].foregroundColor = .accentColor
+            attributed[attrRange].underlineStyle = .single
+        }
+        return Text(attributed)
+    }
+}
+
+/// 评论区视频卡片异步元数据缓存（避免滚动时反复请求同一 BV 号）。
+@MainActor @Observable
+final class CommentVideoPreviewCache {
+    static let shared = CommentVideoPreviewCache()
+
+    private(set) var videos: [String: Video] = [:]
+    @ObservationIgnored private var inFlight: Set<String> = []
+
+    private init() {}
+
+    func video(for bvid: String) -> Video? {
+        videos[bvid]
+    }
+
+    func loadIfNeeded(bvid: String, using repository: any VideoRepository) {
+        guard videos[bvid] == nil, !inFlight.contains(bvid) else { return }
+        inFlight.insert(bvid)
+        Task {
+            defer { inFlight.remove(bvid) }
+            if let loaded = try? await repository.videoDetail(bvid: bvid) {
+                videos[bvid] = loaded
+            }
+        }
+    }
+}
+
+/// 评论正文下方的 BV / B 站站内视频卡片列表（点击直接跳转播放）。
+struct CommentVideoCardsView: View {
+    @Environment(\.videoRepository) private var repository
+
+    let cards: [CommentVideoCardRef]
+    let onSelectVideo: (String, String) -> Void
+
+    private var cache: CommentVideoPreviewCache { CommentVideoPreviewCache.shared }
+
+    var body: some View {
+        if !cards.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(cards) { ref in
+                    let resolved = cache.video(for: ref.bvid)
+                    let displayTitle = resolved?.title ?? ref.title ?? ref.bvid
+
+                    Button {
+                        onSelectVideo(ref.bvid, displayTitle)
+                    } label: {
+                        HStack(spacing: 10) {
+                            CoverView(
+                                assetName: resolved?.pic,
+                                duration: resolved.map { TimeInterval($0.duration) }
+                            )
+                            .frame(width: 88)
+                            .clipShape(.rect(cornerRadius: 8, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(displayTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+
+                                HStack(spacing: 6) {
+                                    Image(systemName: "play.rectangle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(Color.accentColor)
+                                    Text(resolved?.owner.name ?? ref.bvid)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.68))
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                        .padding(8)
+                        .background(Color.white.opacity(0.09), in: .rect(cornerRadius: 12, style: .continuous))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        cache.loadIfNeeded(bvid: ref.bvid, using: repository)
+                    }
                 }
             }
         }

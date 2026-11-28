@@ -13,6 +13,7 @@ struct VideoContextMenu: View {
     var onFavorite: (() -> Void)? = nil
     var onWatchLater: (() -> Void)? = nil
     var onOpenProfile: (() -> Void)? = nil
+    var onSaveCover: (() -> Void)? = nil
     var onNotInterested: (() -> Void)? = nil
     var onBlock: (() -> Void)? = nil
 
@@ -30,8 +31,12 @@ struct VideoContextMenu: View {
         }
         if video.pic != nil {
             Button("保存封面", systemImage: "photo.badge.arrow.down") {
-                Task {
-                    await uiState?.saveCoverImage(urlString: video.pic, title: video.title)
+                if let onSaveCover {
+                    onSaveCover()
+                } else {
+                    Task {
+                        await uiState?.saveCoverImage(urlString: video.pic, title: video.title)
+                    }
                 }
             }
         }

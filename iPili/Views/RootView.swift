@@ -41,6 +41,7 @@ struct RootView: View {
     @State private var searchText = ""
     @State private var submittedQuery = ""
     @State private var playerRouter = PlayerRouter()
+    @State private var pipManager = PictureInPictureManager()
     @State private var searchHistory = SearchHistoryStore()
     @State private var collectionsStore = LibraryCollectionsStore()
     @State private var clipboardMonitor = ClipboardVideoMonitor()
@@ -51,6 +52,18 @@ struct RootView: View {
         @Bindable var bindableUIState = uiState
 
         ZStack {
+            #if os(iOS)
+            GeometryReader { geo in
+                let hostSize = pipManager.preferredPiPHostSize(for: geo.size)
+                PiPBackgroundHostView(manager: pipManager)
+                    .frame(width: hostSize.width, height: hostSize.height)
+                    .opacity(0.001)
+                    .allowsHitTesting(false)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            #endif
+
             if DeviceLayoutMode.isPadOrMac {
                 adaptableSidebarTabView
             } else {
@@ -87,11 +100,26 @@ struct RootView: View {
                 repository: repository
             )
         }
+        .environment(pipManager)
+        .onAppear {
+            pipManager.router = playerRouter
+            pipManager.autoPiPOnBackground = services.settings.preferences.autoPiPOnBackground
+        }
+        .onChange(of: services.settings.preferences.autoPiPOnBackground) { _, enabled in
+            pipManager.autoPiPOnBackground = enabled
+        }
+        .onChange(of: playerRouter.stack) { _, newStack in
+            if !newStack.isEmpty {
+                pipManager.recordRouteStack(newStack)
+            }
+            pipManager.updateAutoStartFromInline()
+        }
         .sheet(isPresented: $bindableUIState.isAccountSheetPresented, onDismiss: {
             uiState.handleAccountSheetDismissed()
         }) {
             AccountSheetContainer()
                 .environment(playerRouter)
+                .environment(pipManager)
         }
         .sheet(item: $editingSidebarFolder) { folder in
             FavoriteFolderEditorSheet(folder: folder) {
@@ -99,7 +127,7 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
-            VideoPlayerScreen(router: playerRouter)
+            VideoPlayerScreen(router: playerRouter, pipManager: pipManager)
                 .id(playerRouter.presentationGeneration)
         }
         .sheet(item: Binding(

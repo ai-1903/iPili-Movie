@@ -3,12 +3,15 @@
 //  iPili
 //
 //  播放器底部展开面板：
-//  - 简介（含多 P 选集、液态玻璃关注按钮、离线下载与从头播放）
-//  - 相关视频（移除省略号按钮，统一长按操作并带安全内边距背景，支持稍后再看与拉黑）
-//  - 评论（接入真实点赞/点踩/投币/收藏、支持长按拉黑并即时无重载隐藏评论）
+//  - 简介（支持自由选择拷贝标题/详情/BV号、合作视频多 UP 块+合作职责胶囊、多 P/合集选集、离线下载与从头播放）
+//  - 相关视频（竖屏原生 List 侧滑操作：右滑保存封面快速操作，左滑稍后再看快速操作/收藏/拉黑；保留长按操作）
+//  - 评论（真实互动、拷贝/选择拷贝…、长按悬浮不透明圆角背景、BV/B站视频卡片与普通链接 Safari Sheet 打开）
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 enum PlayerPanelTab: String, CaseIterable, Identifiable {
     case info = "简介"
@@ -32,6 +35,7 @@ struct PlayerInfoPanel: View {
     let video: Video
     let memberCard: MemberCard?
     let relation: VideoRelation
+    var staffFollowState: [Int: Bool] = [:]
     let currentCID: Int
     let isLandscape: Bool
     let topContentInset: CGFloat
@@ -44,7 +48,10 @@ struct PlayerInfoPanel: View {
     let onRestart: () -> Void
     let onDownload: () -> Void
     let onToggleFollow: () -> Void
+    var onToggleFollowStaff: ((VideoStaff) -> Void)? = nil
     let onSelectPage: (VideoPage) -> Void
+    var onTapURL: ((URL) -> Void)? = nil
+    var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
     @State private var showCollection = false
 
@@ -66,6 +73,11 @@ struct PlayerInfoPanel: View {
             }
         }
         .contentMargins(.top, topContentInset, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top
+        } action: { _, offset in
+            onScrollOffsetChanged?(offset)
+        }
     }
 
     private var portraitLayout: some View {
@@ -75,12 +87,7 @@ struct PlayerInfoPanel: View {
             metadataLine
 
             if !isPGCMode {
-                if let card = memberCard {
-                    upInfoRow(card: card)
-                } else {
-                    upInfoRow(card: MemberCard(mid: video.owner.mid, name: video.owner.name,
-                                               face: video.owner.face, follower: 0, archiveCount: 0))
-                }
+                upSection
             }
 
             HStack(spacing: 12) {
@@ -124,6 +131,10 @@ struct PlayerInfoPanel: View {
                 .frame(width: 180)
             }
 
+            if !isPGCMode && !video.staff.isEmpty {
+                upSection
+            }
+
             if isPGCMode && !pgcEpisodes.isEmpty {
                 pgcEpisodesSection
             } else {
@@ -134,6 +145,28 @@ struct PlayerInfoPanel: View {
                     unifiedPagesSection
                 }
             }
+        }
+    }
+
+    /// 合作视频自上而下罗列多个 UP 块（带合作职责胶囊）；普通视频展示单 UP 块。
+    @ViewBuilder
+    private var upSection: some View {
+        if !video.staff.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(video.staff) { staff in
+                    staffInfoRow(staff)
+                }
+            }
+        } else if let card = memberCard {
+            upInfoRow(card: card)
+        } else {
+            upInfoRow(card: MemberCard(
+                mid: video.owner.mid,
+                name: video.owner.name,
+                face: video.owner.face,
+                follower: 0,
+                archiveCount: 0
+            ))
         }
     }
 
@@ -245,10 +278,21 @@ struct PlayerInfoPanel: View {
 
     private var titleAndDescription: some View {
         VStack(alignment: .leading, spacing: 8) {
+            #if os(iOS)
+            AutoSizingSelectableText(
+                text: video.title,
+                font: UIFont.preferredFont(forTextStyle: .title3).withWeight(.bold),
+                textColor: .white,
+                lineSpacing: 3,
+                detectLinks: false
+            )
+            #else
             Text(video.title)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.leading)
+                .textSelection(.enabled)
+            #endif
 
             Button {
                 withAnimation(.snappy(duration: 0.25)) {
@@ -267,12 +311,42 @@ struct PlayerInfoPanel: View {
             .accessibilityIdentifier("info.toggleDesc")
 
             if isDescExpanded {
-                Text(video.desc.isEmpty ? "暂无简介" : video.desc)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.8))
-                    .multilineTextAlignment(.leading)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                VStack(alignment: .leading, spacing: 8) {
+                    let detailHeader: String = {
+                        var parts: [String] = []
+                        if !video.bvid.isEmpty && !video.bvid.hasPrefix("ep:") {
+                            parts.append(video.bvid)
+                        }
+                        if video.aid > 0 && !video.bvid.hasPrefix("ep:") {
+                            parts.append("av\(video.aid)")
+                        }
+                        return parts.joined(separator: "  ·  ")
+                    }()
+                    let fullDetailText: String = {
+                        let body = video.desc.isEmpty ? "暂无简介" : video.desc
+                        return detailHeader.isEmpty ? body : "\(detailHeader)\n\n\(body)"
+                    }()
+
+                    #if os(iOS)
+                    AutoSizingSelectableText(
+                        text: fullDetailText,
+                        font: .preferredFont(forTextStyle: .subheadline),
+                        textColor: UIColor.white.withAlphaComponent(0.82),
+                        lineSpacing: 4,
+                        detectLinks: true,
+                        onTapURL: onTapURL
+                    )
                     .accessibilityIdentifier("info.description")
+                    #else
+                    Text(fullDetailText)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.leading)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("info.description")
+                    #endif
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -354,25 +428,72 @@ struct PlayerInfoPanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel("查看 \(card.name) 主页")
 
-            // 液态玻璃关注按钮
-            Button(action: onToggleFollow) {
-                Text(relation.attention ? "已关注" : "关注")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(
-                relation.attention
-                    ? .regular.interactive()
-                    : .regular.tint(.accentColor.opacity(0.55)).interactive(),
-                in: .capsule
-            )
-            .accessibilityIdentifier("info.follow")
+            followPillButton(isFollowing: relation.attention, action: onToggleFollow)
+                .accessibilityIdentifier("info.follow")
         }
         .padding(12)
         .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 14))
+    }
+
+    /// 合作视频单成员块：头像 + 用户名 + 认证标记 + 合作职责胶囊 + 粉丝数 + 独立关注按钮。
+    private func staffInfoRow(_ staff: VideoStaff) -> some View {
+        let isFollowed = staffFollowState[staff.mid] ?? (staff.mid == video.owner.mid ? relation.attention : false)
+
+        return HStack(spacing: 12) {
+            AvatarView(assetName: staff.face, size: 42)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(staff.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(staff.isVIP ? Color.pink : Color.white)
+                        .lineLimit(1)
+                    OfficialVerifyBadge(kind: staff.officialVerify, font: .caption)
+                    if !staff.title.isEmpty {
+                        Text(staff.title)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.16), in: .capsule)
+                            .fixedSize()
+                    }
+                }
+                if staff.follower > 0 {
+                    Text("\(Format.count(staff.follower)) 粉丝")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+
+            followPillButton(isFollowing: isFollowed) {
+                if let onToggleFollowStaff {
+                    onToggleFollowStaff(staff)
+                } else if staff.mid == video.owner.mid {
+                    onToggleFollow()
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 14))
+    }
+
+    private func followPillButton(isFollowing: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(isFollowing ? "已关注" : "关注")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            isFollowing
+                ? .regular.interactive()
+                : .regular.tint(.accentColor.opacity(0.55)).interactive(),
+            in: .capsule
+        )
     }
 
     private var restartButton: some View {
@@ -416,7 +537,18 @@ struct PlayerInfoPanel: View {
     }
 }
 
-// MARK: - 相关视频面板（删除省略号按钮，统一长按并带安全内边距背景，支持稍后再看与拉黑）
+#if os(iOS)
+private extension UIFont {
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        let descriptor = fontDescriptor.addingAttributes([
+            .traits: [UIFontDescriptor.TraitKey.weight: weight],
+        ])
+        return UIFont(descriptor: descriptor, size: pointSize)
+    }
+}
+#endif
+
+// MARK: - 相关视频面板（竖屏原生 List 支持侧滑操作 + 长按操作）
 
 struct PlayerRelatedPanel: View {
     let videos: [Video]
@@ -425,9 +557,12 @@ struct PlayerRelatedPanel: View {
     let isLandscape: Bool
     let topContentInset: CGFloat
     let onSelect: (Video) -> Void
+    let onSaveCover: (Video) -> Void
     let onWatchLater: (Video) -> Void
+    let onFavorite: (Video) -> Void
     let onBlock: (Video) -> Void
     let onLoadMore: () -> Void
+    var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
     var body: some View {
         if videos.isEmpty && !isLoadingMore && !isEnd {
@@ -449,7 +584,9 @@ struct PlayerRelatedPanel: View {
                         .contextMenu {
                             VideoContextMenu(
                                 video: item,
+                                onFavorite: { onFavorite(item) },
                                 onWatchLater: { onWatchLater(item) },
+                                onSaveCover: { onSaveCover(item) },
                                 onBlock: { onBlock(item) }
                             )
                         }
@@ -467,43 +604,108 @@ struct PlayerRelatedPanel: View {
                 .padding(.vertical, 12)
             }
         } else {
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(videos) { item in
-                        Button { onSelect(item) } label: {
-                            RelatedVideoRow(video: item)
+            List {
+                ForEach(videos) { item in
+                    Button { onSelect(item) } label: {
+                        portraitRelatedRow(item)
+                            .padding(8)
+                            .background(Color.white.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contextMenu {
+                        VideoContextMenu(
+                            video: item,
+                            onFavorite: { onFavorite(item) },
+                            onWatchLater: { onWatchLater(item) },
+                            onSaveCover: { onSaveCover(item) },
+                            onBlock: { onBlock(item) }
+                        )
+                    }
+                    // 右滑菜单：保存封面（快速操作）
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button("保存封面", systemImage: "photo.badge.arrow.down") {
+                            onSaveCover(item)                        }
+                        .tint(.blue)
+                    }
+                    // 左滑操作：稍后再看（快速操作）、收藏、拉黑 UP 主
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button("稍后再看", systemImage: "clock.badge.plus") {
+                            onWatchLater(item)
                         }
-                        .buttonStyle(.plain)
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contextMenu {
-                            VideoContextMenu(
-                                video: item,
-                                onWatchLater: { onWatchLater(item) },
-                                onBlock: { onBlock(item) }
-                            )
+                        .tint(.blue)
+
+                        Button("收藏", systemImage: "star") {
+                            onFavorite(item)
                         }
-                        .padding(.horizontal, 12)
-                        .onAppear {
-                            if item.id == videos.last?.id && !isEnd { onLoadMore() }
+                        .tint(.orange)
+
+                        Button("拉黑 UP 主", systemImage: "nosign", role: .destructive) {
+                            onBlock(item)
                         }
                     }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .onAppear {
+                        if item.id == videos.last?.id && !isEnd { onLoadMore() }
+                    }
+                }
 
-                    if isLoadingMore {
+                if isLoadingMore {
+                    HStack {
+                        Spacer()
                         ProgressView("加载更多...")
                             .tint(.white)
                             .foregroundStyle(.white.opacity(0.7))
-                            .padding()
-                    } else if isEnd && !videos.isEmpty {
-                        Text("没有更多相关视频了")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.45))
-                            .padding(.vertical, 12)
+                        Spacer()
                     }
+                    .padding()
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                } else if isEnd && !videos.isEmpty {
+                    Text("没有更多相关视频了")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
-                .padding(.bottom, 16)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .contentMargins(.top, topContentInset, for: .scrollContent)
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { _, offset in
+                onScrollOffsetChanged?(offset)
+            }
         }
+    }
+
+    private func portraitRelatedRow(_ item: Video) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            CoverView(assetName: item.pic, duration: TimeInterval(item.duration))
+                .frame(width: 124)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(item.owner.name)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+                VideoStatsView(playCount: item.stat.view, danmakuCount: item.stat.danmaku)
+                    .environment(\.colorScheme, .dark)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.title)，\(item.owner.name)")
     }
 
     private func landscapeRelatedCard(_ item: Video) -> some View {
@@ -562,8 +764,7 @@ struct RelatedVideoRow: View {
 
 }
 
-// MARK: - 评论面板（真实互动、排序切换、重试、长按拉黑并即时无重载隐藏评论）
-
+// MARK: - 评论面板（真实互动、拷贝/选择拷贝…、不透明圆角长按预览、视频卡片与普通链接识别）
 struct PlayerCommentsPanel: View {
     let video: Video
     let currentPage: Int?
@@ -577,6 +778,7 @@ struct PlayerCommentsPanel: View {
     let isEnd: Bool
     let loadError: Bool
     var isLandscape: Bool = false
+    var containerWidth: CGFloat = 360
     let topContentInset: CGFloat
     let onToggleLike: () -> Void
     let onToggleDislike: () -> Void
@@ -584,6 +786,9 @@ struct PlayerCommentsPanel: View {
     let onTapFavorite: () -> Void
     let onChangeSort: (ReplySortMode) -> Void
     let onCopyText: (String, String) -> Void
+    var onSelectCopyReply: ((Reply) -> Void)? = nil
+    var onTapURL: ((URL) -> Void)? = nil
+    var onOpenVideo: ((String, String) -> Void)? = nil
     let onBlockReplyAuthor: (ReplyMember) -> Void
     let onRetry: () -> Void
     let onSelectReply: (Reply) -> Void
@@ -592,6 +797,7 @@ struct PlayerCommentsPanel: View {
     var onTapReplyImage: (([URL], Int) -> Void)? = nil
     var onOpenCommentAuthor: ((MemberSpaceRoute) -> Void)? = nil
     let onLoadMore: () -> Void
+    var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
     private var visibleReplies: [Reply] {
         replies.filter { reply in
@@ -603,143 +809,146 @@ struct PlayerCommentsPanel: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // 1. 互动按钮行放入 ScrollView 内，随内容自然滚动（不置顶）
-                interactionBar
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // 1. 互动按钮行放入 ScrollView 内，随内容自然滚动（不置顶）
+                    interactionBar
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+
+                    Divider().overlay(Color.white.opacity(0.14))
+
+                    // 2. 评论数（Medium 标题）与右侧 44pt 液态玻璃排序菜单按钮
+                    HStack(alignment: .center) {
+                        Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Menu {
+                            ForEach(ReplySortMode.allCases) { mode in
+                                Button {
+                                    onChangeSort(mode)
+                                } label: {
+                                    if sortMode == mode {
+                                        Label(mode.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.title)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(sortMode.title)
+                                    .font(.subheadline.weight(.medium))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
 
-                Divider().overlay(Color.white.opacity(0.14))
-
-                // 2. 评论数（Medium 标题）与右侧 44pt 液态玻璃排序菜单按钮
-                HStack(alignment: .center) {
-                    Text(totalCount > 0 ? "评论 \(Format.count(totalCount))" : "评论")
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Menu {
-                        ForEach(ReplySortMode.allCases) { mode in
-                            Button {
-                                onChangeSort(mode)
-                            } label: {
-                                if sortMode == mode {
-                                    Label(mode.title, systemImage: "checkmark")
-                                } else {
-                                    Text(mode.title)
-                                }
-                            }
+                    // 3. 评论列表内容
+                    if loadError && visibleReplies.isEmpty {
+                        ContentUnavailableView {
+                            Label("加载评论失败", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text("请检查网络后重试")
+                        } actions: {
+                            Button("重试", action: onRetry)
+                                .buttonStyle(.borderedProminent)
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(sortMode.title)
-                                .font(.subheadline.weight(.medium))
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 44)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
-                // 3. 评论列表内容
-                if loadError && visibleReplies.isEmpty {
-                    ContentUnavailableView {
-                        Label("加载评论失败", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text("请检查网络后重试")
-                    } actions: {
-                        Button("重试", action: onRetry)
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .environment(\.colorScheme, .dark)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                } else if isLoadingMore && visibleReplies.isEmpty {
-                    ProgressView("加载评论中...")
-                        .tint(.white)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 48)
-                } else if visibleReplies.isEmpty && !isEnd {
-                    Button("加载更多评论", action: onLoadMore)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 32)
-                } else if visibleReplies.isEmpty {
-                    ContentUnavailableView("暂无评论", systemImage: "text.bubble",
-                                           description: Text("这个视频还没有评论"))
                         .environment(\.colorScheme, .dark)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 40)
-                } else {
-                    ForEach(visibleReplies) { reply in
-                        Button {
-                            onSelectReply(reply)
-                        } label: {
-                            if isLandscape {
-                                replyRow(reply)
-                                    .padding(14)
-                                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18, style: .continuous))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 6)
-                                    .contentShape(.rect)
-                            } else {
-                                replyRow(reply)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 10)
-                                    .background(Color.black.opacity(0.001))
-                                    .contentShape(.rect)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("复制评论", systemImage: "doc.on.doc") {
-                                onCopyText(reply.content.message, "已复制评论")
-                            }
-                            if let mid = Int(reply.member.mid), mid > 0 {
-                                Button("查看 \(reply.member.uname) 主页", systemImage: "person.crop.circle") {
-                                    onOpenCommentAuthor?(MemberSpaceRoute(
-                                        mid: mid,
-                                        initialName: reply.member.uname,
-                                        initialFace: reply.member.avatar
-                                    ))
-                                }
-                                Divider()
-                                Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
-                                    onBlockReplyAuthor(reply.member)
-                                }
-                            }
-                        }
-                        .onAppear {
-                            if reply.id == visibleReplies.last?.id && !isEnd { onLoadMore() }
-                        }
-                        if !isLandscape {
-                            Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
-                        }
-                    }
-
-                    if isLoadingMore {
-                        ProgressView("加载更多评论...")
-                            .tint(.white)
+                    } else if isLoadingMore && visibleReplies.isEmpty {
+                        ProgressView("加载评论中...")                            .tint(.white)
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(maxWidth: .infinity)
-                            .padding()
-                    } else if isEnd && !visibleReplies.isEmpty {
-                        Text("已显示全部 \(max(totalCount, visibleReplies.count)) 条评论")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.45))
+                            .padding(.vertical, 48)
+                    } else if visibleReplies.isEmpty && !isEnd {
+                        Button("加载更多评论", action: onLoadMore)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 32)
+                    } else if visibleReplies.isEmpty {
+                        ContentUnavailableView("暂无评论", systemImage: "text.bubble",
+                                               description: Text("这个视频还没有评论"))
+                            .environment(\.colorScheme, .dark)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    } else {
+                        ForEach(visibleReplies) { reply in
+                            Group {
+                                if isLandscape {
+                                    replyRow(reply)
+                                        .padding(14)
+                                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18, style: .continuous))
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 6)
+                                } else {
+                                    replyRow(reply)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                }
+                            }
+                            .contentShape(.rect)
+                            .onTapGesture {
+                                onSelectReply(reply)
+                            }
+                            .contextMenu {
+                                Button("拷贝", systemImage: "doc.on.doc") {
+                                    onCopyText(reply.content.message, "已拷贝评论")
+                                }
+                                Button("选择拷贝…", systemImage: "character.cursor.ibeam") {
+                                    onSelectCopyReply?(reply)
+                                }
+                                if Int(reply.member.mid) != nil {
+                                    Divider()
+                                    Button("拉黑 \(reply.member.uname)", systemImage: "nosign", role: .destructive) {
+                                        onBlockReplyAuthor(reply.member)
+                                    }
+                                }
+                            } preview: {
+                                replyRow(reply)
+                                    .padding(16)
+                                    .frame(width: max(280, min(containerWidth - 24, 520)), alignment: .leading)
+                                    .background(Color(white: 0.14), in: .rect(cornerRadius: 16, style: .continuous))
+                            }
+                            .onAppear {
+                                if reply.id == visibleReplies.last?.id && !isEnd { onLoadMore() }
+                            }
+                            if !isLandscape {
+                                Divider().overlay(Color.white.opacity(0.1)).padding(.leading, 64)
+                            }
+                        }
+
+                        if isLoadingMore {
+                            ProgressView("加载更多评论...")
+                                .tint(.white)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                        } else if isEnd && !visibleReplies.isEmpty {
+                            Text("已显示全部 \(max(totalCount, visibleReplies.count)) 条评论")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.45))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                        }
                     }
                 }
+                .padding(.bottom, 76)
             }
-            .padding(.bottom, 76)
-        }
-        .contentMargins(.top, topContentInset, for: .scrollContent)
+            .contentMargins(.top, topContentInset, for: .scrollContent)
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { _, offset in
+                onScrollOffsetChanged?(offset)
+            }
 
             // 评论区右下角固定液态玻璃根回复悬浮按钮
             Button(action: onTapRootReply) {
@@ -846,6 +1055,10 @@ struct PlayerCommentsPanel: View {
             guard let mid = Int(sub.member.mid) else { return true }
             return !blockedMIDs.contains(mid)
         }
+        let videoCards = BiliCommentLinkAnalyzer.extractVideoCards(
+            in: reply.content.message,
+            jumpURLs: reply.content.jumpURLs
+        )
         return VStack(alignment: .leading, spacing: 8) {
             // 头像 + 用户名/大会员粉色/认证徽章 + IP 属地（放用户名下方）
             HStack(alignment: .top, spacing: 12) {
@@ -881,13 +1094,24 @@ struct PlayerCommentsPanel: View {
                 }
             }
 
-            // 正文、图片、放大的点赞/回复组件与楼中楼（从头像行下方起始，左对齐更宽敞）
+            // 正文（支持普通外链点击）、BV/B 站视频卡片、图片、点赞/回复组件与楼中楼
             VStack(alignment: .leading, spacing: 8) {
-                ReplyRichContentView(content: reply.content, emoteSize: 19)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .multilineTextAlignment(.leading)
+                BiliRichTextView(
+                    text: reply.content.message,
+                    emotes: reply.content.emotes,
+                    emoteSize: 19,
+                    detectLinks: true,
+                    onTapURL: onTapURL
+                )
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.92))
+                .multilineTextAlignment(.leading)
 
+                if !videoCards.isEmpty {
+                    CommentVideoCardsView(cards: videoCards) { bvid, title in
+                        onOpenVideo?(bvid, title)
+                    }
+                }
                 if !reply.content.pictures.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {

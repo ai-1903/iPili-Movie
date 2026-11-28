@@ -26,6 +26,7 @@ struct PlayerSettingsContainerSheet: View {
     let onReloadVideo: () -> Void
     let onScheduleSleepTimer: (Int) -> Void
     let sleepTimerRemainingSeconds: Int?
+    var onSaveCover: ((String?, String) -> Void)? = nil
     let onToast: (String) -> Void
 
     @State private var selectedTab: PlayerSettingsTab
@@ -48,6 +49,7 @@ struct PlayerSettingsContainerSheet: View {
         onReloadVideo: @escaping () -> Void,
         onScheduleSleepTimer: @escaping (Int) -> Void,
         sleepTimerRemainingSeconds: Int?,
+        onSaveCover: ((String?, String) -> Void)? = nil,
         onToast: @escaping (String) -> Void
     ) {
         self.initialTab = initialTab
@@ -59,6 +61,7 @@ struct PlayerSettingsContainerSheet: View {
         self.onReloadVideo = onReloadVideo
         self.onScheduleSleepTimer = onScheduleSleepTimer
         self.sleepTimerRemainingSeconds = sleepTimerRemainingSeconds
+        self.onSaveCover = onSaveCover
         self.onToast = onToast
         _selectedTab = State(initialValue: initialTab)
     }
@@ -149,6 +152,7 @@ struct PlayerSettingsContainerSheet: View {
                     dismiss()
                 },
                 onScheduleSleepTimer: onScheduleSleepTimer,
+                onSaveCover: onSaveCover,
                 onToast: onToast
             )
         case .sponsorSegment:
@@ -177,6 +181,7 @@ private struct PlayerPlaybackSettingsDetailView: View {
     let sleepTimerRemainingSeconds: Int?
     let onReloadVideo: () -> Void
     let onScheduleSleepTimer: (Int) -> Void
+    var onSaveCover: ((String?, String) -> Void)? = nil
     let onToast: (String) -> Void
 
     @State private var safariURL: IdentifiablePlayerURL?
@@ -196,8 +201,12 @@ private struct PlayerPlaybackSettingsDetailView: View {
                     }
 
                     Button {
-                        Task {
-                            await uiState.saveCoverImage(urlString: video.pic, title: video.title)
+                        if let onSaveCover {
+                            onSaveCover(video.pic, video.title)
+                        } else {
+                            Task {
+                                await uiState.saveCoverImage(urlString: video.pic, title: video.title)
+                            }
                         }
                     } label: {
                         Text("保存封面")

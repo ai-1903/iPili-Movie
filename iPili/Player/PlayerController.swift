@@ -41,6 +41,18 @@ final class PlayerController: NSObject {
     var isPiPActive = false
     var presentationSize: CGSize = .zero
 
+    /// 当前已装载的视频标识，供画中画还原 VideoPlayerScreen 时判断是否复用现有播放进度而免重载。
+    private(set) var activeBVID: String?
+    private(set) var activeCID: Int = 0
+
+    func isAlreadyLoaded(bvid: String, cid: Int? = nil) -> Bool {
+        guard !isUnavailable, let activeBVID, activeBVID == bvid else { return false }
+        if let cid, cid > 0 {
+            return activeCID == cid
+        }
+        return true
+    }
+
     let historyRecorder = PlaybackHistoryRecorder()
     @ObservationIgnored private var endCancellable: AnyCancellable?
     @ObservationIgnored private var timeObserver: Any?
@@ -89,6 +101,8 @@ final class PlayerController: NSObject {
         loadedKey = key
         loadedBVID = bvid
         loadedCID = cid
+        activeBVID = bvid
+        activeCID = cid
         playInfo = info
         selectedQuality = info.quality
         selectedSubtitleID = nil
@@ -273,6 +287,8 @@ final class PlayerController: NSObject {
         isActuallyPlaying = false
         currentTime = 0
         duration = 0
+        activeBVID = nil
+        activeCID = 0
         isUnavailable = true
     }
 

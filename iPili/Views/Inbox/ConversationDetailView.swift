@@ -3,11 +3,19 @@ import SwiftUI
 /// 私信会话详情页：参照 PiliPlus 渲染文本+表情、图片以及结构化系统通知/视频更新/多卡片推送/分享卡片。
 struct ConversationDetailView: View {
     @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
     @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(\.videoRepository) private var repository
     @Environment(\.openURL) private var openURL
 
     let conversation: Conversation
     let onAcknowledged: (Conversation.ID) -> Void
+
+    private struct FavoriteVideoTarget: Identifiable {
+        let key: VideoKey
+        let title: String
+        var id: String { "\(key.aid)-\(key.bvid)" }
+    }
 
     @State private var messages: [InboxMessage] = []
     @State private var olderCursor: MessageCursor?
@@ -20,7 +28,8 @@ struct ConversationDetailView: View {
     @State private var selectedEmotePackageID: Int?
     @State private var lightboxPayload: ImageLightboxPayload?
     @State private var selectedMember: MemberSpaceRoute?
-
+    @State private var favoriteTarget: FavoriteVideoTarget?
+    @State private var shouldScrollToBottomOnNextUpdate = false
     var body: some View {
         LoadableContent(state: state, retry: { Task { await loadLatest() } }) { _ in
             ScrollViewReader { proxy in
@@ -49,14 +58,21 @@ struct ConversationDetailView: View {
                                 messageRow(message)
                                     .id(message.id)
                             }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("inbox.bottomSentinel")
                         }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
+                .defaultScrollAnchor(.bottom)
                 .onChange(of: messages.last?.id) { _, lastID in
-                    if let lastID {
-                        proxy.scrollTo(lastID, anchor: .bottom)
+                    if shouldScrollToBottomOnNextUpdate, lastID != nil {
+                        shouldScrollToBottomOnNextUpdate = false
+                        withAnimation(.snappy(duration: 0.25)) {
+                            proxy.scrollTo("inbox.bottomSentinel", anchor: .bottom)
+                        }
                     }
                 }
             }
@@ -92,6 +108,10 @@ struct ConversationDetailView: View {
                 initialName: route.initialName,
                 initialFace: route.initialFace
             )
+        }
+        .sheet(item: $favoriteTarget) { target in
+            QuickFavoritePickerSheet(videoKey: target.key, title: target.title)
+                .presentationDetents([.medium, .large])
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !conversation.isOfficial {
@@ -215,65 +235,14 @@ struct ConversationDetailView: View {
                 .padding(.vertical, 6)
 
         case .notifyCard(let card):
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "bell.badge.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                    Text(card.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                }
-
-                if let text = card.text, !text.isEmpty {
-                    Divider()
-                    Text(text)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .textSelection(.enabled)
-                }
-
-                if !card.modules.isEmpty {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(card.modules, id: \.self) { mod in
-                            HStack(alignment: .top, spacing: 10) {
-                                Text(mod.title)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 76, alignment: .leading)
-                                Text(mod.detail)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-
-                ForEach(card.jumps, id: \.self) { jump in
-                    Divider()
-                    Button {
-                        openExternalOrVideo(bvid: InboxMessage.extractBVID(from: jump.rawURI), url: jump.url)
-                    } label: {
-                        HStack {
-                            Text(jump.text)
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: 420, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
+            StructuredSystemNoticeCard(
+                title: card.title,
+                bodyText: card.text,
+                modules: card.modules,
+                jumps: card.jumps,
+                date: nil
+            ) { bvid, url in
+                openExternalOrVideo(bvid: bvid, url: url)
             }
 
         case .videoCard(let card):
@@ -316,14 +285,19 @@ struct ConversationDetailView: View {
                     .padding(12)
                 }
                 .frame(maxWidth: 420)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+                .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
                 .clipShape(.rect(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
-                }
             }
             .buttonStyle(.plain)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contextMenu {
+                videoMessageContextMenu(
+                    bvid: card.bvid,
+                    aid: card.aid,
+                    title: card.title,
+                    coverURL: card.coverURL
+                )
+            }
 
         case .pictureCard(let imageURL, let jumpURL):
             Button {
@@ -383,15 +357,22 @@ struct ConversationDetailView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contextMenu {
+                        if let bvid = item.bvid, !bvid.isEmpty {
+                            videoMessageContextMenu(
+                                bvid: bvid,
+                                aid: nil,
+                                title: item.title,
+                                coverURL: item.coverURL
+                            )
+                        }
+                    }
                 }
             }
             .padding(14)
             .frame(maxWidth: 420, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color(.separator).opacity(0.35), lineWidth: 0.5)
-            }
+            .background(Color(.systemGray6), in: .rect(cornerRadius: 16, style: .continuous))
 
         default:
             EmptyView()
@@ -434,6 +415,80 @@ struct ConversationDetailView: View {
             )
         }
         .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contextMenu {
+            if (card.bvid?.isEmpty == false) || (card.aid ?? 0) > 0 {
+                videoMessageContextMenu(
+                    bvid: card.bvid,
+                    aid: card.aid,
+                    title: card.title,
+                    coverURL: card.coverURL
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func videoMessageContextMenu(
+        bvid: String?,
+        aid: Int?,
+        title: String,
+        coverURL: URL?
+    ) -> some View {
+        let hasVideoRef = (bvid?.isEmpty == false) || (aid ?? 0) > 0
+        if hasVideoRef {
+            Button("稍后再看", systemImage: "clock.badge.plus") {
+                Task { await addMessageVideoToWatchLater(bvid: bvid, aid: aid) }
+            }
+            Button("收藏", systemImage: "star") {
+                Task { await openMessageVideoFavorite(bvid: bvid, aid: aid, title: title) }
+            }
+        }
+        if let coverURL {
+            Button("保存封面", systemImage: "photo.badge.arrow.down") {
+                Task {
+                    await uiState.saveCoverImage(urlString: coverURL.absoluteString, title: title)
+                }
+            }
+        }
+    }
+
+    private func resolveVideoKey(bvid: String?, aid: Int?) async -> VideoKey? {
+        let resolvedBVID = bvid?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let aid, aid > 0 {
+            let finalBV = resolvedBVID.isEmpty ? (BilibiliIDCodec.av2bv(aid) ?? "") : resolvedBVID
+            return VideoKey(aid: aid, bvid: finalBV)
+        }
+        if !resolvedBVID.isEmpty {
+            if let computedAID = BilibiliIDCodec.bv2av(resolvedBVID) {
+                return VideoKey(aid: computedAID, bvid: resolvedBVID)
+            }
+            if let detail = try? await repository.videoDetail(bvid: resolvedBVID), detail.aid > 0 {
+                return VideoKey(detail)
+            }
+        }
+        return nil
+    }
+
+    private func addMessageVideoToWatchLater(bvid: String?, aid: Int?) async {
+        guard let key = await resolveVideoKey(bvid: bvid, aid: aid) else {
+            uiState.showToast("无法识别该视频信息")
+            return
+        }
+        do {
+            try await services.later.setIncluded(true, video: key)
+            uiState.showToast("已加入稍后再看")
+        } catch {
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "加入稍后再看失败"))
+        }
+    }
+
+    private func openMessageVideoFavorite(bvid: String?, aid: Int?, title: String) async {
+        guard let key = await resolveVideoKey(bvid: bvid, aid: aid) else {
+            uiState.showToast("无法识别该视频信息")
+            return
+        }
+        favoriteTarget = FavoriteVideoTarget(key: key, title: title)
     }
 
     private func openExternalOrVideo(bvid: String?, url: URL?) {
@@ -568,6 +623,7 @@ struct ConversationDetailView: View {
         do {
             try await services.inbox.sendMessage(to: conversation.id.mid, text: text)
             draftMessage = ""
+            shouldScrollToBottomOnNextUpdate = true
             await loadLatest()
         } catch {
             // 保留草稿方便重试

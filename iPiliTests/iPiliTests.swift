@@ -661,4 +661,62 @@ struct RoundTwoRegressionTests {
         #expect(decoded.title == "旧版下载任务")
         #expect(decoded.coverURL == nil)
     }
+
+    @Test func bilibiliIDCodecRoundtripMatchesKnownBVAndAV() {
+        // B 站经典公开测试视频 av170001 <-> BV17x411w7KC
+        #expect(BilibiliIDCodec.bv2av("BV17x411w7KC") == 170001)
+        #expect(BilibiliIDCodec.av2bv(170001) == "BV17x411w7KC")
+        #expect(BilibiliIDCodec.bv2av("invalid") == nil)
+        #expect(BilibiliIDCodec.extractBVID(from: "推荐看 https://www.bilibili.com/video/BV17x411w7KC/?p=1") == "BV17x411w7KC")
+    }
+
+    @Test func commentLinkAnalyzerSplitsVideoCardsAndExternalLinks() {
+        let text = "参考视频 https://www.bilibili.com/video/BV17x411w7KC/ 和文档 https://developer.apple.com/documentation/avkit 还有 BV17x411w7KC"
+        let cards = BiliCommentLinkAnalyzer.extractVideoCards(in: text)
+        #expect(cards.count == 1)
+        #expect(cards.first?.bvid == "BV17x411w7KC")
+
+        let external = BiliCommentLinkAnalyzer.detectExternalLinks(in: text)
+        #expect(external.count == 1)
+        #expect(external.first?.url.absoluteString == "https://developer.apple.com/documentation/avkit")
+
+        let allLinks = BiliCommentLinkAnalyzer.detectAllLinks(in: text)
+        #expect(allLinks.count == 2)
+    }
+
+    @Test func systemNoticeParserHandlesCategoriesStructuredFieldsAndLinks() {
+        #expect(SystemNoticeCategory.classify(title: "举报进展反馈") == .reportFeedback)
+        #expect(SystemNoticeCategory.classify(title: "登录操作通知") == .loginNotice)
+        #expect(SystemNoticeCategory.classify(title: "服务通知") == .serviceNotice)
+
+        let raw = """
+        您的账号在新设备完成登录。
+        登录时间：2026-11-28 14:00
+        登录地点：上海
+        如非本人操作请点击 #{修改密码}{"https://passport.bilibili.com/security"}
+        """
+        let parsed = SystemNoticeParser.parse(rawText: raw)
+        #expect(parsed.extractedFields.count == 2)
+        #expect(parsed.extractedFields[0].title == "登录时间")
+        #expect(parsed.extractedFields[1].detail == "上海")
+        #expect(parsed.inlineLinks.count == 1)
+        #expect(parsed.inlineLinks.first?.label == "修改密码")
+        #expect(parsed.inlineLinks.first?.rawTarget == "https://passport.bilibili.com/security")
+    }
+
+    @Test @MainActor func playerRouterRestoreAndPiPManagerRoutePersistence() {
+        let router = PlayerRouter()
+        let pip = PictureInPictureManager()
+        pip.router = router
+
+        router.open(bvid: "BV17x411w7KC", title: "测试视频")
+        pip.recordRouteStack(router.stack)
+        #expect(pip.savedRouteStack.count == 1)
+
+        router.dismiss()
+        #expect(!router.isPresented)
+
+        router.restore(stack: pip.savedRouteStack)
+        #expect(router.isPresented)
+        #expect(router.current?.bvid == "BV17x411w7KC")    }
 }

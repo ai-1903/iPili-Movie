@@ -1039,61 +1039,151 @@ private struct DynamicDetailSheet: View {
 /// 个人动态页（供账户中心「动态」胶囊直接跳转）。
 struct CreatorDynamicsView: View {
     @Environment(AppServices.self) private var services
-    @Environment(PlayerRouter.self) private var playerRouter
+    @Environment(AppUIState.self) private var uiState
+    @Environment(PlayerRouter.self) private var playerRouter: PlayerRouter?
 
     let mid: Int
     let title: String
 
     @State private var lightboxPayload: ImageLightboxPayload?
     @State private var posts: [DynamicPost] = []
+    @State private var nextCursor: DynamicsCursor?
+    @State private var isLoadingMore = false
     @State private var state: LoadState<[DynamicPost]> = .loading
+    @State private var selectedPostForDetail: DynamicPost?
+    @State private var selectedSafariURL: URL?
 
     var body: some View {
-        LoadableContent(state: state, retry: { Task { await load() } }) { list in
-            if list.isEmpty {
+        LoadableContent(state: state, retry: { Task { await load() } }) { _ in
+            if posts.isEmpty {
                 ContentUnavailableView("暂无动态", systemImage: "bubble.left.and.bubble.right")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(list) { post in
+                        ForEach(posts) { post in
                             DynamicXPostRow(
                                 post: post,
-                                onTapVideo: { bvid, title in playerRouter.open(bvid: bvid, title: title) },
-                                onTapBangumi: { epID, seasonID, title in
-                                    if let epID, epID > 0 {
-                                        playerRouter.openPGC(seasonID: seasonID, episodeID: epID, title: title)
+                                onTapVideo: { bvid, title in
+                                    openFromAccountSheet {
+                                        playerRouter?.open(bvid: bvid, title: title)
                                     }
                                 },
-                                onTapLink: { _ in },
+                                onTapBangumi: { epID, seasonID, title in
+                                    if let epID, epID > 0 {
+                                        openFromAccountSheet {
+                                            playerRouter?.openPGC(seasonID: seasonID, episodeID: epID, title: title)
+                                        }
+                                    } else if let url = post.mediaJumpURL {
+                                        selectedSafariURL = url
+                                    }
+                                },
+                                onTapLink: { url in
+                                    selectedSafariURL = url
+                                },
                                 onTapImages: { urls, index in
                                     lightboxPayload = ImageLightboxPayload(urls: urls, initialIndex: index)
                                 },
-                                onTapComment: {},
-                                onToggleLike: {}
-                            )
+                                onTapComment: {
+                                    selectedPostForDetail = post
+                                },
+                                onToggleLike: {
+                                    Task { await toggleLike(post) }
+                                }                            )
+                            .onAppear {
+                                if post.id == posts.last?.id, nextCursor != nil {
+                                    Task { await loadMore() }
+                                }
+                            }
                             Divider()
                         }
+
+                        if isLoadingMore {
+                            ProgressView("加载更多动态...")
+                                .padding(.vertical, 16)
+                        }
                     }
+                }
+                .refreshable {
+                    await Task { await load(showLoading: false) }.value
                 }
             }
         }
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $selectedSafariURL) { url in
+            SafariSheetView(url: url)
+                .ignoresSafeArea()
+        }
         #endif
-        .imageLightbox(item: $lightboxPayload)
-        .task { await load() }
+        .sheet(item: $selectedPostForDetail) { post in
+            DynamicDetailSheet(post: post)
+        }
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            ImageLightboxView(payload: payload)
+        }
+        .task(id: mid) { await load() }    }
+
+    private func openFromAccountSheet(_ action: @escaping () -> Void) {
+        if uiState.isAccountSheetPresented {
+            uiState.isAccountSheetPresented = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                action()
+            }
+        } else {
+            action()
+        }
     }
 
-    private func load() async {
-        guard let dynamics = services.dynamics else { state = .failed; return }
-        state = .loading
+    private func load(showLoading: Bool = true) async {
+        guard let dynamics = services.dynamics, mid > 0 else { state = .failed; return }
+        if showLoading || posts.isEmpty { state = .loading }
+        nextCursor = nil
         do {
-            let page = try await dynamics.page(.creator(mid), after: nil)
+            // 优先走个人空间动态接口（参照 PiliPlus Api.memberDynamic /x/polymer/web-dynamic/v1/feed/space），失败回退关注流筛选
+            let page: CursorPage<DynamicPost, DynamicsCursor>
+            do {
+                page = try await dynamics.page(.space(mid), after: nil)
+            } catch {
+                if isCancellationError(error) { return }
+                page = try await dynamics.page(.creator(mid), after: nil)
+            }
             posts = page.items
+            nextCursor = page.next
             state = .loaded(posts)
         } catch {
-            state = .failed
+            if isCancellationError(error) { return }
+            if posts.isEmpty {
+                state = .failed
+            }
+        }
+    }
+
+    private func loadMore() async {
+        guard !isLoadingMore, let cursor = nextCursor, let dynamics = services.dynamics else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        if let page = try? await dynamics.page(.space(mid), after: cursor) {
+            let existing = Set(posts.map(\.id))
+            posts.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+            nextCursor = page.next
+            state = .loaded(posts)
+        }
+    }
+
+    private func toggleLike(_ post: DynamicPost) async {
+        guard let dynamics = services.dynamics,
+              let idx = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        let target = !(posts[idx].isLiked ?? false)
+        posts[idx].isLiked = target
+        posts[idx].likeCount = max(0, posts[idx].likeCount + (target ? 1 : -1))
+        do {
+            try await dynamics.setLiked(target, id: post.id)
+        } catch {
+            posts[idx].isLiked = !target
+            posts[idx].likeCount = max(0, posts[idx].likeCount + (target ? -1 : 1))
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "点赞操作失败"))
         }
     }
 }
