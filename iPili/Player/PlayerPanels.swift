@@ -91,10 +91,13 @@ struct PlayerInfoPanel: View {
 
             if isPGCMode && !pgcEpisodes.isEmpty {
                 pgcEpisodesSection
-            } else if video.pages.count > 1 {
-                unifiedPagesSection
-            } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
-                unifiedUGCSeasonSection
+            } else {
+                if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                    unifiedUGCSeasonSection
+                }
+                if video.pages.count > 1 {
+                    unifiedPagesSection
+                }
             }
         }
     }
@@ -122,10 +125,13 @@ struct PlayerInfoPanel: View {
 
             if isPGCMode && !pgcEpisodes.isEmpty {
                 pgcEpisodesSection
-            } else if video.pages.count > 1 {
-                unifiedPagesSection
-            } else if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
-                unifiedUGCSeasonSection
+            } else {
+                if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                    unifiedUGCSeasonSection
+                }
+                if video.pages.count > 1 {
+                    unifiedPagesSection
+                }
             }
         }
     }
@@ -196,13 +202,13 @@ struct PlayerInfoPanel: View {
         let episodes = video.ugcSeasonSections.isEmpty
             ? video.ugcSeasonEpisodes : video.ugcSeasonSections.flatMap(\.episodes)
         return VStack(alignment: .leading, spacing: 8) {
+            Button("查看合集列表", systemImage: "list.bullet") { showCollection = true }
+                .font(.subheadline)
             EpisodeCarouselSection(seasons: sections, initialSeasonID: currentSecID) { _, item in
                 if let episode = episodes.first(where: { $0.id == item.id }) {
                     onSelectUGCEpisode?(episode)
                 }
             }
-            Button("查看合集列表", systemImage: "list.bullet") { showCollection = true }
-                .font(.subheadline)
         }
         .sheet(isPresented: $showCollection) {
             CollectionEpisodesSheet(video: video) { episode in

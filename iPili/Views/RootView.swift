@@ -51,6 +51,7 @@ struct RootView: View {
                         .navigationTitle("搜索")
                     }
                     .searchable(text: $searchText, prompt: "搜索视频或 UP 主")
+                    .searchPresentationToolbarBehavior(UIDevice.current.userInterfaceIdiom == .phone ? .avoidHidingContent : .automatic)
                     .onSubmit(of: .search) {
                         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                         submittedQuery = trimmed

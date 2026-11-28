@@ -163,6 +163,7 @@ struct SubscriptionDetailView: View {
     @State private var isLoadingMore = false
     @State private var state: LoadState<[FavoriteVideo]> = .loading
     @State private var searchText = ""
+    @State private var favoriteTarget: FavoriteVideo?
 
     private var filteredVideos: [FavoriteVideo] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,6 +202,22 @@ struct SubscriptionDetailView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            if item.kind == .season, let key = video.video {
+                                Button {
+                                    Task { await addWatchLater(key) }
+                                } label: {
+                                    Label("稍后再看", systemImage: "clock")
+                                }
+                                .tint(.blue)
+                                Button {
+                                    favoriteTarget = video
+                                } label: {
+                                    Label("添加到收藏", systemImage: "star")
+                                }
+                                .tint(.orange)
+                            }
+                        }
                         .onAppear {
                             if video.id == videos.last?.id, hasMore {
                                 Task { await loadMore() }
@@ -220,6 +237,11 @@ struct SubscriptionDetailView: View {
                 .listStyle(.plain)
             }
         }
+        .sheet(item: $favoriteTarget) { video in
+            if let key = video.video {
+                QuickFavoritePickerSheet(videoKey: key, title: video.title)
+            }
+        }
         .navigationTitle(item.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -229,6 +251,15 @@ struct SubscriptionDetailView: View {
             await Task { await loadInitial(isRefresh: true) }.value
         }
         .task(id: item.id) { await loadInitial(isRefresh: false) }
+    }
+
+    private func addWatchLater(_ key: VideoKey) async {
+        do {
+            try await services.later.setIncluded(true, video: key)
+            uiState.showToast("已加入稍后再看")
+        } catch {
+            uiState.showToast(AppUIState.errorMessage(for: error, fallback: "添加稍后再看失败"))
+        }
     }
 
     private func loadInitial(isRefresh: Bool = false) async {

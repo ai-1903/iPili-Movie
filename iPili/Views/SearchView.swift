@@ -31,6 +31,8 @@ struct SearchView: View {
     @State private var suggestions: [String] = []
     @State private var didLoadDiscovery = false
 
+    private var usesPhoneSearchToolbar: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
     private var hasActiveFilters: Bool {
         let supportsSort = filter.category == .video || filter.category == .article
         return filter.category != .video || (supportsSort && filter.sort != .totalrank)
@@ -71,7 +73,7 @@ struct SearchView: View {
             suggestions = await SearchService.shared.fetchSuggestions(term: trimmed)
         }
         .sheet(isPresented: $showFilterSheet) {
-            SearchFilterSheet(filter: $filter)
+            SearchFilterSheet(filter: $filter, opensOnCustomDate: !usesPhoneSearchToolbar)
         }
         #if os(iOS)
         .sheet(item: $safariURL) { wrapped in
@@ -86,8 +88,41 @@ struct SearchView: View {
                 title: creator.uname
             )
         }
+        .toolbarVisibility(usesPhoneSearchToolbar && !submittedQuery.isEmpty ? .visible : .automatic, for: .navigationBar)
         .toolbar {
-            if !submittedQuery.isEmpty {
+            if !submittedQuery.isEmpty && usesPhoneSearchToolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showFilterSheet = true
+                    } label: {
+                        Label("筛选", systemImage: filter.hasActiveDetailFilters
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    }
+                    .disabled(filter.category != .video)
+                    .accessibilityIdentifier("search.filters")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("排序", selection: $filter.sort) {
+                            ForEach(SearchSortOrder.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("排序", systemImage: "arrow.up.arrow.down")
+                    }
+                    .disabled(filter.category != .video && filter.category != .article)
+                    .accessibilityIdentifier("search.sort")
+                    Menu {
+                        Picker("类型", selection: $filter.category) {
+                            ForEach(SearchCategory.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("类型", systemImage: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("search.category")
+                }
+            } else if !submittedQuery.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("类别", selection: $filter.category) {
@@ -123,6 +158,7 @@ struct SearchView: View {
                         Label("筛选", systemImage: hasActiveFilters
                               ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                     }
+                    .accessibilityIdentifier("search.filters")
                 }
             }
         }
@@ -556,10 +592,10 @@ private struct SearchFilterSheet: View {
         var title: String { self == .start ? "选择开始日期" : "选择结束日期" }
     }
 
-    init(filter: Binding<SearchFilterState>) {
+    init(filter: Binding<SearchFilterState>, opensOnCustomDate: Bool) {
         _filter = filter
         var initial = filter.wrappedValue
-        initial.pubTime = .custom
+        if opensOnCustomDate { initial.pubTime = .custom }
         _draft = State(initialValue: initial)
     }
 

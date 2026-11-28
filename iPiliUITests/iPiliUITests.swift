@@ -137,6 +137,30 @@ final class iPiliUITests: XCTestCase {
     }
 
     @MainActor
+    func testSubmittedSearchKeepsNativeFilterVisible() throws {
+        app.launch()
+        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'搜索','Search'}")).firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("Swift")
+        let submit = app.keyboards.buttons.matching(
+            NSPredicate(format: "label IN {'search','Search','搜索'}")
+        ).firstMatch
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        submit.tap()
+
+        let filters = app.buttons["search.filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(app.buttons["search.sort"].isHittable)
+        XCTAssertTrue(app.buttons["search.category"].isHittable)
+        XCTAssertLessThan(filters.frame.midX, app.buttons["search.sort"].frame.midX)
+        filters.tap()
+        XCTAssertTrue(app.navigationBars["筛选条件"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testSearchAndEdgeCases() throws {
         app.launch()
         sleep(1)
