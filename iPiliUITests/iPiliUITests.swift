@@ -217,6 +217,108 @@ final class iPiliUITests: XCTestCase {
         shot("22-player-unavailable")
         app.buttons["player.back"].tap()
     }
+
+    /// iPhone 搜索结果页：顶部「筛选 / 排序 / 类型」三个按钮 + 类型菜单 + 四类结果列表渲染。
+    ///
+    /// 该用例走真实搜索接口，默认跳过；需要验证时用：
+    ///   TEST_RUNNER_IPILI_LIVE_E2E=1 xcodebuild test ... -only-testing:iPiliUITests/iPiliUITests/testSearchToolbarAndFourResultTypesOnPhone
+    @MainActor
+    func testSearchToolbarAndFourResultTypesOnPhone() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["IPILI_LIVE_E2E"] == "1",
+            "联网端到端用例，默认跳过"
+        )
+        app.launchArguments = []
+        app.launch()
+        sleep(1)
+
+        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'搜索','Search'}")).firstMatch.tap()
+        submitSearch("编程")
+
+        // 三个按钮
+        let filters = app.buttons["search.filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 10), "缺少「筛选」按钮")
+        XCTAssertTrue(app.buttons["search.sort"].waitForExistence(timeout: 5), "缺少「排序」按钮")
+        let category = app.buttons["search.category"]
+        XCTAssertTrue(category.waitForExistence(timeout: 5), "缺少「类型」按钮")
+
+        // 默认视频结果
+        XCTAssertTrue(
+            app.buttons["search.result.video"].firstMatch.waitForExistence(timeout: 25),
+            "视频结果未渲染"
+        )
+
+        // 排序菜单
+        app.buttons["search.sort"].tap()
+        XCTAssertTrue(app.buttons["推荐"].waitForExistence(timeout: 5), "排序菜单缺少「推荐」")
+        app.buttons["推荐"].tap()
+
+        // 类型菜单六类
+        category.tap()
+        for title in ["视频", "番剧", "影视", "直播间", "用户", "专栏"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), "类型菜单缺少「\(title)」")
+        }
+        // 用户
+        app.buttons["用户"].tap()
+        XCTAssertTrue(
+            app.buttons["search.result.user"].firstMatch.waitForExistence(timeout: 25),
+            "用户结果未渲染"
+        )
+        // 专栏
+        selectSearchCategory("专栏")
+        XCTAssertTrue(
+            app.buttons["search.result.article"].firstMatch.waitForExistence(timeout: 25),
+            "专栏结果未渲染"
+        )
+
+        // 番剧：换成有命中的关键词
+        selectSearchCategory("番剧")
+        submitSearch("孤独摇滚")
+        XCTAssertTrue(
+            app.buttons["search.result.pgc"].firstMatch.waitForExistence(timeout: 25),
+            "番剧结果未渲染"
+        )
+
+        // 影视：签名接口空页时回退普通接口
+        selectSearchCategory("影视")
+        submitSearch("流浪地球")
+        XCTAssertTrue(
+            app.buttons["search.result.pgc"].firstMatch.waitForExistence(timeout: 25),
+            "影视结果未渲染"
+        )
+
+        // 回到视频打开筛选面板
+        selectSearchCategory("视频")
+        app.buttons["search.filters"].tap()
+        XCTAssertTrue(app.navigationBars["筛选条件"].waitForExistence(timeout: 6), "筛选面板未打开")
+        shot("23-search-toolbar-four-types")
+    }
+
+    private func submitSearch(_ keyword: String) {
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "缺少搜索输入框")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
+        field.typeText(keyword)
+        let submit = app.keyboards.buttons.matching(
+            NSPredicate(format: "label IN {'search','Search','搜索'}")
+        ).firstMatch
+        if submit.waitForExistence(timeout: 5) {
+            submit.tap()
+        } else {
+            XCTAssertTrue(app.keyboards.buttons["Return"].exists, "缺少键盘搜索键")
+            app.keyboards.buttons["Return"].tap()
+        }
+    }
+
+    private func selectSearchCategory(_ title: String) {
+        let category = app.buttons["search.category"]
+        XCTAssertTrue(category.waitForExistence(timeout: 10), "缺少「类型」按钮")
+        category.tap()
+        let option = app.buttons[title]
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "类型菜单缺少「\(title)」")
+        option.tap()
+    }
 }
 
 

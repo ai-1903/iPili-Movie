@@ -360,6 +360,7 @@ struct SearchView: View {
                                 )
                             }
                             .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+                            .accessibilityIdentifier("search.result.video")
                         }
                     }
 
@@ -429,6 +430,7 @@ struct SearchView: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("search.result.pgc")
             }
         }
     }
@@ -476,6 +478,7 @@ struct SearchView: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("search.result.live")
             }
         }
     }

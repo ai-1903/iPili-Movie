@@ -376,12 +376,17 @@ actor SearchService {
         let baseParams = filter.queryParameters(keyword: trimmed, page: page)
         do {
             let results = try await fetchResults(category: filter.category, parameters: baseParams, signed: true)
-            // The signed film endpoint can return an empty page for valid catalog matches.
-            if filter.category != .mediaFT || !results.isEmpty { return results }
+            if !Self.needsUnsignedRetry(category: filter.category, signedResults: results) { return results }
         } catch {
             try Task.checkCancellation()
         }
         return try await fetchResults(category: filter.category, parameters: baseParams, signed: false)
+    }
+
+    /// 影视（media_ft）的 WBI 签名接口对有效目录命中偶尔返回空页，需要回退到普通接口重试。
+    /// 其余分类只要签名接口成功返回（哪怕结果为空）都直接采用，避免无谓的二次请求。
+    nonisolated static func needsUnsignedRetry(category: SearchCategory, signedResults: SearchResultPayload) -> Bool {
+        category == .mediaFT && signedResults.isEmpty
     }
 
     private func fetchResults(category: SearchCategory, parameters: [String: String], signed: Bool) async throws -> SearchResultPayload {
