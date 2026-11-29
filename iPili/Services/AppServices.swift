@@ -52,6 +52,15 @@ final class AppServices {
 
     var accountGeneration: Int { (account as? AccountService)?.generation ?? 0 }
 
+    struct HomeRecommendationContext: Hashable {
+        let accountGeneration: Int
+        let source: RcmdSourceOption
+    }
+
+    var homeRecommendationContext: HomeRecommendationContext {
+        HomeRecommendationContext(accountGeneration: accountGeneration, source: settings.preferences.rcmdSource)
+    }
+
     func synchronizeDownloads() async {
         guard let account = account as? AccountService, let downloads = downloads as? DownloadService else { return }
         let mid = try? account.snapshot().mid

@@ -169,6 +169,7 @@ struct RootView: View {
 
             Tab("Today", systemImage: "text.rectangle.page", value: AppTab.today) {
                 HomeView()
+                    .id(services.homeRecommendationContext)
             }
             .customizationID("tab.today")
             .customizationBehavior(.disabled, for: .sidebar, .tabBar)
@@ -292,6 +293,7 @@ struct RootView: View {
         TabView(selection: $selectedTab) {
             Tab("Today", systemImage: "text.rectangle.page", value: AppTab.today) {
                 HomeView()
+                    .id(services.homeRecommendationContext)
             }
             Tab("动态", systemImage: "bubble.left.and.bubble.right", value: AppTab.dynamics) {
                 DynamicsView()

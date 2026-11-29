@@ -154,7 +154,7 @@ nonisolated enum TVQRPollOutcome: Sendable {
 
 actor BiliAppAuthClient {
     private let session: URLSession
-    private let buvid: String
+    let buvid: String
     private let deviceID: String
 
     init() {

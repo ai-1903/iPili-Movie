@@ -41,7 +41,9 @@ struct iPiliApp: App {
             repository = SampleVideoRepository()
         } else {
             let api = (services.account as? AccountService).map { SignedInAPI(account: $0) }
-            repository = BilibiliVideoRepository(accountAPI: api, library: services.blocking as? LibraryService)
+            repository = BilibiliVideoRepository(
+                accountAPI: api, library: services.blocking as? LibraryService, settings: services.settings
+            )
         }
     }
 
