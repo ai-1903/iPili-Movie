@@ -389,6 +389,13 @@ struct SearchView: View {
                 case .articles(let items):
                     articlesRows(items)
                 }
+
+                if let page = pagination.nextPage {
+                    SearchPaginationFooter(pagination: pagination, page: page)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                }
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
