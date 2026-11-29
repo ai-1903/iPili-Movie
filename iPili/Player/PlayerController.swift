@@ -43,6 +43,7 @@ final class PlayerController: NSObject {
     private(set) var sponsorSegments: [SponsorSegment] = []
     private(set) var offeredSponsorSegment: SponsorSegment?
     private(set) var sponsorSkipNotice: SponsorSkipNotice?
+    private(set) var sponsorWatermark: SponsorWatermarkKind?
     @ObservationIgnored private var communitySegments: [SponsorSegment] = []
     @ObservationIgnored private var skippedSponsorIDs: Set<String> = []
     @ObservationIgnored private var sponsorSettings = SponsorPlaybackSettings(ContentPreferences())
@@ -88,12 +89,23 @@ final class PlayerController: NSObject {
         skippedSponsorIDs = []
         offeredSponsorSegment = nil
         sponsorSkipNotice = nil
+        sponsorWatermark = nil
     }
 
     private func updateSponsorMarkers() {
         let segments = activeBVID == nil ? [] : communitySegments + (playInfo?.chapterSkips ?? [])
         let markers = segments.filter { sponsorSettings.mode(for: $0) != .off }.sorted { $0.start < $1.start }
         if sponsorSegments != markers { sponsorSegments = markers }
+        let nextWatermark: SponsorWatermarkKind? = {
+            if markers.contains(where: { $0.category == .exclusiveAccess }) {
+                return .exclusiveAccess
+            }
+            if markers.contains(where: { $0.category == .sponsor }) {
+                return .sponsor
+            }
+            return nil
+        }()
+        if sponsorWatermark != nextWatermark { sponsorWatermark = nextWatermark }
         if let offeredSponsorSegment,
            !markers.contains(offeredSponsorSegment) || sponsorSettings.mode(for: offeredSponsorSegment) != .manual {
             self.offeredSponsorSegment = nil
@@ -105,14 +117,19 @@ final class PlayerController: NSObject {
               player.timeControlStatus == .playing else { return }
         var offered: SponsorSegment?
         for segment in sponsorSegments {
-            if segment.start > time { break }
-            guard segment.contains(time), duration <= 0 || time < duration else { continue }
+            if segment.start - 1.5 > time { break }
+            guard duration <= 0 || time < duration else { continue }
             let mode = sponsorSettings.mode(for: segment)
-            if mode == .always || (mode == .once && !skippedSponsorIDs.contains(segment.id)) {
+            if segment.contains(time),
+               mode == .always || (mode == .once && !skippedSponsorIDs.contains(segment.id)) {
                 jumpSponsorSegment(segment)
                 return
             }
-            if offered == nil && mode == .manual { offered = segment }
+            if offered == nil, mode == .manual,
+               !skippedSponsorIDs.contains(segment.id),
+               segment.shouldOfferSkipButton(at: time) {
+                offered = segment
+            }
         }
         if offeredSponsorSegment != offered { offeredSponsorSegment = offered }
     }
@@ -124,7 +141,8 @@ final class PlayerController: NSObject {
         let position = segment.action == "poi" ? segment.start : segment.end
         let target = duration > 0 ? min(position, duration) : position
         if segment.action == "skip" {
-            if sponsorSettings.mode(for: segment) == .once {
+            let mode = sponsorSettings.mode(for: segment)
+            if mode == .once || mode == .manual {
                 skippedSponsorIDs.insert(segment.id)
             }
             let client = SponsorBlockClient(server: sponsorSettings.server)

@@ -258,7 +258,7 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
     var silentDownloadImage: Bool = false
     var enableImageLongPressMenu: Bool = true
     var enableAISummary: Bool = false
-    var autoCheckUpdate: Bool = false
+    var autoCheckUpdate: Bool = true
     var enableHTTP2: Bool = true
     var networkRetryCount: Int = 2
     var networkRetryDelayMs: Int = 200
@@ -388,7 +388,7 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
     var bufferSeconds: Int = 30
     var rememberPlaybackPosition: Bool = true
     var autoPlayNextEpisode: Bool = true
-    var enableSponsorBlock: Bool = false
+    var enableSponsorBlock: Bool = true
     var sponsorBlockServer = SponsorBlockClient.defaultServer
     var sponsorSkipModes: [String: SponsorSkipMode] = [:]
     var sponsorTrackSkips = false

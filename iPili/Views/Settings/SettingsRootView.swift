@@ -194,6 +194,8 @@ struct SettingsRootView: View {
 
 private struct GeneralSettingsPage: View {
     @Environment(AppServices.self) private var services
+    @Environment(AppUIState.self) private var uiState
+    @Environment(AppUpdateCoordinator.self) private var updateCoordinator: AppUpdateCoordinator?
 
     var body: some View {
         @Bindable var settings = services.settings
@@ -204,6 +206,32 @@ private struct GeneralSettingsPage: View {
                 Toggle("使用外部浏览器打开链接", isOn: $settings.preferences.useSystemBrowser)
                 Toggle("启用 AI 总结", isOn: $settings.preferences.enableAISummary)
                 Toggle("启动时检查更新", isOn: $settings.preferences.autoCheckUpdate)
+                Button {
+                    Task {
+                        guard let updateCoordinator else { return }
+                        switch await updateCoordinator.checkManually() {
+                        case .updateAvailable:
+                            break
+                        case .upToDate:
+                            uiState.showToast("当前已是最新版本（v\(AppUpdateService.currentBundleVersion)）")
+                        case .failed(let message):
+                            uiState.showToast(message)
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("立即检查更新")
+                        Spacer()
+                        if updateCoordinator?.isChecking == true {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("v\(AppUpdateService.currentBundleVersion)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(updateCoordinator?.isChecking == true)
             }
 
             Section("图片与媒体") {
@@ -868,8 +896,11 @@ private struct VideoPlaybackSettingsPage: View {
             Section("续播、顺序与跳过") {
                 Toggle("记忆上次播放进度", isOn: $settings.preferences.rememberPlaybackPosition)
                 Toggle("分 P / 合集自动连播", isOn: $settings.preferences.autoPlayNextEpisode)
-                Toggle("空降助手（跳过恰饭/片头片尾）", isOn: $settings.preferences.enableSponsorBlock)
-                    .disabled(true)
+                Toggle("内容跳过（跳过推广/片头片尾）", isOn: $settings.preferences.enableSponsorBlock)
+
+                if settings.preferences.enableSponsorBlock {
+                    Toggle("跳过成功匿名上报", isOn: $settings.preferences.sponsorTrackSkips)
+                }
 
                 NavigationLink {
                     SettingsValuePickerPage(
@@ -880,7 +911,6 @@ private struct VideoPlaybackSettingsPage: View {
                 } label: {
                     LabeledContent("番剧片头/片尾跳过", value: settings.preferences.pgcSkipType.label)
                 }
-                .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(

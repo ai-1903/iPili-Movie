@@ -46,6 +46,47 @@ struct UpdateAndSponsorTests {
         #expect(preferences.sponsorBlockServer == SponsorBlockClient.defaultServer)
         #expect(preferences.sponsorUserID == nil)
         let sponsor = SponsorSegment(id: "one", category: .sponsor, start: 2, end: 4)
-        #expect(SponsorPlaybackSettings(preferences).mode(for: sponsor) == .once)
+        #expect(SponsorPlaybackSettings(preferences).mode(for: sponsor) == .manual)
+    }
+
+    @Test func majorUpdateAndOfflineCacheComparison() throws {
+        #expect(AppRelease.isMajorUpdate("v2.0.0", from: "1.9.9"))
+        #expect(!AppRelease.isMajorUpdate("v1.10.0", from: "1.9.9"))
+
+        let suiteName = "iPili.tests.updateCache.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let release = AppRelease(
+            tag: "v2.1.0",
+            body: "Major update",
+            htmlURL: URL(string: "https://github.com/ai-1903/ipili/releases/tag/v2.1.0")!,
+            assets: []
+        )
+        AppUpdateService.saveCachedLatestRelease(release, in: defaults)
+        #expect(AppUpdateService.cachedAvailableRelease(currentVersion: "1.0.2", in: defaults) == release)
+        #expect(AppUpdateService.cachedAvailableRelease(currentVersion: "2.1.0", in: defaults) == nil)
+    }
+
+    @Test func sponsorSkipButtonAppearsEarlyAndRespectsTwoSecondFloor() {
+        let earlyIntro = SponsorSegment(id: "intro", category: .intro, start: 0, end: 15)
+        #expect(!earlyIntro.shouldOfferSkipButton(at: 1.9))
+        #expect(earlyIntro.shouldOfferSkipButton(at: 2.0))
+        #expect(earlyIntro.shouldOfferSkipButton(at: 14.9))
+        #expect(!earlyIntro.shouldOfferSkipButton(at: 15.0))
+        #expect(earlyIntro.skipButtonTitle() == "跳过片头")
+
+        let midSponsor = SponsorSegment(id: "sponsor", category: .sponsor, start: 30, end: 60)
+        #expect(!midSponsor.shouldOfferSkipButton(at: 28.4))
+        #expect(midSponsor.shouldOfferSkipButton(at: 28.5))
+        #expect(midSponsor.shouldOfferSkipButton(at: 59.9))
+        #expect(!midSponsor.shouldOfferSkipButton(at: 60.0))
+        #expect(midSponsor.skipButtonTitle() == "跳过推广")
+
+        let selfPromo = SponsorSegment(id: "promo", category: .selfpromo, start: 10, end: 20)
+        #expect(selfPromo.skipButtonTitle() == "跳过推广")
+
+        let outro = SponsorSegment(id: "outro", category: .outro, start: 100, end: 120)
+        #expect(outro.skipButtonTitle() == "跳过片尾")
     }
 }
