@@ -555,17 +555,37 @@ struct VideoPlayerScreen: View {
                         )
                     }
 
-                    // 左上角赞助 / 独家抢先体验水印（开始播放时触发，支持 HDR 与大模糊黑阴影）
+                    // 左上角赞助 / 独家抢先体验水印（锚定实际视频画面左上角，iPad 等比放大 1 倍，不随控制栏隐藏）
                     if !controller.isUnavailable && activeVideoHeight > 80 {
+                        let naturalSize: CGSize = {
+                            if controller.presentationSize.width > 0 && controller.presentationSize.height > 0 {
+                                return controller.presentationSize
+                            }
+                            if let dim = video?.dimension, dim.width > 0 && dim.height > 0 {
+                                return CGSize(width: dim.width, height: dim.height)
+                            }
+                            return CGSize(width: 16, height: 9)
+                        }()
+                        let videoRect = aspectFitVideoRect(
+                            in: CGSize(width: fullSize.width, height: activeVideoHeight),
+                            naturalSize: naturalSize
+                        )
+                        let watermarkInsetX: CGFloat = isPad ? 28 : 16
+                        let watermarkInsetY: CGFloat = isPad ? 24 : 14
+                        let minTopSafe: CGFloat = (!isLandscape && panelOpen) ? 10 : max(14, safeArea.top + 10)
+                        let leadingOffset = max(videoRect.minX + watermarkInsetX, max(16, safeArea.leading + 12))
+                        let topOffset = max(videoRect.minY + watermarkInsetY, minTopSafe)
+
                         VStack {
                             HStack {
                                 SponsorWatermarkOverlayView(
                                     kind: controller.sponsorWatermark,
                                     isPlaying: controller.isPlaying,
-                                    sessionKey: "\(currentBVID)#\(currentCID)"
+                                    sessionKey: "\(currentBVID)#\(currentCID)",
+                                    scale: isPad ? 2.0 : 1.0
                                 )
-                                .padding(.leading, max(20, safeArea.leading + 14))
-                                .padding(.top, (!isLandscape && panelOpen) ? 14 : (showControls ? topHeaderBlockHeight + 14 : max(20, safeArea.top + 14)))
+                                .padding(.leading, leadingOffset)
+                                .padding(.top, topOffset)
                                 Spacer(minLength: 0)
                             }
                             Spacer(minLength: 0)
@@ -573,21 +593,21 @@ struct VideoPlayerScreen: View {
                         .allowsHitTesting(false)
                     }
 
-                    // 右下角内容跳过按钮（48pt 白色圆角胶囊，渐变出现/消失）
-                    if !controller.isUnavailable && !panelOpen && activeVideoHeight > 80 {
-                        VStack {
+                    // 右下角内容跳过按钮（48pt 白色圆角胶囊，平滑渐变进出；控制栏激活时淡出隐藏，消失时重新显示）
+                    VStack {
+                        Spacer(minLength: 0)
+                        HStack {
                             Spacer(minLength: 0)
-                            HStack {
-                                Spacer(minLength: 0)
-                                SponsorSkipButtonView(
-                                    segment: controller.offeredSponsorSegment,
-                                    videoDuration: controller.duration
-                                ) { segment in
-                                    controller.jumpSponsorSegment(segment)
-                                }
-                                .padding(.trailing, max(20, trailingPad))
-                                .padding(.bottom, showControls ? (bottomControlsHeight + bottomPad + 14) : (bottomPad + 14))
+                            SponsorSkipButtonView(
+                                segment: controller.offeredSponsorSegment,
+                                isHiddenByControls: showControls || panelOpen || controller.isUnavailable || activeVideoHeight <= 80,
+                                videoDuration: controller.duration,
+                                isPad: isPad
+                            ) { segment in
+                                controller.jumpSponsorSegment(segment)
                             }
+                            .padding(.trailing, max(20, trailingPad))
+                            .padding(.bottom, max(20, bottomPad + 12))
                         }
                     }
 

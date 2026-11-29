@@ -149,39 +149,45 @@ struct MacVideoPlayerView: View {
                 .allowsHitTesting(false)
             }
 
-            // 左上角赞助 / 独家抢先体验水印
+            // 左上角赞助 / 独家抢先体验水印（锚定实际视频画面左上角，不随控制栏隐藏）
             if !controller.isUnavailable {
-                VStack {
-                    HStack {
-                        SponsorWatermarkOverlayView(
-                            kind: controller.sponsorWatermark,
-                            isPlaying: controller.isPlaying,
-                            sessionKey: "\(currentRoute?.bvid ?? "")#\(currentCID)"
-                        )
-                        .padding(.leading, 22)
-                        .padding(.top, shouldShowControls ? 64 : 22)
-                        Spacer(minLength: 0)
-                    }
-                    Spacer(minLength: 0)
+                GeometryReader { geo in
+                    let naturalSize: CGSize = {
+                        if controller.presentationSize.width > 0 && controller.presentationSize.height > 0 {
+                            return controller.presentationSize
+                        }
+                        if let dim = video?.dimension, dim.width > 0 && dim.height > 0 {
+                            return CGSize(width: dim.width, height: dim.height)
+                        }
+                        return CGSize(width: 16, height: 9)
+                    }()
+                    let videoRect = aspectFitVideoRect(in: geo.size, naturalSize: naturalSize)
+                    SponsorWatermarkOverlayView(
+                        kind: controller.sponsorWatermark,
+                        isPlaying: controller.isPlaying,
+                        sessionKey: "\(currentRoute?.bvid ?? "")#\(currentCID)",
+                        scale: 1.0
+                    )
+                    .padding(.leading, max(22, videoRect.minX + 22))
+                    .padding(.top, max(22, videoRect.minY + 22))
                 }
                 .allowsHitTesting(false)
             }
 
-            // 右下角内容跳过按钮
-            if !controller.isUnavailable {
-                VStack {
+            // 右下角内容跳过按钮（控制栏激活时淡出隐藏，消失时重新显示）
+            VStack {
+                Spacer(minLength: 0)
+                HStack {
                     Spacer(minLength: 0)
-                    HStack {
-                        Spacer(minLength: 0)
-                        SponsorSkipButtonView(
-                            segment: controller.offeredSponsorSegment,
-                            videoDuration: controller.duration
-                        ) { segment in
-                            controller.jumpSponsorSegment(segment)
-                        }
-                        .padding(.trailing, 24)
-                        .padding(.bottom, shouldShowControls ? 112 : 24)
+                    SponsorSkipButtonView(
+                        segment: controller.offeredSponsorSegment,
+                        isHiddenByControls: shouldShowControls || controller.isUnavailable,
+                        videoDuration: controller.duration
+                    ) { segment in
+                        controller.jumpSponsorSegment(segment)
                     }
+                    .padding(.trailing, 24)
+                    .padding(.bottom, 24)
                 }
             }
 

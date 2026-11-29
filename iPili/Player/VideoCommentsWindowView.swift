@@ -29,6 +29,7 @@ private struct IPadCommentsWindowContent: View {
     @Environment(AppUIState.self) private var uiState: AppUIState?
     @Environment(CommentWindowCoordinator.self) private var coordinator: CommentWindowCoordinator?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
 
     let windowValue: String?
 
@@ -196,12 +197,23 @@ private struct IPadCommentsWindowContent: View {
         .preferredColorScheme(.dark)
         .onAppear {
             if isFollowingActivePlayer {
+                if (coordinator?.activeMainWindowCount ?? 0) == 0 {
+                    // 若系统在无主窗口时单独恢复了评论窗口，立即拉起主窗口并销毁孤立评论窗口
+                    openWindow(id: "main-window")
+                    dismiss()
+                    return
+                }
                 coordinator?.isFollowWindowOpen = true
             }
         }
         .onDisappear {
             if isFollowingActivePlayer {
                 coordinator?.isFollowWindowOpen = false
+            }
+        }
+        .onChange(of: coordinator?.activeMainWindowCount) { _, count in
+            if isFollowingActivePlayer, (count ?? 0) == 0 {
+                dismiss()
             }
         }
         .task(id: targetBVID) {

@@ -46,7 +46,7 @@ struct iPiliApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main-window") {
             #if os(macOS)
             MacRootView()
                 .environment(\.videoRepository, repository)
@@ -91,5 +91,8 @@ struct iPiliApp: App {
                 .environment(commentWindowCoordinator)
         }
         .defaultSize(width: 380, height: 800)
+        #if os(macOS)
+        .restorationBehavior(.disabled)
+        #endif
     }
 }
