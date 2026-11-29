@@ -15,6 +15,7 @@ import UIKit
 
 enum PlayerPanelTab: String, CaseIterable, Identifiable {
     case info = "简介"
+    case episodes = "剧集"
     case related = "相关视频"
     case comments = "评论"
 
@@ -23,8 +24,9 @@ enum PlayerPanelTab: String, CaseIterable, Identifiable {
     var orderIndex: Int {
         switch self {
         case .info: return 0
-        case .related: return 1
-        case .comments: return 2
+        case .episodes: return 1
+        case .related: return 2
+        case .comments: return 3
         }
     }
 }
@@ -50,6 +52,7 @@ struct PlayerInfoPanel: View {
     let onToggleFollow: () -> Void
     var onToggleFollowStaff: ((VideoStaff) -> Void)? = nil
     let onSelectPage: (VideoPage) -> Void
+    var onOpenVideo: ((String, String) -> Void)? = nil
     var onTapURL: ((URL) -> Void)? = nil
     var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
@@ -143,14 +146,17 @@ struct PlayerInfoPanel: View {
                 upSection
             }
 
-            if isPGCMode && !pgcEpisodes.isEmpty {
-                pgcEpisodesSection
-            } else {
-                if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
-                    unifiedUGCSeasonSection
-                }
-                if video.pages.count > 1 {
-                    unifiedPagesSection
+            // iPad 横屏保持原有简介内联选集逻辑；iPhone 横屏选集已独立至「剧集」页签
+            if isPadLandscape {
+                if isPGCMode && !pgcEpisodes.isEmpty {
+                    pgcEpisodesSection
+                } else {
+                    if !video.ugcSeasonSections.isEmpty || video.ugcSeasonEpisodes.count > 1 {
+                        unifiedUGCSeasonSection
+                    }
+                    if video.pages.count > 1 {
+                        unifiedPagesSection
+                    }
                 }
             }
         }
@@ -330,29 +336,56 @@ struct PlayerInfoPanel: View {
                         }
                         return parts.joined(separator: "  ·  ")
                     }()
+                    let descExtraction = BiliCommentLinkAnalyzer.extractRichContent(
+                        in: video.desc,
+                        stripLinksFromText: true
+                    )
                     let fullDetailText: String = {
-                        let body = video.desc.isEmpty ? "暂无简介" : video.desc
-                        return detailHeader.isEmpty ? body : "\(detailHeader)\n\n\(body)"
+                        let body: String
+                        if !descExtraction.cleanedText.isEmpty {
+                            body = descExtraction.cleanedText
+                        } else if !descExtraction.cards.isEmpty {
+                            body = ""
+                        } else {
+                            body = "暂无简介"
+                        }
+                        if detailHeader.isEmpty { return body }
+                        return body.isEmpty ? detailHeader : "\(detailHeader)\n\n\(body)"
                     }()
 
-                    #if os(iOS)
-                    AutoSizingSelectableText(
-                        text: fullDetailText,
-                        font: .preferredFont(forTextStyle: .subheadline),
-                        textColor: UIColor.white.withAlphaComponent(0.82),
-                        lineSpacing: 4,
-                        detectLinks: true,
-                        onTapURL: onTapURL
-                    )
-                    .accessibilityIdentifier("info.description")
-                    #else
-                    Text(fullDetailText)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.8))
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
+                    if !fullDetailText.isEmpty {
+                        #if os(iOS)
+                        AutoSizingSelectableText(
+                            text: fullDetailText,
+                            font: .preferredFont(forTextStyle: .subheadline),
+                            textColor: UIColor.white.withAlphaComponent(0.82),
+                            lineSpacing: 4,
+                            detectLinks: false,
+                            onTapURL: onTapURL
+                        )
                         .accessibilityIdentifier("info.description")
-                    #endif
+                        #else
+                        Text(fullDetailText)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .multilineTextAlignment(.leading)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("info.description")
+                        #endif
+                    }
+
+                    if !descExtraction.cards.isEmpty {
+                        RichLinkCardsStackView(
+                            cards: descExtraction.cards,
+                            style: .darkPlayer,
+                            onOpenVideo: { bvid, title in
+                                onOpenVideo?(bvid, title)
+                            },
+                            onTapURL: { url in
+                                onTapURL?(url)
+                            }
+                        )
+                    }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -579,6 +612,160 @@ private extension UIFont {
     }
 }
 #endif
+
+// MARK: - iPhone 横屏独立「剧集」面板（与横屏相关视频一致的横向卡片样式）
+
+struct PlayerEpisodesPanel: View {
+    let video: Video
+    let currentCID: Int
+    var pgcEpisodes: [PGCEpisode] = []
+    var currentPGCEpisodeID: Int? = nil
+    var onSelectPage: ((VideoPage) -> Void)? = nil
+    var onSelectPGCEpisode: ((PGCEpisode) -> Void)? = nil
+    var onSelectUGCEpisode: ((UGCSeasonEpisode) -> Void)? = nil
+
+    private struct EpisodeCardItem: Identifiable {
+        let id: String
+        let indexLabel: String
+        let title: String
+        let coverURL: String?
+        let durationSeconds: Int?
+        let badge: String?
+        let isCurrent: Bool
+        let onSelect: () -> Void
+    }
+
+    private var items: [EpisodeCardItem] {
+        if !pgcEpisodes.isEmpty {
+            return pgcEpisodes.map { ep in
+                EpisodeCardItem(
+                    id: "pgc-\(ep.id)",
+                    indexLabel: Int(ep.shortTitle) != nil ? "第\(ep.shortTitle)集" : ep.shortTitle,
+                    title: ep.longTitle ?? ep.displayTitle,
+                    coverURL: ep.coverURL?.absoluteString ?? video.pic,
+                    durationSeconds: ep.durationSeconds,
+                    badge: ep.badge,
+                    isCurrent: ep.id == currentPGCEpisodeID,
+                    onSelect: { onSelectPGCEpisode?(ep) }
+                )
+            }
+        }
+        if video.pages.count > 1 {
+            return video.pages.map { page in
+                EpisodeCardItem(
+                    id: "page-\(page.cid)",
+                    indexLabel: "P\(page.page)",
+                    title: page.part,
+                    coverURL: page.firstFrame ?? video.pic,
+                    durationSeconds: page.duration > 0 ? page.duration : nil,
+                    badge: nil,
+                    isCurrent: page.cid == currentCID,
+                    onSelect: { onSelectPage?(page) }
+                )
+            }
+        }
+        let ugcEps = video.ugcSeasonSections.isEmpty
+            ? video.ugcSeasonEpisodes
+            : video.ugcSeasonSections.flatMap(\.episodes)
+        return ugcEps.enumerated().map { idx, ep in
+            EpisodeCardItem(
+                id: "ugc-\(ep.id)",
+                indexLabel: "第 \(idx + 1) 集",
+                title: ep.title,
+                coverURL: ep.cover ?? video.pic,
+                durationSeconds: ep.duration > 0 ? ep.duration : nil,
+                badge: nil,
+                isCurrent: ep.bvid == video.bvid,
+                onSelect: { onSelectUGCEpisode?(ep) }
+            )
+        }
+    }
+
+    var body: some View {
+        let cardItems = items
+        if cardItems.isEmpty {
+            ContentUnavailableView("暂无分集", systemImage: "film.stack")
+                .environment(\.colorScheme, .dark)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(cardItems) { item in
+                            Button(action: item.onSelect) {
+                                episodeCard(item)
+                                    .padding(8)
+                                    .background(
+                                        item.isCurrent ? Color.accentColor.opacity(0.22) : Color.white.opacity(0.06),
+                                        in: .rect(cornerRadius: 14, style: .continuous)
+                                    )
+                                    .overlay {
+                                        if item.isCurrent {
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 1.2)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .id(item.id)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                }
+                .onAppear {
+                    if let current = cardItems.first(where: \.isCurrent) {
+                        proxy.scrollTo(current.id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func episodeCard(_ item: EpisodeCardItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                CoverView(
+                    assetName: item.coverURL,
+                    duration: item.durationSeconds.map { TimeInterval($0) }
+                )
+                .frame(width: 196)
+                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+
+                HStack(spacing: 4) {
+                    Text(item.indexLabel)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(item.isCurrent ? Color.accentColor : Color.black.opacity(0.68), in: .capsule)
+
+                    if let badge = item.badge, !badge.isEmpty {
+                        Text(badge)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.pink.opacity(0.85), in: .capsule)
+                    }
+                }
+                .padding(6)
+            }
+
+            Text(item.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(item.isCurrent ? Color.accentColor : .white)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: 196, alignment: .leading)
+
+            if item.isCurrent {
+                Label("正在播放", systemImage: "waveform")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+    }
+}
 
 // MARK: - 相关视频面板（竖屏原生 List 支持侧滑操作 + 长按操作）
 
@@ -1087,10 +1274,6 @@ struct PlayerCommentsPanel: View {
             guard let mid = Int(sub.member.mid) else { return true }
             return !blockedMIDs.contains(mid)
         }
-        let videoCards = BiliCommentLinkAnalyzer.extractVideoCards(
-            in: reply.content.message,
-            jumpURLs: reply.content.jumpURLs
-        )
         return VStack(alignment: .leading, spacing: 8) {
             // 头像 + 用户名/大会员粉色/认证徽章 + IP 属地（放用户名下方）
             HStack(alignment: .top, spacing: 12) {
@@ -1126,24 +1309,22 @@ struct PlayerCommentsPanel: View {
                 }
             }
 
-            // 正文（支持普通外链点击）、BV/B 站视频卡片、图片、点赞/回复组件与楼中楼
+            // 正文（自动解码 HTML 实体 + 隐藏已转卡片的链接本体）、B 站视频卡片、SEO 链接卡片、图片、点赞/回复组件与楼中楼
             VStack(alignment: .leading, spacing: 8) {
-                BiliRichTextView(
+                BiliRichContentWithCardsView(
                     text: reply.content.message,
                     emotes: reply.content.emotes,
+                    jumpURLs: reply.content.jumpURLs,
                     emoteSize: 19,
-                    detectLinks: true,
+                    style: .darkPlayer,
+                    onOpenVideo: { bvid, title in
+                        onOpenVideo?(bvid, title)
+                    },
                     onTapURL: onTapURL
                 )
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.92))
                 .multilineTextAlignment(.leading)
-
-                if !videoCards.isEmpty {
-                    CommentVideoCardsView(cards: videoCards) { bvid, title in
-                        onOpenVideo?(bvid, title)
-                    }
-                }
                 if !reply.content.pictures.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {

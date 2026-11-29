@@ -75,6 +75,8 @@ final class PlayerController: NSObject {
     @ObservationIgnored private var externalPlaybackCancellable: AnyCancellable?
     @ObservationIgnored private var activeDashLoader: DashToHLSResourceLoader?
     @ObservationIgnored private var isUsingDashStream = false
+    @ObservationIgnored private var dashCDNIndex = 0
+    @ObservationIgnored private var startupWatchdogTask: Task<Void, Never>?
     @ObservationIgnored private var switchedToDurlForAirPlay = false
     @ObservationIgnored var onManualPiPStarted: (() -> Void)?
     @ObservationIgnored var onPiPStopped: (() -> Void)?
@@ -244,27 +246,80 @@ final class PlayerController: NSObject {
     }
 
     private func startWithCandidates(_ urls: [URL]) {
-        candidateURLs = urls
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
+        activeDashLoader?.invalidate()
+        activeDashLoader = nil
+        candidateURLs = BilibiliCDNOptimizer.prioritizedURLs(from: urls)
         candidateIndex = 0
         isUsingDashStream = false
-        activeDashLoader = nil
-        guard !urls.isEmpty else {
+        dashCDNIndex = 0
+        guard !candidateURLs.isEmpty else {
             markUnavailable()
             return
         }
-        startItem(url: urls[0])
+        startItem(url: candidateURLs[0])
     }
 
-    private func startDashItem(_ dash: DashPlaybackSource) {
-        let loader = DashToHLSResourceLoader(source: dash)
+    private func startDashItem(_ dash: DashPlaybackSource, cdnIndex: Int = 0) {
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
+        activeDashLoader?.invalidate()
+        let loader = DashToHLSResourceLoader(source: dash, preferredCDNIndex: cdnIndex)
         activeDashLoader = loader
         isUsingDashStream = true
+        dashCDNIndex = cdnIndex
         let asset = loader.makeAsset()
-        startPlayerItem(AVPlayerItem(asset: asset))
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 10
+        startPlayerItem(item)
+        scheduleStartupWatchdog(token: playbackToken, dash: dash, cdnIndex: cdnIndex)
+    }
+
+    /// 起播看门狗：若 DASH 流在指定时间内始终未出帧/卡在缓冲等待态，自动轮换至下一个 CDN 节点或回退 durl，避免用户必须退出重进。
+    private func scheduleStartupWatchdog(token: UUID, dash: DashPlaybackSource, cdnIndex: Int) {
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(7))
+            guard !Task.isCancelled, let self else { return }
+            guard token == self.playbackToken,
+                  self.isUsingDashStream,
+                  !self.isUnavailable,
+                  self.shouldResumeAfterLoad,
+                  !self.isReadyToPlay || (self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate && self.currentTime < 0.5) else {
+                return
+            }
+            self.failoverFromDash(dash: dash, currentIndex: cdnIndex)
+        }
+    }
+
+    private func failoverFromDash(dash: DashPlaybackSource, currentIndex: Int) {
+        let totalCandidates = max(
+            BilibiliCDNOptimizer.prioritizedURLs(from: dash.video.allURLs).count,
+            dash.audio.map { BilibiliCDNOptimizer.prioritizedURLs(from: $0.allURLs).count } ?? 0
+        )
+        let maxAttempts = min(totalCandidates, 3)
+        if currentIndex + 1 < maxAttempts {
+            startDashItem(dash, cdnIndex: currentIndex + 1)
+            return
+        }
+        activeDashLoader?.invalidate()
+        activeDashLoader = nil
+        isUsingDashStream = false
+        dashCDNIndex = 0
+        if !candidateURLs.isEmpty {
+            candidateIndex = 0
+            startItem(url: candidateURLs[0])
+        } else {
+            markUnavailable()
+        }
     }
 
     private func startItem(url: URL) {
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
         isUsingDashStream = false
+        activeDashLoader?.invalidate()
         activeDashLoader = nil
         let item: AVPlayerItem
         if url.isFileURL {
@@ -333,9 +388,12 @@ final class PlayerController: NSObject {
                     }
                     self.onLiveTextStateChanged?()
                 case .failed:
-                    // DASH 播放失败时自动无缝回退到 durl 候选流
-                    if self.isUsingDashStream {
+                    // DASH 播放失败时先轮换下一个 CDN 节点，全部耗尽后再无缝回退到 durl 候选流
+                    if self.isUsingDashStream, let dash = self.playInfo?.dash {
+                        self.failoverFromDash(dash: dash, currentIndex: self.dashCDNIndex)
+                    } else if self.isUsingDashStream {
                         self.isUsingDashStream = false
+                        self.activeDashLoader?.invalidate()
                         self.activeDashLoader = nil
                         if !self.candidateURLs.isEmpty {
                             self.candidateIndex = 0
@@ -368,6 +426,10 @@ final class PlayerController: NSObject {
     }
 
     private func markUnavailable() {
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
+        activeDashLoader?.invalidate()
+        activeDashLoader = nil
         isSeeking = false
         player.replaceCurrentItem(with: nil)
         onLiveTextStateChanged?()
@@ -507,6 +569,8 @@ final class PlayerController: NSObject {
     }
 
     func pause() {
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
         shouldResumeAfterLoad = false
         player.pause()
         onLiveTextStateChanged?()
@@ -515,14 +579,18 @@ final class PlayerController: NSObject {
     /// 彻底停止当前音视频并释放 AVPlayerItem，防止旧视频缓冲/回调在后台残留出声。
     func stopAndUnload() {
         playbackToken = UUID()
+        startupWatchdogTask?.cancel()
+        startupWatchdogTask = nil
         shouldResumeAfterLoad = false
         pendingSeekTime = nil
         statusCancellable?.cancel()
         statusCancellable = nil
         endCancellable?.cancel()
         endCancellable = nil
+        activeDashLoader?.invalidate()
         activeDashLoader = nil
         isUsingDashStream = false
+        dashCDNIndex = 0
         switchedToDurlForAirPlay = false
         candidateURLs = []
         candidateIndex = 0
@@ -573,6 +641,8 @@ final class PlayerController: NSObject {
                 self.isPlaying = (status == .playing || status == .waitingToPlayAtSpecifiedRate)
                 if status == .playing {
                     self.isReadyToPlay = true
+                    self.startupWatchdogTask?.cancel()
+                    self.startupWatchdogTask = nil
                 }
                 self.isActuallyPlaying = (status == .playing) && self.isReadyToPlay
                 self.onLiveTextStateChanged?()

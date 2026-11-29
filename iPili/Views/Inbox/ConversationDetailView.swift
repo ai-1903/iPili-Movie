@@ -166,30 +166,58 @@ struct ConversationDetailView: View {
             VStack(alignment: message.isIncoming ? .leading : .trailing, spacing: 4) {
                 switch message.content {
                 case .text(let text, let emotes):
-                    VStack(alignment: .leading, spacing: 4) {
-                        BiliRichTextView(text: text, emotes: emotes, emoteSize: 20)
-                            .font(.body)
-                            .foregroundStyle(message.isIncoming ? Color.primary : Color.white)
-                            .textSelection(.enabled)
+                    let extraction = BiliCommentLinkAnalyzer.extractRichContent(
+                        in: text,
+                        stripLinksFromText: true
+                    )
+                    VStack(alignment: message.isIncoming ? .leading : .trailing, spacing: 6) {
+                        if !extraction.cleanedText.isEmpty || extraction.cards.isEmpty || message.isWithdrawn || message.isAutoReply {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !extraction.cleanedText.isEmpty {
+                                    BiliRichTextView(text: extraction.cleanedText, emotes: emotes, emoteSize: 20)
+                                        .font(.body)
+                                        .foregroundStyle(message.isIncoming ? Color.primary : Color.white)
+                                        .textSelection(.enabled)
+                                }
 
-                        if message.isWithdrawn {
-                            Text("已撤回")
-                                .font(.caption2)
-                                .foregroundStyle(message.isIncoming ? Color.secondary : Color.white.opacity(0.7))
+                                if message.isWithdrawn {
+                                    Text("已撤回")
+                                        .font(.caption2)
+                                        .foregroundStyle(message.isIncoming ? Color.secondary : Color.white.opacity(0.7))
+                                }
+                                if message.isAutoReply {
+                                    Divider()
+                                    Text("此条消息为自动回复")
+                                        .font(.caption2)
+                                        .foregroundStyle(message.isIncoming ? Color.secondary : Color.white.opacity(0.75))
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(
+                                message.isIncoming ? Color.platformSecondaryFill : Color.accentColor,
+                                in: .rect(cornerRadius: 18, style: .continuous)
+                            )
                         }
-                        if message.isAutoReply {
-                            Divider()
-                            Text("此条消息为自动回复")
-                                .font(.caption2)
-                                .foregroundStyle(message.isIncoming ? Color.secondary : Color.white.opacity(0.75))
+
+                        if !extraction.cards.isEmpty {
+                            RichLinkCardsStackView(
+                                cards: extraction.cards,
+                                style: .adaptive,
+                                onOpenVideo: { bvid, title in
+                                    playerRouter.open(bvid: bvid, title: title)
+                                },
+                                onTapURL: { url in
+                                    #if os(iOS)
+                                    safariURL = url
+                                    #else
+                                    openURL(url)
+                                    #endif
+                                }
+                            )
+                            .frame(maxWidth: 280, alignment: message.isIncoming ? .leading : .trailing)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        message.isIncoming ? Color.platformSecondaryFill : Color.accentColor,
-                        in: .rect(cornerRadius: 18, style: .continuous)
-                    )
 
                 case .image(let url):
                     Button {

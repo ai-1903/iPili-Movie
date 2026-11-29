@@ -99,8 +99,8 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             resolved = fallback.toVideo()
         }
 
-        // 若主详情接口未返回完整分 P 列表，优先通过登录态/公开 `/x/player/pagelist` 补齐分 P
-        if resolved.pages.count <= 1 {
+        // 仅当主详情接口未返回任何分 P 时，才通过 `/x/player/pagelist` 补齐，避免单 P 视频多一次串行网络等待
+        if resolved.pages.isEmpty {
             let pic = resolved.pic
             if let api = accountAPI, let snapshot = try? await api.account.snapshot(),
                let rawPages = try? await api.request(
@@ -175,7 +175,10 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
 
     func playInfo(bvid: String, cid: Int, quality: Int?) async throws -> PlayInfo {
         async let playURLTask = fetchPlayURL(bvid: bvid, cid: cid, quality: quality)
-        async let subtitlesTask: [Subtitle] = (try? await fetchSubtitles(bvid: bvid, cid: cid)) ?? []
+        // 字幕接口设置 1.5s 宽限上限，避免 `/x/player/wbi/v2` 偶发慢响应拖住视频起播
+        async let subtitlesTask: [Subtitle] = await Self.withTimeout(seconds: 1.5, defaultValue: []) {
+            (try? await fetchSubtitles(bvid: bvid, cid: cid)) ?? []
+        }
 
         let dto = try await playURLTask
         let subtitles = await subtitlesTask
@@ -228,26 +231,35 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         ]
 
         if let api = accountAPI, let snapshot = try? await api.account.snapshot() {
-            async let dashResult = try? api.request(
-                "/x/player/wbi/playurl",
-                query: dashParams,
-                signed: true,
-                expectedGeneration: snapshot.generation
-            )
-            async let durlResult = try? api.request(
-                "/x/player/wbi/playurl",
-                query: durlParams,
-                signed: true,
-                expectedGeneration: snapshot.generation
-            )
-            let (dashData, durlData) = await (dashResult, durlResult)
+            let dashTask = Task<BiliJSON?, Never> {
+                try? await api.request(
+                    "/x/player/wbi/playurl",
+                    query: dashParams,
+                    signed: true,
+                    expectedGeneration: snapshot.generation
+                )
+            }
+            let durlTask = Task<BiliJSON?, Never> {
+                try? await api.request(
+                    "/x/player/wbi/playurl",
+                    query: durlParams,
+                    signed: true,
+                    expectedGeneration: snapshot.generation
+                )
+            }
+            let dashData = await dashTask.value
             if let dashData {
+                // 若 DASH 已返回，至多再等 300ms 拿 durl 兜底，绝不让慢速 durl 阻塞起播
+                let durlData = await Self.withTimeout(seconds: 0.3, defaultValue: nil) {
+                    await durlTask.value
+                }
                 let dto = PlayURLDTO(dashData, preferredQuality: quality, fallbackDurlJSON: durlData)
                 if dto.dashSource != nil || dto.durl?.first?.url != nil {
+                    durlTask.cancel()
                     return dto
                 }
             }
-            if let durlData {
+            if let durlData = await durlTask.value {
                 return PlayURLDTO(durlData, preferredQuality: quality)
             }
             var fallback = durlParams
@@ -258,25 +270,32 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             )
         }
 
-        // 游客态：并发请求 DASH 与 durl
-        async let guestDash: PlayURLDTO? = try? client.getData(
-            path: "/x/player/wbi/playurl",
-            params: dashParams,
-            signWBI: true
-        )
-        async let guestDurl: PlayURLDTO? = try? client.getData(
-            path: "/x/player/wbi/playurl",
-            params: durlParams,
-            signWBI: true
-        )
-        let (dashDTO, durlDTO) = await (guestDash, guestDurl)
-        if let dashDTO {
+        // 游客态：并发请求 DASH 与 durl，DASH 就绪后至多等 300ms 获取 durl 兜底
+        let guestDashTask = Task<PlayURLDTO?, Never> {
+            try? await client.getData(
+                path: "/x/player/wbi/playurl",
+                params: dashParams,
+                signWBI: true
+            )
+        }
+        let guestDurlTask = Task<PlayURLDTO?, Never> {
+            try? await client.getData(
+                path: "/x/player/wbi/playurl",
+                params: durlParams,
+                signWBI: true
+            )
+        }
+        if let dashDTO = await guestDashTask.value {
+            let durlDTO = await Self.withTimeout(seconds: 0.3, defaultValue: nil) {
+                await guestDurlTask.value
+            }
             let resolved = dashDTO.resolvingDash(preferredQuality: quality, fallbackDurl: durlDTO?.durl)
             if resolved.dashSource != nil || resolved.durl?.first?.url != nil {
+                guestDurlTask.cancel()
                 return resolved
             }
         }
-        if let durlDTO, let url = durlDTO.durl?.first?.url, !url.isEmpty {
+        if let durlDTO = await guestDurlTask.value, let url = durlDTO.durl?.first?.url, !url.isEmpty {
             return durlDTO
         }
 
@@ -287,6 +306,25 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
             params: fallback,
             signWBI: true
         )
+    }
+
+    private static func withTimeout<T: Sendable>(
+        seconds: Double,
+        defaultValue: T,
+        operation: @escaping @Sendable () async -> T
+    ) async -> T {
+        await withTaskGroup(of: T.self) { group in
+            group.addTask {
+                await operation()
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return defaultValue
+            }
+            let first = await group.next() ?? defaultValue
+            group.cancelAll()
+            return first
+        }
     }
 
     private func fetchSubtitles(bvid: String, cid: Int) async throws -> [Subtitle] {
@@ -544,7 +582,7 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
                 officialVerify: verify
             ),
             content: ReplyContent(
-                message: contentObj["message"].text ?? "",
+                message: HTMLEntityDecoder.decode(contentObj["message"].text ?? ""),
                 emotes: emotes,
                 pictures: pictures,
                 jumpURLs: jumpURLs
@@ -1218,7 +1256,7 @@ private nonisolated struct ReplyItemDTO: Decodable, Sendable {
                 officialVerify: member?.resolvedVerify ?? .none
             ),
             content: ReplyContent(
-                message: content?.message ?? "",
+                message: HTMLEntityDecoder.decode(content?.message ?? ""),
                 emotes: content?.resolvedEmotes ?? [:],
                 pictures: content?.resolvedPictures ?? [],
                 jumpURLs: content?.resolvedJumpURLs ?? [:]

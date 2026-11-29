@@ -749,5 +749,57 @@ struct RoundTwoRegressionTests {
 
         router.restore(stack: pip.savedRouteStack)
         #expect(router.isPresented)
-        #expect(router.current?.bvid == "BV17x411w7KC")    }
+        #expect(router.current?.bvid == "BV17x411w7KC")
+    }
+
+    @Test func htmlEntityDecoderHandlesNamedAndNumericEntities() {
+        #expect(HTMLEntityDecoder.decode("他说：&quot;Hello &amp; &#39;World&#39;&quot;") == "他说：\"Hello & 'World'\"")
+        #expect(HTMLEntityDecoder.decode("&ldquo;引用&rdquo; &mdash; &#x27;hex&#x27; &lt;tag&gt;") == "“引用” — 'hex' <tag>")
+        #expect(HTMLEntityDecoder.decode("无实体普通文本") == "无实体普通文本")
+    }
+
+    @Test func richContentAnalyzerExtractsBilibiliAndWebLinksAndStripsBody() {
+        // 独立链接隐藏本体
+        let standalone = BiliCommentLinkAnalyzer.extractRichContent(in: "https://b23.tv/abc1234")
+        #expect(standalone.cleanedText.isEmpty)
+        #expect(standalone.cards == [.bilibiliShortLink(url: URL(string: "https://b23.tv/abc1234")!)])
+
+        // 行内链接拆分为卡片并保留周围文字，且解码 HTML 实体
+        let inline = BiliCommentLinkAnalyzer.extractRichContent(
+            in: "推荐&quot;好视频&quot; https://www.bilibili.com/BV17x411w7KC 和文档 https://apple.com/swift"
+        )
+        #expect(inline.cleanedText == "推荐\"好视频\"  和文档")
+        #expect(inline.cards.count == 2)
+        #expect(inline.cards[0] == .bilibiliVideo(bvid: "BV17x411w7KC", title: nil))
+        #expect(inline.cards[1] == .webLink(url: URL(string: "https://apple.com/swift")!))
+    }
+
+    @Test func webLinkMetadataParsesSEOTitleSummaryAndFavicon() {
+        let html = """
+        <html><head>
+        <title>Fallback &amp; Title</title>
+        <meta property="og:title" content="Apple &quot;SwiftUI&quot; Docs" />
+        <meta name="description" content="Build apps across all Apple platforms." />
+        <link rel="icon" href="/assets/favicon.png" />
+        </head><body></body></html>
+        """
+        let pageURL = URL(string: "https://developer.apple.com/xcode/swiftui/")!
+        let meta = WebLinkMetadataCache.parseHTML(html, pageURL: pageURL)
+        #expect(meta.title == "Apple \"SwiftUI\" Docs")
+        #expect(meta.summary == "Build apps across all Apple platforms.")
+        #expect(meta.faviconURL?.absoluteString == "https://developer.apple.com/assets/favicon.png")
+    }
+
+    @Test func bilibiliCDNOptimizerPrioritizesMirrorOverMCDN() {
+        let mcdn = URL(string: "https://xy123x45x67x89xy.mcdn.bilivideo.cn:4483/upgcxcode/01/02/test.m4s?os=mcdn")!
+        let mirror = URL(string: "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/01/02/test.m4s?os=cos")!
+        let sorted = BilibiliCDNOptimizer.prioritizedURLs(from: [mcdn, mirror])
+        #expect(sorted.first == mirror)
+        #expect(sorted.last == mcdn)
+
+        // 若全部为 mcdn 且路径为 /upgcxcode/，应自动前置重写镜像节点
+        let onlyMcdn = BilibiliCDNOptimizer.prioritizedURLs(from: [mcdn])
+        #expect(onlyMcdn.first?.host == "upos-sz-mirrorcos.bilivideo.com")
+        #expect(onlyMcdn.last == mcdn)
+    }
 }
