@@ -26,23 +26,69 @@ nonisolated struct HistoryCursor: Equatable, Sendable {
 }
 
 nonisolated struct HistoryEntry: Identifiable, Hashable, Sendable {
+    /// 业务类型：`archive`（稿件）、`pgc`（番剧 / 影视）、`cheese`（课程）、`live`（直播）、`article(-list)`（专栏）。
+    let business: String
     let id: String
+    /// 删除接口 `kid` 使用的键（`{business}_{kid}`）。
+    /// 番剧的顶层 `kid` 是 ssid，而 `history.oid` 是该集 avid，两者并不相等，所以不能拿 `id` 直接删除。
+    let deleteKey: String
     let title: String
+    /// 分集标题（番剧 / 影视的 `show_title`，稿件的分 P 标题）。
+    let episodeTitle: String?
+    /// 服务端角标文案（如「国创」「番剧」「直播中」）。
+    let badgeLabel: String?
     let coverURL: URL?
     let authorName: String?
     let viewedAt: Date?
+    /// 稿件可播目标；番剧 / 影视为 `nil`。
     let playbackKey: PlaybackKey?
+    /// 番剧 / 影视的分集 epid；稿件等类型为 `nil`。
+    let pgcEpisodeID: Int?
     let resumeSeconds: Int?
     let durationSeconds: Int?
     let isComplete: Bool
 
+    /// 当前条目能否交给播放器打开（稿件走 aid/bvid/cid，番剧 / 影视走 epid）。
+    var canOpen: Bool { playbackKey != nil || (pgcEpisodeID ?? 0) > 0 }
+
+    /// 列表角标文案：区分番剧、课程、直播、专栏等非稿件类型。
+    var typeLabel: String? {
+        switch business {
+        case "pgc": return badgeLabel ?? "番剧"
+        case "cheese": return "课程"
+        case "live": return badgeLabel ?? "直播"
+        case "article", "article-list": return badgeLabel ?? "专栏"
+        default: return nil
+        }
+    }
+
+    /// 播放器与路径菜单中展示的名称；番剧补上分集标题，避免同剧多集同名。
+    var playbackTitle: String {
+        guard business == "pgc", let episodeTitle else { return title }
+        return title.isEmpty ? episodeTitle : "\(title) \(episodeTitle)"
+    }
+
+    /// 列表副标题：番剧没有 UP 主，退回显示分集名。
+    var subtitle: String? {
+        if let authorName, !authorName.isEmpty { return authorName }
+        return episodeTitle
+    }
+
     init?(_ row: BiliJSON) {
         let history = row["history"]
         guard let oid = history["oid"].int, let business = history["business"].text else { return nil }
+        self.business = business
         id = "\(business)_\(oid)"
+        if let kid = row["kid"].int, kid > 0 {
+            deleteKey = "\(business)_\(kid)"
+        } else {
+            deleteKey = "\(business)_\(oid)"
+        }
         title = row["title"].text ?? ""
+        episodeTitle = row["show_title"].text.flatMap { $0.isEmpty ? nil : $0 }
+        badgeLabel = row["badge"].text.flatMap { $0.isEmpty ? nil : $0 }
         coverURL = row["cover"].mediaURL ?? row["covers"].items?.first?.mediaURL
-        authorName = row["author_name"].text
+        authorName = row["author_name"].text.flatMap { $0.isEmpty ? nil : $0 }
         viewedAt = row["view_at"].epoch
         isComplete = row["progress"].int == -1
         resumeSeconds = row["progress"].int.map { max(0, $0) }
@@ -50,17 +96,67 @@ nonisolated struct HistoryEntry: Identifiable, Hashable, Sendable {
         if business == "archive", let bvid = history["bvid"].text, !bvid.isEmpty,
            let cid = history["cid"].int, cid > 0 {
             playbackKey = PlaybackKey(video: VideoKey(aid: oid, bvid: bvid), cid: cid)
+            pgcEpisodeID = nil
+        } else if business == "pgc", let epid = history["epid"].int, epid > 0 {
+            playbackKey = nil
+            pgcEpisodeID = epid
         } else {
             playbackKey = nil
+            pgcEpisodeID = nil
         }
     }
 }
 
+nonisolated enum PlaybackHistoryTarget: Hashable, Sendable {
+    /// 普通稿件：`type=3`，按 bvid + cid 归档。
+    case archive(PlaybackKey)
+    /// 番剧 / 影视：`type=4`，需要 epid 与季 id 才能把进度归到正确条目。
+    case pgc(episodeID: Int, seasonID: Int?, bvid: String?, cid: Int, subType: Int?)
+}
+
 nonisolated struct PlaybackHistoryEvent: Sendable {
     enum Reason: Sendable { case started, periodic, leaving, changingPart, background, completed }
-    let key: PlaybackKey
+    let target: PlaybackHistoryTarget
     let positionSeconds: Int
     let reason: Reason
+}
+
+/// 历史进度上报的请求正文（`/x/v2/history/report` 与 `/x/click-interface/web/heartbeat`）。
+/// 抽成纯函数，便于对稿件 / 番剧两种形状做单元测试。
+nonisolated enum PlaybackHistoryForm {
+    /// 开始播放时补一条历史建档；番剧不需要，心跳本身即可建档。
+    static func reportBody(target: PlaybackHistoryTarget) -> [String: String]? {
+        guard case .archive(let key) = target, key.video.aid > 0 else { return nil }
+        return ["aid": String(key.video.aid), "type": "3"]
+    }
+
+    static func heartbeatBody(
+        target: PlaybackHistoryTarget, positionSeconds: Int, isCompleted: Bool
+    ) -> [String: String]? {
+        let playedTime = String(isCompleted ? -1 : max(0, positionSeconds))
+        switch target {
+        case .archive(let key):
+            guard key.video.aid > 0, key.cid > 0 else { return nil }
+            return [
+                "bvid": key.video.bvid,
+                "cid": String(key.cid),
+                "type": "3",
+                "played_time": playedTime,
+            ]
+        case .pgc(let episodeID, let seasonID, let bvid, let cid, let subType):
+            guard episodeID > 0, cid > 0 else { return nil }
+            var body = [
+                "cid": String(cid),
+                "epid": String(episodeID),
+                "type": "4",
+                "played_time": playedTime,
+            ]
+            if let seasonID, seasonID > 0 { body["sid"] = String(seasonID) }
+            if let subType, subType > 0 { body["sub_type"] = String(subType) }
+            if let bvid, !bvid.isEmpty { body["bvid"] = bvid }
+            return body
+        }
+    }
 }
 
 nonisolated protocol HistoryAPI: Sendable {
@@ -355,6 +451,7 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         return (data["list"].items ?? []).compactMap(HistoryEntry.init)
     }
 
+    /// 删除一条浏览记录；入参为 `HistoryEntry.deleteKey`（`{business}_{kid}`，番剧为 `pgc_{ssid}`）。
     func remove(_ id: HistoryEntry.ID) async throws {
         _ = try await api.request("/x/v2/history/delete", form: ["kid": id, "jsonp": "jsonp"])
     }
@@ -368,16 +465,16 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
     }
 
     func report(_ event: PlaybackHistoryEvent, generation: Int) async throws {
-        guard event.key.video.aid > 0, event.key.cid > 0 else { throw ServiceError.invalidInput }
-        if event.reason == .started {
-            _ = try await api.request("/x/v2/history/report", form: [
-                "aid": String(event.key.video.aid), "type": "3"
-            ], expectedGeneration: generation)
+        guard let heartbeat = PlaybackHistoryForm.heartbeatBody(
+            target: event.target,
+            positionSeconds: event.positionSeconds,
+            isCompleted: event.reason == .completed
+        ) else { throw ServiceError.invalidInput }
+        if event.reason == .started, let body = PlaybackHistoryForm.reportBody(target: event.target) {
+            _ = try await api.request("/x/v2/history/report", form: body, expectedGeneration: generation)
         }
-        _ = try await api.request("/x/click-interface/web/heartbeat", form: [
-            "bvid": event.key.video.bvid, "cid": String(event.key.cid), "type": "3",
-            "played_time": String(event.reason == .completed ? -1 : max(0, event.positionSeconds))
-        ], expectedGeneration: generation)
+        _ = try await api.request("/x/click-interface/web/heartbeat", form: heartbeat,
+                                  expectedGeneration: generation)
     }
 
     // MARK: - 点赞、点踩、投币、关注、收藏

@@ -131,6 +131,92 @@ struct iPiliTests {
         #expect(entry.isComplete)
         #expect(entry.resumeSeconds == 0)
         #expect(entry.playbackKey?.cid == 34)
+        #expect(entry.deleteKey == "archive_12")
+    }
+
+    @Test func pgcHistoryEntryResolvesEpisodeForPlayback() throws {
+        let row = try JSONDecoder().decode(BiliJSON.self, from: Data(#"""
+        {"title":"百妖谱","show_title":"第8话 庆忌（下）","badge":"国创","kid":26193,
+         "duration":1402,"progress":533,
+         "history":{"business":"pgc","oid":370908663,"epid":326789,"bvid":"","cid":199204975}}
+        """#.utf8))
+        let entry = try #require(HistoryEntry(row))
+        #expect(entry.canOpen)
+        #expect(entry.pgcEpisodeID == 326789)
+        #expect(entry.playbackKey == nil)
+        #expect(entry.id == "pgc_370908663")
+        #expect(entry.deleteKey == "pgc_26193")
+        #expect(entry.typeLabel == "国创")
+        #expect(entry.playbackTitle == "百妖谱 第8话 庆忌（下）")
+        #expect(entry.subtitle == "第8话 庆忌（下）")
+    }
+
+    @Test func pgcHistoryEntryWithoutKidFallsBackToOid() throws {
+        let row = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"title":"番剧","history":{"business":"pgc","oid":900,"epid":12}}"#.utf8))
+        let entry = try #require(HistoryEntry(row))
+        #expect(entry.canOpen)
+        #expect(entry.deleteKey == "pgc_900")
+        #expect(entry.typeLabel == "番剧")
+    }
+
+    @Test func liveHistoryEntryStaysUnplayableButLabelled() throws {
+        let row = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"title":"直播","badge":"直播中","kid":14047,"history":{"business":"live","oid":14047,"bvid":"","cid":0}}"#.utf8))
+        let entry = try #require(HistoryEntry(row))
+        #expect(!entry.canOpen)
+        #expect(entry.pgcEpisodeID == nil)
+        #expect(entry.playbackKey == nil)
+        #expect(entry.typeLabel == "直播中")
+        #expect(entry.deleteKey == "live_14047")
+    }
+
+    @Test func archiveHistoryFormsKeepTypeThree() {
+        let target = PlaybackHistoryTarget.archive(
+            PlaybackKey(video: VideoKey(aid: 12, bvid: "BV1"), cid: 34)
+        )
+        #expect(PlaybackHistoryForm.reportBody(target: target) == ["aid": "12", "type": "3"])
+        #expect(PlaybackHistoryForm.heartbeatBody(target: target, positionSeconds: 5, isCompleted: false)
+            == ["bvid": "BV1", "cid": "34", "type": "3", "played_time": "5"])
+    }
+
+    @Test func pgcHistoryHeartbeatCarriesEpisodeAndSeason() {
+        let target = PlaybackHistoryTarget.pgc(
+            episodeID: 326789, seasonID: 26193, bvid: nil, cid: 199204975, subType: 4
+        )
+        // 番剧不写 /history/report，心跳本身即可建档
+        #expect(PlaybackHistoryForm.reportBody(target: target) == nil)
+        let body = PlaybackHistoryForm.heartbeatBody(target: target, positionSeconds: 533, isCompleted: false)
+        #expect(body?["type"] == "4")
+        #expect(body?["epid"] == "326789")
+        #expect(body?["sid"] == "26193")
+        #expect(body?["sub_type"] == "4")
+        #expect(body?["cid"] == "199204975")
+        #expect(body?["played_time"] == "533")
+        #expect(body?["bvid"] == nil)
+        #expect(PlaybackHistoryForm.heartbeatBody(target: target, positionSeconds: 1400, isCompleted: true)?["played_time"] == "-1")
+    }
+
+    @Test func historyFormsRejectIncompleteTargets() {
+        let noEpisode = PlaybackHistoryTarget.pgc(episodeID: 0, seasonID: nil, bvid: nil, cid: 5, subType: nil)
+        #expect(PlaybackHistoryForm.heartbeatBody(target: noEpisode, positionSeconds: 1, isCompleted: false) == nil)
+        let noCID = PlaybackHistoryTarget.archive(PlaybackKey(video: VideoKey(aid: 1, bvid: "BV1"), cid: 0))
+        #expect(PlaybackHistoryForm.heartbeatBody(target: noCID, positionSeconds: 1, isCompleted: false) == nil)
+        #expect(PlaybackHistoryForm.reportBody(target: noEpisode) == nil)
+    }
+
+    @Test @MainActor func routerOpensPGCHistoryEntryWithResume() throws {
+        let row = try JSONDecoder().decode(BiliJSON.self, from: Data(#"""
+        {"title":"百妖谱","show_title":"第8话 庆忌（下）","badge":"国创","kid":26193,"progress":533,
+         "history":{"business":"pgc","oid":370908663,"epid":326789,"bvid":"","cid":199204975}}
+        """#.utf8))
+        let entry = try #require(HistoryEntry(row))
+        let router = PlayerRouter()
+        router.open(entry)
+        #expect(router.isPresented)
+        #expect(router.current?.bvid == "ep:326789")
+        #expect(router.current?.title == "百妖谱 第8话 庆忌（下）")
+        #expect(router.current?.pgcContext?.episodeID == 326789)
+        #expect(router.current?.pgcContext?.resumeSeconds == 533)
+        #expect(router.queue.isEmpty)
     }
 
     @Test func writeFormEncodesLiteralPlusAndUnicode() {

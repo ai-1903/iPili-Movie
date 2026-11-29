@@ -784,11 +784,24 @@ struct MacVideoPlayerView: View {
             let info = try await pgc.playInfo(for: episode, quality: nil)
             guard !Task.isCancelled, loadGeneration == requestID else { return }
 
+            controller.historyRecorder.configure(
+                target: .pgc(
+                    episodeID: episode.id,
+                    seasonID: season.summary.id,
+                    bvid: episode.bvid,
+                    cid: episode.cid,
+                    subType: season.summary.seasonType
+                ),
+                services: services
+            )
+            let resumeSeconds = services.settings.preferences.rememberPlaybackPosition
+                && context.episodeID == episode.id ? context.resumeSeconds : nil
             isLoadingMetadata = false
             controller.load(
                 episode: episode,
                 info: info,
-                autoplay: services.settings.preferences.autoplay
+                autoplay: services.settings.preferences.autoplay,
+                resumeAt: resumeSeconds
             )
         } catch {
             guard !Task.isCancelled, loadGeneration == requestID else { return }
@@ -831,6 +844,7 @@ struct MacVideoPlayerView: View {
 
     private func switchPGCEpisode(_ episode: PGCEpisode, in season: PGCSeason) async {
         guard let pgc = services.pgc, episode.id != activePGCEpisode?.id else { return }
+        controller.historyRecorder.flush(.changingPart)
         controller.pause()
         let requestID = UUID()
         loadGeneration = requestID
@@ -840,6 +854,16 @@ struct MacVideoPlayerView: View {
 
         if let info = try? await pgc.playInfo(for: episode, quality: controller.selectedQuality),
            !Task.isCancelled, loadGeneration == requestID {
+            controller.historyRecorder.configure(
+                target: .pgc(
+                    episodeID: episode.id,
+                    seasonID: season.summary.id,
+                    bvid: episode.bvid,
+                    cid: episode.cid,
+                    subType: season.summary.seasonType
+                ),
+                services: services
+            )
             controller.load(
                 episode: episode,
                 info: info,
