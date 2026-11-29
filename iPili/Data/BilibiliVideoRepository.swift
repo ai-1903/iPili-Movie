@@ -12,11 +12,14 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
 
     private let accountAPI: SignedInAPI?
     private let library: LibraryService?
+    private let settings: SettingsStore?
 
-    init(client: BilibiliAPIClient = .shared, accountAPI: SignedInAPI? = nil, library: LibraryService? = nil) {
+    init(client: BilibiliAPIClient = .shared, accountAPI: SignedInAPI? = nil,
+         library: LibraryService? = nil, settings: SettingsStore? = nil) {
         self.client = client
         self.accountAPI = accountAPI
         self.library = library
+        self.settings = settings
     }
 
     private func visible(_ videos: [Video]) async -> [Video] {
@@ -25,41 +28,68 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         return videos.filter { !ids.contains($0.owner.mid) }
     }
 
-    // MARK: - 首页 Today 推荐流（WBI Web 推荐 + 热门兜底）
+    // MARK: - 首页 Today 推荐流
 
     func recommendedVideos(page: Int) async throws -> [Video] {
-        let safePage = max(1, page)
-        do {
-            let data: RcmdWebData = try await client.getData(
-                path: "/x/web-interface/wbi/index/top/feed/rcmd",
-                params: [
-                    "version": "1",
-                    "feed_version": "V8",
-                    "homepage_ver": "1",
-                    "ps": "12",
-                    "fresh_idx": String(safePage),
-                    "brush": String(safePage),
-                    "fresh_type": "4",
-                ],
-                signWBI: true
+        let context = await MainActor.run {
+            (
+                source: settings?.preferences.rcmdSource ?? .web,
+                generation: accountAPI?.account.generation,
+                session: try? accountAPI?.account.snapshot()
             )
-            let videos = (data.item ?? []).compactMap { $0.toVideo() }
-            if !videos.isEmpty {
-                return await visible(videos)
+        }
+        let request = HomeRecommendationRequest(source: context.source, page: page)
+
+        let videos: [Video]
+        do {
+            let data: BiliJSON
+            if request.source == .app {
+                let transport = await accountAPI?.account.transport ?? BiliAccountTransport()
+                let buvid = await accountAPI?.account.appAuth.buvid
+                let accessKey = context.session?.accessKey
+                data = try await transport.appSignedGet(
+                    request.path, query: request.query, accessKey: accessKey,
+                    cookies: accessKey?.isEmpty == false ? nil : context.session?.cookies,
+                    buvid: buvid
+                )
+            } else if let accountAPI, let session = context.session {
+                data = try await accountAPI.request(
+                    request.path, query: request.query, signed: true, expectedGeneration: session.generation
+                )
+            } else {
+                data = try await client.getData(path: request.path, params: request.query, signWBI: true)
             }
+            videos = request.videos(from: data)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            // 若 WBI 推荐触发风控或返回空，自动降级热门接口兜底
+            videos = []
+        }
+
+        try await checkRecommendationContext(source: context.source, generation: context.generation)
+        if !videos.isEmpty {
+            let result = await visible(videos)
+            try await checkRecommendationContext(source: context.source, generation: context.generation)
+            return result
         }
 
         let popular: PopularListData = try await client.getData(
             path: "/x/web-interface/popular",
-            params: [
-                "pn": String(safePage),
-                "ps": "20",
-            ],
-            signWBI: false
+            params: ["pn": String(max(1, page)), "ps": "20"]
         )
-        return await visible((popular.list ?? []).compactMap { $0.toVideo() })
+        let result = await visible((popular.list ?? []).compactMap { $0.toVideo() })
+        try await checkRecommendationContext(source: context.source, generation: context.generation)
+        return result
+    }
+
+    private func checkRecommendationContext(source: RcmdSourceOption, generation: Int?) async throws {
+        try Task.checkCancellation()
+        if let generation {
+            try await accountAPI?.account.check(generation)
+        }
+        if let settings, await settings.preferences.rcmdSource != source {
+            throw CancellationError()
+        }
     }
 
     // MARK: - 视频搜索
@@ -670,41 +700,6 @@ private nonisolated struct DimensionDTO: Decodable, Sendable {
 
     func toDimension() -> Dimension {
         Dimension(width: width ?? 1920, height: height ?? 1080)
-    }
-}
-
-private nonisolated struct RcmdWebData: Decodable, Sendable {
-    let item: [RcmdItemDTO]?
-}
-
-private nonisolated struct RcmdItemDTO: Decodable, Sendable {
-    let id: Int?
-    let bvid: String?
-    let cid: Int?
-    let goto: String?
-    let pic: String?
-    let title: String?
-    let duration: Int?
-    let pubdate: Int?
-    let owner: OwnerDTO?
-    let stat: StatDTO?
-
-    func toVideo() -> Video? {
-        if let goto, goto != "av" { return nil }
-        guard let bvid, !bvid.isEmpty, let title, !title.isEmpty else { return nil }
-        return Video(
-            bvid: bvid,
-            aid: id ?? 0,
-            cid: cid ?? 0,
-            pic: BilibiliConstants.normalizedHTTPSURL(from: pic)?.absoluteString,
-            title: title,
-            pubdate: pubdate ?? 0,
-            desc: "",
-            duration: duration ?? 0,
-            owner: owner?.toOwner() ?? Owner(mid: 0, name: "未知 UP 主", face: nil),
-            stat: stat?.toStat() ?? VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
-            dimension: Dimension(width: 1920, height: 1080)
-        )
     }
 }
 

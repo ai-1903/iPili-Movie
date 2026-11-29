@@ -209,7 +209,9 @@ actor BiliAccountTransport {
         _ path: String,
         host: Host = .app,
         query: [String: String],
-        accessKey: String?
+        accessKey: String?,
+        cookies: AccountCookies? = nil,
+        buvid: String? = nil
     ) async throws -> BiliJSON {
         var params = query
         if let accessKey, !accessKey.isEmpty {
@@ -232,6 +234,12 @@ actor BiliAccountTransport {
         request.httpShouldHandleCookies = false
         request.setValue(BilibiliConstants.appHDUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("cronet", forHTTPHeaderField: "bili-http-engine")
+        if let cookies { request.setValue(cookies.header, forHTTPHeaderField: "Cookie") }
+        if let buvid {
+            request.setValue(buvid, forHTTPHeaderField: "buvid")
+            request.setValue("prod", forHTTPHeaderField: "env")
+            request.setValue("android64", forHTTPHeaderField: "app-key")
+        }
 
         let result: (Data, URLResponse)
         do {

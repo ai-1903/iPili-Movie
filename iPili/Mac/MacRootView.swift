@@ -208,6 +208,7 @@ struct MacRootView: View {
     private var browseDetail: some View {
         ZStack {
             MacHomeView(refreshRequest: todayRefreshRequest)
+                .id(services.homeRecommendationContext)
                 .opacity(selection == .today ? 1 : 0)
                 .allowsHitTesting(selection == .today)
                 .accessibilityHidden(selection != .today)
