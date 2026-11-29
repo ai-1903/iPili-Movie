@@ -156,6 +156,25 @@ final class iPiliUITests: XCTestCase {
     }
 
     @MainActor
+    func testRelatedVideosContinueAfterScrolling() {
+        app.launch()
+        openFeed("夜骑")
+
+        let relatedTab = app.buttons["tab.相关视频"]
+        XCTAssertTrue(relatedTab.waitForExistence(timeout: 6))
+        relatedTab.tap()
+
+        let finalVideo = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "雨天的城市漫游")).firstMatch
+        let relatedList = app.collectionViews["player.related.list"]
+        XCTAssertTrue(relatedList.waitForExistence(timeout: 6))
+        for _ in 0..<5 where !finalVideo.isHittable {
+            relatedList.swipeUp()
+        }
+        XCTAssertTrue(finalVideo.waitForExistence(timeout: 6))
+        XCTAssertTrue(finalVideo.isHittable)
+    }
+
+    @MainActor
     func testVideoDetailOpensSubtitleAndDanmakuSettings() throws {
         app.launch()
         openFeed("夜骑")
@@ -210,8 +229,7 @@ final class iPiliUITests: XCTestCase {
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         if app.keyboards.count == 0 { field.tap() }
-        field.typeText("咖啡")
-        app.keyboards.buttons["search"].tap()
+        field.typeText("咖啡" + XCUIKeyboardKey.return.rawValue)
         sleep(1)
         shot("20-search-results")
 

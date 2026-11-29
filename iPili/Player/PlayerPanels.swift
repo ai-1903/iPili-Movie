@@ -773,6 +773,9 @@ struct PlayerRelatedPanel: View {
     let videos: [Video]
     let isLoadingMore: Bool
     let isEnd: Bool
+    let loadFailed: Bool
+    let isActive: Bool
+    let loadPosition: Int
     let isLandscape: Bool
     let topContentInset: CGFloat
     let onSelect: (Video) -> Void
@@ -784,9 +787,7 @@ struct PlayerRelatedPanel: View {
     var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
     var body: some View {
-        if videos.isEmpty && !isLoadingMore && !isEnd {
-            Button("加载更多相关推荐", action: onLoadMore)
-        } else if videos.isEmpty && !isLoadingMore {
+        if videos.isEmpty && isEnd && !isLoadingMore {
             ContentUnavailableView("暂无相关视频", systemImage: "rectangle.stack")
                 .environment(\.colorScheme, .dark)
         } else if isLandscape {
@@ -809,14 +810,10 @@ struct PlayerRelatedPanel: View {
                                 onBlock: { onBlock(item) }
                             )
                         }
-                        .onAppear {
-                            if item.id == videos.last?.id && !isEnd { onLoadMore() }
-                        }
                     }
-                    if isLoadingMore {
-                        ProgressView()
-                            .tint(.white)
-                            .frame(width: 60, height: 120)
+                    if !isEnd || isLoadingMore {
+                        paginationFooter
+                            .frame(minWidth: 60, minHeight: 120)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -866,23 +863,15 @@ struct PlayerRelatedPanel: View {
                     .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .onAppear {
-                        if item.id == videos.last?.id && !isEnd { onLoadMore() }
-                    }
                 }
 
-                if isLoadingMore {
-                    HStack {
-                        Spacer()
-                        ProgressView("加载更多...")
-                            .tint(.white)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Spacer()
-                    }
-                    .padding()
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                } else if isEnd && !videos.isEmpty {
+                if !isEnd || isLoadingMore {
+                    paginationFooter
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                } else if !videos.isEmpty {
                     Text("没有更多相关视频了")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.45))
@@ -893,6 +882,7 @@ struct PlayerRelatedPanel: View {
                 }
             }
             .listStyle(.plain)
+            .accessibilityIdentifier("player.related.list")
             .scrollContentBackground(.hidden)
             .contentMargins(.top, topContentInset, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { geo in
@@ -901,6 +891,25 @@ struct PlayerRelatedPanel: View {
                 onScrollOffsetChanged?(offset)
             }
         }
+    }
+
+    private var paginationFooter: some View {
+        Group {
+            if loadFailed {
+                Button("重试加载相关视频", action: onLoadMore)
+            } else if isActive && isLoadingMore {
+                ProgressView("加载更多…")
+                    .tint(.white)
+                    .foregroundStyle(.white.opacity(0.7))
+            } else {
+                Color.clear.frame(width: 1, height: 24)
+                    .accessibilityHidden(true)
+            }
+        }
+        .task(id: isActive) {
+            if isActive && !isLoadingMore && !loadFailed { onLoadMore() }
+        }
+        .id(loadPosition)
     }
 
     private func portraitRelatedRow(_ item: Video) -> some View {

@@ -15,6 +15,7 @@ struct MacRootView: View {
         case library
     }
 
+    @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
     @Environment(AppUpdateCoordinator.self) private var updateCoordinator: AppUpdateCoordinator?
@@ -29,6 +30,7 @@ struct MacRootView: View {
     @State private var searchRequest: MacSearchView.Request?
     @State private var searchFocusRequest = 0
     @State private var todayRefreshRequest = 0
+    @State private var clipboardMonitor = ClipboardVideoMonitor()
     @State private var confirmsSignOut = false
     @State private var editingSidebarFolder: FavoriteFolder?
 
@@ -47,6 +49,10 @@ struct MacRootView: View {
         default:
             return .library
         }
+    }
+
+    private var isShowingToday: Bool {
+        selection == .today && !playerRouter.isPresented
     }
 
     var body: some View {
@@ -87,6 +93,17 @@ struct MacRootView: View {
                 playerRouter.dismiss()
             }
             if newValue == .search { searchFocusRequest += 1 }
+        }
+        .onChange(of: isShowingToday, initial: true) { _, isShowing in
+            guard isShowing else { return }
+            clipboardMonitor.handleTodayColdStartIfNeeded(repository: repository)
+            clipboardMonitor.handleReturnedToTodayIfNeeded(repository: repository)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            clipboardMonitor.handleScenePhaseChange(.background, isCurrentlyOnToday: isShowingToday, repository: repository)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            clipboardMonitor.handleScenePhaseChange(.active, isCurrentlyOnToday: isShowingToday, repository: repository)
         }
         .onChange(of: collectionsStore.recentCollections.map(\.id)) { _, ids in
             if case let .recentCollection(id) = selection, !ids.contains(id) {
@@ -207,7 +224,7 @@ struct MacRootView: View {
     /// 浏览页保持 Today 滚动位置与搜索关键词。
     private var browseDetail: some View {
         ZStack {
-            MacHomeView(refreshRequest: todayRefreshRequest)
+            MacHomeView(refreshRequest: todayRefreshRequest, clipboardMonitor: clipboardMonitor)
                 .opacity(selection == .today ? 1 : 0)
                 .allowsHitTesting(selection == .today)
                 .accessibilityHidden(selection != .today)

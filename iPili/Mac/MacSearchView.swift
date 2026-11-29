@@ -8,7 +8,7 @@ struct MacSearchView: View {
     }
 
     @Environment(\.videoRepository) private var repository
-    @State private var state: LoadState<[Video]> = .loading
+    @State private var pagination = SearchPagination()
     @State private var displayedRequest: Request?
 
     let history: SearchHistoryStore
@@ -20,17 +20,25 @@ struct MacSearchView: View {
     var body: some View {
         ScrollView {
             if let request {
-                LoadableContent(state: displayedRequest == request ? state : .loading, retry: { retry(Request(query: request.query)) }) { videos in
-                    if videos.isEmpty {
-                        ContentUnavailableView.search(text: request.query)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22, alignment: .top)], spacing: 28) {
-                            ForEach(videos) { video in
-                                MacVideoLink(video: video)
+                LoadableContent(state: displayedRequest == request ? pagination.state : .loading, retry: { retry(Request(query: request.query)) }) { payload in
+                    if case .videos(let videos) = payload {
+                        LazyVStack {
+                            if videos.isEmpty && pagination.nextPage == nil {
+                                ContentUnavailableView.search(text: request.query)
+                            } else {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 22, alignment: .top)], spacing: 28) {
+                                    ForEach(videos) { video in
+                                        MacVideoLink(video: video)
+                                    }
+                                }
+                                .frame(maxWidth: 1920)
+                                .frame(maxWidth: .infinity)
+                            }
+                            if let page = pagination.nextPage {
+                                SearchPaginationFooter(pagination: pagination, page: page)
+                                    .id(page)
                             }
                         }
-                        .frame(maxWidth: 1920)
-                        .frame(maxWidth: .infinity)
                     }
                 }
             } else {
@@ -40,9 +48,11 @@ struct MacSearchView: View {
         .contentMargins(28, for: .scrollContent)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: request) {
-            guard let request else { return }
-            await search(request)
+            guard displayedRequest != request || pagination.needsInitialLoad else { return }
+            displayedRequest = request
+            pagination.start(keyword: request?.query ?? "", filter: SearchFilterState(), repository: repository)
         }
+        .onDisappear { pagination.cancel() }
     }
 
     private var searchHistory: some View {
@@ -67,27 +77,6 @@ struct MacSearchView: View {
         }
         .frame(maxWidth: 760, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func search(_ request: Request) async {
-        state = .loading
-        displayedRequest = request
-        do {
-            let videos: [Video]
-            if repository is SampleVideoRepository {
-                videos = try await repository.searchVideos(matching: request.query)
-            } else {
-                let result = try await SearchService.shared.search(keyword: request.query, filter: SearchFilterState())
-                guard case .videos(let results) = result else { throw RepositoryError.notFound }
-                videos = results
-            }
-            try Task.checkCancellation()
-            var ids = Set<Video.ID>()
-            state = .loaded(videos.filter { ids.insert($0.id).inserted })
-        } catch {
-            guard !Task.isCancelled else { return }
-            state = .failed
-        }
     }
 }
 #endif

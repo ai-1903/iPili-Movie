@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MacHomeView: View {
     let refreshRequest: Int
+    let clipboardMonitor: ClipboardVideoMonitor
 
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
@@ -19,13 +20,16 @@ struct MacHomeView: View {
     var body: some View {
         ScrollView {
             LoadableContent(state: state, retry: { Task { await load(refresh: true) } }) { videos in
-                let visible = videos.filter { !services.settings.blocks($0.owner.name, in: .creators) }
-                if visible.isEmpty {
+                let clipboardVideo = clipboardMonitor.detectedVideo
+                let visible = videos.filter {
+                    $0.id != clipboardVideo?.id && !services.settings.blocks($0.owner.name, in: .creators)
+                }
+                if visible.isEmpty && clipboardVideo == nil {
                     ContentUnavailableView("暂无推荐", systemImage: "play.rectangle")
                         .padding(.vertical, 80)
                 } else {
                     LazyVGrid(columns: gridColumns, spacing: 28) {
-                        ForEach(visible) { video in
+                        ForEach(clipboardVideo.map { [$0] + visible } ?? visible) { video in
                             MacVideoLink(video: video)
                         }
                     }
@@ -51,6 +55,7 @@ struct MacHomeView: View {
             }
         }
         .onChange(of: refreshRequest) { _, _ in
+            clipboardMonitor.clearOnRefresh()
             Task { await load(refresh: true) }
         }
     }

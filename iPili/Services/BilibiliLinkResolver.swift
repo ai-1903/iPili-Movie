@@ -31,7 +31,7 @@ nonisolated enum BilibiliLinkParser {
     private static let alphabet: [Character] = Array("FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf")
 
     private static let bvRegex = try! NSRegularExpression(
-        pattern: #"(?i)\bBV1[0-9A-Za-z]{9}\b"#
+        pattern: #"(?<![0-9A-Za-z_])[Bb][Vv]1[0-9A-Za-z]{9}(?![0-9A-Za-z_])"#
     )
     private static let biliURLAVRegex = try! NSRegularExpression(
         pattern: #"(?i)bilibili\.com/(?:video/|s/video/)av(\d+)"#
@@ -102,6 +102,16 @@ nonisolated enum BilibiliLinkParser {
         }
 
         return .none
+    }
+
+    /// 搜索只对独立 BV / AV 号走详情查询，标题中的 BV 号仍按关键词搜索。
+    static func standaloneBVID(in input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(text.startIndex..., in: text)
+        guard bvRegex.firstMatch(in: text, range: range)?.range == range
+                || exactAVRegex.firstMatch(in: text, range: range)?.range == range,
+              case .bvid(let bvid) = parse(text) else { return nil }
+        return bvid
     }
 
     /// 异步解析文本为最终 BVID（若是短链接则跟随最多 4 跳 HTTP 302/301 重定向提取目标视频）。
@@ -186,7 +196,7 @@ final class ClipboardVideoMonitor {
     /// 用于驱动 Today 顶部新识别视频的浮现过渡动画。
     var appearanceGeneration: Int = 0
 
-    private static let persistedChangeCountKey = "iPili.clipboard.lastProcessedChangeCount"
+    private static let persistedChangeCountKey = "iPili.clipboard.lastHandledChangeCount"
 
     @ObservationIgnored private var hasCheckedColdStart = false
     @ObservationIgnored private var didEnterBackground = false
@@ -277,46 +287,53 @@ final class ClipboardVideoMonitor {
     }
 
     private func triggerClipboardCheck(repository: any VideoRepository) {
+        #if os(iOS) || os(macOS)
         #if os(iOS)
         let pasteboard = UIPasteboard.general
         let currentCount = pasteboard.changeCount
         if lastProcessedChangeCount == currentCount {
             return
         }
-        guard pasteboard.hasStrings else {
+        let hasStrings = pasteboard.hasStrings
+        let hasURLs = pasteboard.hasURLs
+        guard hasStrings || hasURLs else {
+            activeTask?.cancel()
+            activeTask = nil
             recordProcessedChangeCount(currentCount)
             return
         }
-        // 仅在真正满足触发条件且剪贴板有变化时读取一次字符串
-        let rawText = pasteboard.string
-        recordProcessedChangeCount(currentCount)
-        #elseif os(macOS)
+        // 有些分享入口只写入 URL 类型，即使剪贴板没有纯文本也可以解析。
+        let rawText = (hasStrings ? pasteboard.string : nil)
+            ?? (hasURLs ? pasteboard.url?.absoluteString : nil)
+        #else
         let pasteboard = NSPasteboard.general
         let currentCount = pasteboard.changeCount
         if lastProcessedChangeCount == currentCount {
             return
         }
-        let rawText = pasteboard.string(forType: .string)
-        recordProcessedChangeCount(currentCount)
-        #else
-        let rawText: String? = nil
+        let rawText = pasteboard.string(forType: .string) ?? pasteboard.string(forType: .URL)
         #endif
 
-        guard let rawText, !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        activeTask?.cancel()
+        activeTask = nil
+
+        guard let rawText else { return }
+        let parsed = BilibiliLinkParser.parse(rawText)
+        guard parsed != .none else {
+            recordProcessedChangeCount(currentCount)
             return
         }
-        let parsed = BilibiliLinkParser.parse(rawText)
-        guard parsed != .none else { return }
 
-        activeTask?.cancel()
         activeTask = Task { [weak self] in
             guard let bvid = await BilibiliLinkParser.resolveBVID(from: rawText) else { return }
             guard !Task.isCancelled, let self else { return }
             if self.detectedVideo?.bvid == bvid && self.lastResolvedBVID == bvid {
+                self.recordProcessedChangeCount(currentCount)
                 return
             }
             guard let video = try? await repository.videoDetail(bvid: bvid) else { return }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, pasteboard.changeCount == currentCount else { return }
+            self.recordProcessedChangeCount(currentCount)
             self.lastResolvedBVID = bvid
             // 非线性缓动动画：Today 现有视频平滑下移，剪贴板视频以渐变+模糊+放大浮现于首位
             withAnimation(.timingCurve(0.16, 1.0, 0.3, 1.0, duration: 0.62)) {
@@ -324,5 +341,6 @@ final class ClipboardVideoMonitor {
                 self.appearanceGeneration &+= 1
             }
         }
+        #endif
     }
 }

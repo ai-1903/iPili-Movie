@@ -16,14 +16,13 @@ struct SearchView: View {
     let historyStore: SearchHistoryStore
     let onSelectHistory: (String) -> Void
 
+    @Environment(\.videoRepository) private var repository
     @Environment(PlayerRouter.self) private var playerRouter
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
 
     @State private var filter = SearchFilterState()
-    @State private var state: LoadState<SearchResultPayload> = .loading
-    @State private var searchTask: Task<Void, Never>? = nil
-    @State private var searchGeneration: Int = 0
+    @State private var pagination = SearchPagination()
     @State private var showFilterSheet = false
     @State private var safariURL: IdentifiableSearchURL?
     @State private var selectedCreator: SearchUserResult?
@@ -58,9 +57,6 @@ struct SearchView: View {
             if newValue.isEmpty && !oldValue.isEmpty {
                 // 清空/退出搜索结果时重置筛选目标，避免离开再回来仍残留上次的分类或细粒度筛选导致「没有搜索结果」
                 filter = SearchFilterState()
-                searchTask?.cancel()
-                searchTask = nil
-                state = .loading
             }
         }
         .onChange(of: filter.category) { _, newCategory in
@@ -68,13 +64,13 @@ struct SearchView: View {
                 filter.sort = .totalrank
             }
         }
-        .onChange(of: searchTaskKey, initial: true) { _, _ in
-            triggerSearch()
+        .onChange(of: searchTaskKey, initial: true) { _, _ in triggerSearch() }
+        .onAppear {
+            if pagination.needsInitialLoad, !submittedQuery.isEmpty {
+                triggerSearch()
+            }
         }
-        .onDisappear {
-            searchTask?.cancel()
-            searchTask = nil
-        }
+        .onDisappear { pagination.cancel() }
         .task {
             guard !didLoadDiscovery else { return }
             didLoadDiscovery = true
@@ -332,7 +328,7 @@ struct SearchView: View {
     // MARK: - 搜索结果页（含不置顶筛选栏 + 6 类结果渲染）
 
     private var searchResultsView: some View {
-        LoadableContent(state: state, retry: { Task { await performSearch() } }) { payload in
+        LoadableContent(state: pagination.state, retry: triggerSearch) { payload in
             List {
                 switch payload {
                 case .videos(let videos):
@@ -341,7 +337,7 @@ struct SearchView: View {
                             && !services.settings.blocks($0.owner.name, in: .creators)
                     }
                     if visible.isEmpty {
-                        emptyResultRow
+                        if pagination.nextPage == nil { emptyResultRow }
                     } else {
                         ForEach(visible) { video in
                             Button {
@@ -402,7 +398,7 @@ struct SearchView: View {
     @ViewBuilder
     private func pgcRows(_ items: [SearchPGCResult]) -> some View {
         if items.isEmpty {
-            emptyResultRow
+            if pagination.nextPage == nil { emptyResultRow }
         } else {
             ForEach(items) { item in
                 Button {
@@ -458,7 +454,7 @@ struct SearchView: View {
     @ViewBuilder
     private func liveRows(_ items: [SearchLiveResult]) -> some View {
         if items.isEmpty {
-            emptyResultRow
+            if pagination.nextPage == nil { emptyResultRow }
         } else {
             ForEach(items) { room in
                 Button {
@@ -506,7 +502,7 @@ struct SearchView: View {
     @ViewBuilder
     private func usersRows(_ items: [SearchUserResult]) -> some View {
         if items.isEmpty {
-            emptyResultRow
+            if pagination.nextPage == nil { emptyResultRow }
         } else {
             ForEach(items) { user in
                 Button {
@@ -545,7 +541,7 @@ struct SearchView: View {
     @ViewBuilder
     private func articlesRows(_ items: [SearchArticleResult]) -> some View {
         if items.isEmpty {
-            emptyResultRow
+            if pagination.nextPage == nil { emptyResultRow }
         } else {
             ForEach(items) { article in
                 Button {
@@ -591,31 +587,7 @@ struct SearchView: View {
     }
 
     private func triggerSearch() {
-        searchTask?.cancel()
-        searchTask = nil
-        let query = submittedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            state = .loading
-            return
-        }
-        let currentFilter = filter
-        searchGeneration &+= 1
-        let gen = searchGeneration
-        state = .loading
-        searchTask = Task {
-            do {
-                let payload = try await SearchService.shared.search(keyword: query, filter: currentFilter, page: 1)
-                guard !Task.isCancelled, gen == searchGeneration else { return }
-                state = .loaded(payload)
-            } catch {
-                guard !Task.isCancelled, !isCancellationError(error), gen == searchGeneration else { return }
-                state = .failed
-            }
-        }
-    }
-
-    private func performSearch() async {
-        triggerSearch()
+        pagination.start(keyword: submittedQuery, filter: filter, repository: repository)
     }
 }
 

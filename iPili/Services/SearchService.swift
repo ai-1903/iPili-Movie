@@ -151,12 +151,14 @@ nonisolated struct SearchFilterState: Equatable, Sendable {
         pubTime != .all || duration != .all || zone != .all
     }
 
+    static let pageSize = 20
+
     func queryParameters(keyword: String, page: Int) -> [String: String] {
         var params: [String: String] = [
             "search_type": category.rawValue,
             "keyword": keyword,
             "page": String(max(1, page)),
-            "page_size": "20",
+            "page_size": String(Self.pageSize),
             "platform": "pc",
             "web_location": "1430654",
         ]
@@ -277,6 +279,27 @@ nonisolated enum SearchResultPayload: Sendable {
         case .articles(let list): list.isEmpty
         }
     }
+
+    func appending(_ page: Self) -> Self {
+        switch (self, page) {
+        case (.videos(let current), .videos(let new)): .videos(Self.merge(current, new))
+        case (.pgc(let current), .pgc(let new)): .pgc(Self.merge(current, new))
+        case (.live(let current), .live(let new)): .live(Self.merge(current, new))
+        case (.users(let current), .users(let new)): .users(Self.merge(current, new))
+        case (.articles(let current), .articles(let new)): .articles(Self.merge(current, new))
+        default: self
+        }
+    }
+
+    private static func merge<Item: Identifiable>(_ current: [Item], _ new: [Item]) -> [Item] {
+        var seen = Set(current.map(\.id))
+        return current + new.filter { seen.insert($0.id).inserted }
+    }
+}
+
+nonisolated struct SearchResultPage: Sendable {
+    let payload: SearchResultPayload
+    let nextPage: Int?
 }
 
 // MARK: - 搜索服务
@@ -377,17 +400,21 @@ actor SearchService {
 
     /// 按类型、排序与筛选条件执行搜索（复用 BilibiliAPIClient 真实游客 buvid3/4 Cookie 与 WBI 签名）。
     func search(keyword: String, filter: SearchFilterState, page: Int = 1) async throws -> SearchResultPayload {
-        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .videos([]) }
+        try await searchPage(keyword: keyword, filter: filter, page: page).payload
+    }
 
+    func searchPage(keyword: String, filter: SearchFilterState, page: Int) async throws -> SearchResultPage {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return SearchResultPage(payload: .videos([]), nextPage: nil) }
+        let page = max(1, page)
         let baseParams = filter.queryParameters(keyword: trimmed, page: page)
         do {
-            let results = try await fetchResults(category: filter.category, parameters: baseParams, signed: true)
-            if !Self.needsUnsignedRetry(category: filter.category, signedResults: results) { return results }
+            let results = try await fetchResults(category: filter.category, parameters: baseParams, page: page, signed: true)
+            if !Self.needsUnsignedRetry(category: filter.category, signedResults: results.payload) { return results }
         } catch {
             try Task.checkCancellation()
         }
-        return try await fetchResults(category: filter.category, parameters: baseParams, signed: false)
+        return try await fetchResults(category: filter.category, parameters: baseParams, page: page, signed: false)
     }
 
     /// 影视（media_ft）的 WBI 签名接口对有效目录命中偶尔返回空页，需要回退到普通接口重试。
@@ -396,17 +423,21 @@ actor SearchService {
         category == .mediaFT && signedResults.isEmpty
     }
 
-    private func fetchResults(category: SearchCategory, parameters: [String: String], signed: Bool) async throws -> SearchResultPayload {
+    private func fetchResults(category: SearchCategory, parameters: [String: String], page: Int, signed: Bool) async throws -> SearchResultPage {
         let data = try await apiClient.getRawData(
             path: signed ? "/x/web-interface/wbi/search/type" : "/x/web-interface/search/type",
             params: parameters,
             signWBI: signed,
             includeCookie: true
         )
-        return try Self.decodeResults(data, category: category)
+        return try Self.decodePage(data, category: category, page: page)
     }
 
     static func decodeResults(_ data: Data, category: SearchCategory) throws -> SearchResultPayload {
+        try decodePage(data, category: category, page: 1).payload
+    }
+
+    static func decodePage(_ data: Data, category: SearchCategory, page: Int) throws -> SearchResultPage {
         let json = try JSONDecoder().decode(BiliJSON.self, from: data)
         guard let code = json["code"].int else { throw ServiceError.invalidResponse }
         guard code == 0 else {
@@ -426,23 +457,16 @@ actor SearchService {
         } else {
             rows = []
         }
-        switch category {
-        case .video:
-            let videos = uniqueResults(rows, parse: Self.parseVideoRow)
-            return .videos(videos)
-        case .bangumi, .mediaFT:
-            let items = uniqueResults(rows, parse: Self.parsePGCRow)
-            return .pgc(items)
-        case .liveRoom:
-            let items = uniqueResults(rows, parse: Self.parseLiveRow)
-            return .live(items)
-        case .user:
-            let items = uniqueResults(rows, parse: Self.parseUserRow)
-            return .users(items)
-        case .article:
-            let items = uniqueResults(rows, parse: Self.parseArticleRow)
-            return .articles(items)
+        let hasMore = json["data"]["numPages"].int.map { page < $0 }
+            ?? (rows.count >= SearchFilterState.pageSize)
+        let payload: SearchResultPayload = switch category {
+        case .video: .videos(uniqueResults(rows, parse: Self.parseVideoRow))
+        case .bangumi, .mediaFT: .pgc(uniqueResults(rows, parse: Self.parsePGCRow))
+        case .liveRoom: .live(uniqueResults(rows, parse: Self.parseLiveRow))
+        case .user: .users(uniqueResults(rows, parse: Self.parseUserRow))
+        case .article: .articles(uniqueResults(rows, parse: Self.parseArticleRow))
         }
+        return SearchResultPage(payload: payload, nextPage: hasMore && page < Int.max ? page + 1 : nil)
     }
 
     private static func uniqueResults<Result: Identifiable>(

@@ -40,7 +40,10 @@ struct VideoPlayerScreen: View {
 
     @State private var relatedVideos: [Video] = []
     @State private var relatedCursor = 0
-    @State private var relatedIsEnd = false
+    @State private var relatedIsEnd = true
+    private static let relatedBatchSize = 12
+    @State private var relatedVisibleLimit = Self.relatedBatchSize
+    @State private var relatedLoadFailed = false
     @State private var isLoadingRelated = false
 
     @State private var replies: [Reply] = []
@@ -1483,9 +1486,12 @@ struct VideoPlayerScreen: View {
 
                     panelPage(tab: .related, width: containerWidth) {
                         PlayerRelatedPanel(
-                            videos: visibleRelatedVideos,
+                            videos: Array(visibleRelatedVideos.prefix(relatedVisibleLimit)),
                             isLoadingMore: isLoadingRelated,
-                            isEnd: relatedIsEnd,
+                            isEnd: relatedIsEnd && visibleRelatedVideos.count <= relatedVisibleLimit,
+                            loadFailed: relatedLoadFailed,
+                            isActive: selectedPanel == .related,
+                            loadPosition: relatedVisibleLimit + relatedCursor,
                             isLandscape: isLandscape,
                             topContentInset: portraitFloatingTabsHeight,
                             onSelect: { nextVideo in
@@ -1965,7 +1971,10 @@ struct VideoPlayerScreen: View {
         staffFollowState = [:]
         relatedVideos = []
         relatedCursor = 0
-        relatedIsEnd = false
+        relatedVisibleLimit = Self.relatedBatchSize
+        relatedIsEnd = true
+        relatedLoadFailed = false
+        isLoadingRelated = true
         replies = []
         replySort = services?.settings.preferences.defaultReplySort ?? .hot
         controller.isDanmakuEnabled = services?.settings.preferences.danmakuEnabled ?? true
@@ -2064,11 +2073,13 @@ struct VideoPlayerScreen: View {
                 staffFollowState[loadedVideo.owner.mid] = relation.attention
             }
 
-            if let relPage = try? await firstRelated, currentBVID == targetBVID {
-                relatedVideos = relPage.items
-                relatedCursor = relPage.next
-                relatedIsEnd = relPage.isEnd
-            }
+            let relPage = try? await firstRelated
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
+            isLoadingRelated = false
+            relatedVideos = relPage?.items ?? []
+            relatedCursor = relPage?.next ?? 0
+            relatedIsEnd = relPage?.isEnd ?? false
+            relatedLoadFailed = relPage == nil
 
             switch await firstRepliesResult {
             case .success(let repPage):
@@ -2085,7 +2096,8 @@ struct VideoPlayerScreen: View {
             }
             isLoadingReplies = false
         } catch {
-            guard currentBVID == targetBVID else { return }
+            guard !Task.isCancelled, router.current?.id == route.id else { return }
+            isLoadingRelated = false
             isLoadingReplies = false
             loadError = true
         }
@@ -2099,6 +2111,8 @@ struct VideoPlayerScreen: View {
         loadError = false
         relatedVideos = []
         relatedIsEnd = true
+        relatedLoadFailed = false
+        isLoadingRelated = false
         replies = []
         replySort = services?.settings.preferences.defaultReplySort ?? .hot
         controller.isDanmakuEnabled = services?.settings.preferences.danmakuEnabled ?? true
@@ -2276,13 +2290,25 @@ struct VideoPlayerScreen: View {
     }
 
     private func loadMoreRelated() async {
-        guard !isLoadingRelated, !relatedIsEnd, !currentBVID.isEmpty else { return }
+        guard selectedPanel == .related, !isLoadingRelated, let route = router.current else { return }
+        if visibleRelatedVideos.count > relatedVisibleLimit {
+            relatedVisibleLimit += Self.relatedBatchSize
+            return
+        }
+        guard !relatedIsEnd else { return }
         isLoadingRelated = true
-        defer { isLoadingRelated = false }
-        if let page = try? await repository.relatedVideos(bvid: currentBVID, cursor: relatedCursor) {
-            relatedVideos.append(contentsOf: page.items)
+        relatedLoadFailed = false
+        let page = try? await repository.relatedVideos(bvid: route.bvid, cursor: relatedCursor)
+        guard router.current?.id == route.id else { return }
+        isLoadingRelated = false
+        if let page {
+            var knownIDs = Set(relatedVideos.map(\.id))
+            relatedVideos.append(contentsOf: page.items.filter { knownIDs.insert($0.id).inserted })
+            relatedIsEnd = page.isEnd || page.next <= relatedCursor
             relatedCursor = page.next
-            relatedIsEnd = page.isEnd
+            relatedVisibleLimit += Self.relatedBatchSize
+        } else {
+            relatedLoadFailed = true
         }
     }
 

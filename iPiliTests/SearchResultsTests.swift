@@ -28,6 +28,41 @@ struct SearchResultsTests {
         try SearchService.decodeResults(Data(json.utf8), category: category)
     }
 
+    @Test func searchPageUsesServerPageCountForShortPages() throws {
+        let data = Data("""
+            {"code":0,"data":{"numPages":3,"result":[{"mid":101,"uname":"结果"}]}}
+            """.utf8)
+        let second = try SearchService.decodePage(data, category: .user, page: 2)
+        let last = try SearchService.decodePage(data, category: .user, page: 3)
+        #expect(second.nextPage == 3)
+        #expect(last.nextPage == nil)
+    }
+
+    @Test func appendingSearchPagesPreservesOrderAndDeduplicates() throws {
+        let first = try decode("""
+            {"code":0,"data":{"result":[{"mid":101,"uname":"原始结果"}]}}
+            """, .user)
+        let next = try decode("""
+            {"code":0,"data":{"result":[{"mid":101,"uname":"重复"},{"mid":202,"uname":"下一页"}]}}
+            """, .user)
+        guard case .users(let users) = first.appending(next) else {
+            Issue.record("期望用户列表")
+            return
+        }
+        #expect(users.map(\.mid) == [101, 202])
+        #expect(users.first?.uname == "原始结果")
+    }
+
+    @Test func clipboardBVIDAcceptsAdjacentChineseButRejectsLongerIdentifiers() {
+        #expect(BilibiliLinkParser.parse("视频BV1sz4y1Q7p9可以看") == .bvid("BV1sz4y1Q7p9"))
+        #expect(BilibiliLinkParser.parse("BV1sz4y1Q7p9x") == .none)
+    }
+
+    @Test func directSearchLookupRequiresAStandaloneVideoID() {
+        #expect(BilibiliLinkParser.standaloneBVID(in: " bv1sz4y1Q7p9 ") == "BV1sz4y1Q7p9")
+        #expect(BilibiliLinkParser.standaloneBVID(in: "视频BV1sz4y1Q7p9") == nil)
+    }
+
     // MARK: - 用户
 
     @Test func userResultsParseFieldsStripHTMLAndDedupe() throws {
