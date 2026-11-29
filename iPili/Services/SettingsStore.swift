@@ -649,6 +649,7 @@ final class SettingsStore {
 
     private let defaults: UserDefaults?
     private static let key = "iPili.contentSettings.v1"
+    private static let sponsorDefaultMigratedKey = "iPili.contentSettings.sponsorDefaultMigrated.v1"
 
     private struct Stored: Codable {
         let blockedNames: [BlockedNameRule]
@@ -663,9 +664,21 @@ final class SettingsStore {
             try? JSONDecoder().decode(Stored.self, from: $0)
         }
         blockedNames = saved?.blockedNames ?? []
-        preferences = saved?.preferences ?? ContentPreferences()
+        var loadedPreferences = saved?.preferences ?? ContentPreferences()
+        var needsSave = false
+        if let defaults, !defaults.bool(forKey: Self.sponsorDefaultMigratedKey) {
+            defaults.set(true, forKey: Self.sponsorDefaultMigratedKey)
+            if saved != nil && !loadedPreferences.enableSponsorBlock {
+                loadedPreferences.enableSponsorBlock = true
+                needsSave = true
+            }
+        }
+        preferences = loadedPreferences
         ruleFolders = saved?.ruleFolders ?? []
         ruleItems = saved?.ruleItems ?? []
+        if needsSave {
+            save()
+        }
     }
 
     func setPreferences(_ value: ContentPreferences) {

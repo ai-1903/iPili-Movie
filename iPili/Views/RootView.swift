@@ -16,9 +16,11 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(CommentWindowCoordinator.self) private var commentWindowCoordinator: CommentWindowCoordinator?
     @Environment(AppUpdateCoordinator.self) private var updateCoordinator: AppUpdateCoordinator?
 
     @AppStorage("ipili.tabView.customization.v8") private var tabCustomization = TabViewCustomization()
@@ -101,8 +103,16 @@ struct RootView: View {
         }
         .environment(pipManager)
         .onAppear {
+            commentWindowCoordinator?.registerMainWindow()
             pipManager.router = playerRouter
             pipManager.autoPiPOnBackground = services.settings.preferences.autoPiPOnBackground
+        }
+        .onDisappear {
+            commentWindowCoordinator?.unregisterMainWindow()
+            if VideoCommentsWindow.platformBehavior == .followActivePlayer,
+               (commentWindowCoordinator?.activeMainWindowCount ?? 0) == 0 {
+                dismissWindow(id: VideoCommentsWindow.sceneID, value: VideoCommentsWindow.sharedIPadSceneValue)
+            }
         }
         .onChange(of: services.settings.preferences.autoPiPOnBackground) { _, enabled in
             pipManager.autoPiPOnBackground = enabled

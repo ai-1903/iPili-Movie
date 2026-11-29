@@ -64,6 +64,8 @@ struct CommentWindowRelationSync: Equatable {
 final class CommentWindowCoordinator {
     /// 主播放器当前活跃视频的实时上下文（供 iPadOS 独立评论窗口原地跟随刷新）。
     var activeContext: ActivePlayerCommentContext?
+    /// 当前存活的主窗口数量（仅 iPadOS 用于在主窗口全部关闭时自动退出孤立的评论窗口）。
+    var activeMainWindowCount = 0
     /// iPadOS 独立评论窗口当前是否处于打开状态。
     var isFollowWindowOpen = false
     /// 评论窗口发起的「在主播放器中打开视频」请求。
@@ -75,6 +77,17 @@ final class CommentWindowCoordinator {
 
     var currentPlaybackTime: Double {
         currentTimeProvider?() ?? 0
+    }
+
+    func registerMainWindow() {
+        activeMainWindowCount += 1
+    }
+
+    func unregisterMainWindow() {
+        activeMainWindowCount = max(0, activeMainWindowCount - 1)
+        if activeMainWindowCount == 0 {
+            clearActivePlayer()
+        }
     }
 
     func updateActivePlayer(
