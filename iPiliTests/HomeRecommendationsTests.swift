@@ -44,4 +44,60 @@ struct HomeRecommendationsTests {
         #expect(video.stat.view == 12_000)
         #expect(video.stat.danmaku == 55)
     }
+
+    @Test func facesFillOnlyMissingOwnersAndKeepExisting() {
+        func make(mid: Int, face: String?, title: String) -> Video {
+            Video(
+                bvid: "BV1\(title)", aid: mid, cid: 1, pic: nil, title: title, pubdate: 0, desc: "",
+                duration: 60,
+                owner: Owner(mid: mid, name: "UP\(mid)", face: face),
+                stat: VideoStat(view: 0, danmaku: 0, reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
+                dimension: Dimension(width: 1920, height: 1080)
+            )
+        }
+
+        let missing = make(mid: 42, face: nil, title: "A")
+        let existing = make(mid: 43, face: "https://i0.hdslb.com/bfs/face/keep.jpg", title: "B")
+        let unknownUP = make(mid: 0, face: nil, title: "C")
+
+        let filled = BilibiliVideoRepository.applyingFaces(
+            [42: "https://i0.hdslb.com/bfs/face/new.jpg", 0: "https://i0.hdslb.com/bfs/face/ignored.jpg"],
+            to: [missing, existing, unknownUP]
+        )
+
+        #expect(filled.count == 3)
+        #expect(filled[0].owner.face == "https://i0.hdslb.com/bfs/face/new.jpg")
+        #expect(filled[1].owner.face == "https://i0.hdslb.com/bfs/face/keep.jpg")
+        #expect(filled[2].owner.face == nil)
+        #expect(BilibiliVideoRepository.applyingFaces([:], to: [missing]).first?.owner.face == nil)
+    }
+
+    @Test func avatarCacheExpiresEntries() async {
+        let cache = UPFaceCache(ttl: 60, capacity: 8)
+        let start = Date(timeIntervalSince1970: 3_000_000)
+        await cache.store("A", for: 1, now: start)
+
+        let fresh = await cache.face(for: 1, now: start.addingTimeInterval(59))
+        #expect(fresh == "A")
+
+        let stale = await cache.face(for: 1, now: start.addingTimeInterval(61))
+        #expect(stale == nil)
+        let remaining = await cache.count
+        #expect(remaining == 0)
+    }
+
+    @Test func avatarCacheEvictsOldestBeyondCapacity() async {
+        let cache = UPFaceCache(ttl: 600, capacity: 2)
+        let now = Date(timeIntervalSince1970: 4_000_000)
+        await cache.store("A", for: 1, now: now)
+        await cache.store("B", for: 2, now: now)
+        await cache.store("C", for: 3, now: now)
+
+        let count = await cache.count
+        #expect(count == 2)
+        let evicted = await cache.face(for: 1, now: now)
+        #expect(evicted == nil)
+        let kept = await cache.face(for: 3, now: now)
+        #expect(kept == "C")
+    }
 }

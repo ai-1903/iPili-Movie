@@ -22,6 +22,74 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
         self.settings = settings
     }
 
+    // MARK: - UP 头像补全
+
+    /// App / 桌面端推荐条目不自带头像字段（App feed 的 `args` 只有 `up_id` / `up_name`），
+    /// 这里用公开的 card 接口按 mid 补全，避免首页卡片只剩灰色占位。
+    private func hydratedFaces(_ videos: [Video], source: RcmdSourceOption) async -> [Video] {
+        guard source != .web else { return videos }
+        let missing = Set(videos.compactMap { video -> Int? in
+            guard (video.owner.face ?? "").isEmpty, video.owner.mid > 0 else { return nil }
+            return video.owner.mid
+        })
+        guard !missing.isEmpty else { return videos }
+
+        let cache = UPFaceCache.shared
+        var faces: [Int: String] = [:]
+        var pending: [Int] = []
+        for mid in missing.sorted() {
+            if let cached = await cache.face(for: mid) { faces[mid] = cached } else { pending.append(mid) }
+        }
+
+        if !pending.isEmpty {
+            let fetched = await withTaskGroup(of: (Int, String?).self, returning: [Int: String].self) { group in
+                for mid in pending {
+                    group.addTask { (mid, await Self.fetchUPFace(mid: mid, client: client)) }
+                }
+                var found: [Int: String] = [:]
+                for await (mid, face) in group {
+                    if let face { found[mid] = face }
+                }
+                return found
+            }
+            for (mid, face) in fetched {
+                faces[mid] = face
+                await cache.store(face, for: mid)
+            }
+        }
+
+        return Self.applyingFaces(faces, to: videos)
+    }
+
+    /// 仅替换缺少头像的条目；已有头像或 UP 未知（mid == 0）的条目保持原样。
+    static func applyingFaces(_ faces: [Int: String], to videos: [Video]) -> [Video] {
+        guard !faces.isEmpty else { return videos }
+        return videos.map { video in
+            guard (video.owner.face ?? "").isEmpty, video.owner.mid > 0,
+                  let face = faces[video.owner.mid] else { return video }
+            return video.replacingOwnerFace(face)
+        }
+    }
+
+    /// 单个 UP 头像查询；2 秒内没有结果就放弃，避免拖慢首页首屏。
+    private static func fetchUPFace(mid: Int, client: BilibiliAPIClient) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            group.addTask {
+                guard let data: BiliJSON = try? await client.getData(
+                    path: "/x/web-interface/card", params: ["mid": String(mid)]
+                ) else { return nil }
+                return data["card"]["face"].mediaURL?.absoluteString
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return nil
+            }
+            let result = await group.next() ?? nil
+            group.cancelAll()
+            return result
+        }
+    }
+
     private func visible(_ videos: [Video]) async -> [Video] {
         guard let library else { return videos }
         let ids = await library.filterIDs()
@@ -68,7 +136,8 @@ nonisolated struct BilibiliVideoRepository: VideoRepository {
 
         try await checkRecommendationContext(source: context.source, generation: context.generation)
         if !videos.isEmpty {
-            let result = await visible(videos)
+            var result = await visible(videos)
+            result = await hydratedFaces(result, source: request.source)
             try await checkRecommendationContext(source: context.source, generation: context.generation)
             return result
         }
@@ -1398,4 +1467,75 @@ private nonisolated struct ReplyContentDTO: Decodable, Sendable {
 
 private nonisolated struct ReplyControlDTO: Decodable, Sendable {
     let location: String?
+}
+
+/// UP 头像（`/x/web-interface/card`）进程内缓存，翻页时避免重复请求。
+/// 头像可能更换，因此条目带 TTL；同时按容量上限淘汰最旧条目，避免长期占用内存。
+actor UPFaceCache {
+    static let shared = UPFaceCache()
+
+    private struct Entry {
+        let face: String
+        let storedAt: Date
+    }
+
+    private let ttl: TimeInterval
+    private let capacity: Int
+    private var entries: [Int: Entry] = [:]
+    private var insertionOrder: [Int] = []
+
+    init(ttl: TimeInterval = 30 * 60, capacity: Int = 256) {
+        self.ttl = max(1, ttl)
+        self.capacity = max(1, capacity)
+    }
+
+    var count: Int { entries.count }
+
+    func face(for mid: Int, now: Date = Date()) -> String? {
+        guard let entry = entries[mid] else { return nil }
+        guard now.timeIntervalSince(entry.storedAt) < ttl else {
+            remove(mid)
+            return nil
+        }
+        return entry.face
+    }
+
+    func store(_ face: String, for mid: Int, now: Date = Date()) {
+        if entries[mid] == nil { insertionOrder.append(mid) }
+        entries[mid] = Entry(face: face, storedAt: now)
+        pruneExpired(now: now)
+        while entries.count > capacity, let oldest = insertionOrder.first {
+            remove(oldest)
+        }
+    }
+
+    private func remove(_ mid: Int) {
+        entries[mid] = nil
+        if let index = insertionOrder.firstIndex(of: mid) {
+            insertionOrder.remove(at: index)
+        }
+    }
+
+    private func pruneExpired(now: Date) {
+        guard !entries.isEmpty else { return }
+        let expired = entries.filter { now.timeIntervalSince($0.value.storedAt) >= ttl }.map(\.key)
+        for mid in expired { remove(mid) }
+    }
+}
+
+private extension Video {
+    func replacingOwnerFace(_ face: String) -> Video {
+        var copy = Video(
+            bvid: bvid, aid: aid, cid: cid, pic: pic, title: title, pubdate: pubdate,
+            desc: desc, duration: duration,
+            owner: Owner(mid: owner.mid, name: owner.name, face: face),
+            stat: stat, dimension: dimension
+        )
+        copy.pages = pages
+        copy.ugcSeasonTitle = ugcSeasonTitle
+        copy.ugcSeasonEpisodes = ugcSeasonEpisodes
+        copy.ugcSeasonSections = ugcSeasonSections
+        copy.staff = staff
+        return copy
+    }
 }
