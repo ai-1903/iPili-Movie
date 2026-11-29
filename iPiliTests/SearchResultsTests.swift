@@ -329,4 +329,22 @@ struct SearchResultsTests {
             #expect(count > 0, "\(category.rawValue) 分类的联网搜索结果为空")
         }
     }
+
+    @Test func accountSearchNodeDecodesPaginationLikeEnvelope() throws {
+        let node = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"result":[],"numPages":3,"numResults":42}"#.utf8))
+
+        let first = try SearchService.decodePage(node: node, category: .video, page: 1)
+        #expect(first.payload.isEmpty)
+        #expect(first.nextPage == 2)
+
+        let last = try SearchService.decodePage(node: node, category: .video, page: 3)
+        #expect(last.nextPage == nil)
+    }
+
+    @Test func accountSearchNodeRejectsRiskControlVoucher() throws {
+        let node = try JSONDecoder().decode(BiliJSON.self, from: Data(#"{"v_voucher":"voucher"}"#.utf8))
+        #expect(throws: ServiceError.self) {
+            try SearchService.decodePage(node: node, category: .video, page: 1)
+        }
+    }
 }
