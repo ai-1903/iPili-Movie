@@ -40,6 +40,105 @@ final class PlayerController: NSObject {
     var isLoadingSubtitle = false
     var playInfo: PlayInfo?
 
+    private(set) var sponsorSegments: [SponsorSegment] = []
+    private(set) var offeredSponsorSegment: SponsorSegment?
+    private(set) var sponsorSkipNotice: SponsorSkipNotice?
+    @ObservationIgnored private var communitySegments: [SponsorSegment] = []
+    @ObservationIgnored private var skippedSponsorIDs: Set<String> = []
+    @ObservationIgnored private var sponsorSettings = SponsorPlaybackSettings(ContentPreferences())
+    @ObservationIgnored private var sponsorRequest: Task<Void, Never>?
+    @ObservationIgnored private var sponsorRevision = UUID()
+
+    struct SponsorSkipNotice: Equatable {
+        let id = UUID()
+        let title: String
+    }
+
+    func configureSponsorPlayback(_ settings: SponsorPlaybackSettings) {
+        let previous = sponsorSettings
+        sponsorSettings = settings
+        if previous.enabled != settings.enabled || previous.server != settings.server {
+            communitySegments = []
+            skippedSponsorIDs = []
+            refreshSponsorSegments()
+        }
+        updateSponsorMarkers()
+    }
+
+    func refreshSponsorSegments() {
+        sponsorRequest?.cancel()
+        let revision = UUID()
+        sponsorRevision = revision
+        guard sponsorSettings.enabled, let bvid = activeBVID, bvid.hasPrefix("BV"), activeCID > 0 else { return }
+        let cid = activeCID
+        let client = SponsorBlockClient(server: sponsorSettings.server)
+        sponsorRequest = Task { [weak self] in
+            guard let segments = try? await client.segments(bvid: bvid, cid: cid),
+                  !Task.isCancelled, let self, self.sponsorRevision == revision else { return }
+            self.communitySegments = segments
+            self.updateSponsorMarkers()
+        }
+    }
+
+    private func resetSponsorSegments() {
+        sponsorRequest?.cancel()
+        sponsorRevision = UUID()
+        communitySegments = []
+        sponsorSegments = []
+        skippedSponsorIDs = []
+        offeredSponsorSegment = nil
+        sponsorSkipNotice = nil
+    }
+
+    private func updateSponsorMarkers() {
+        let segments = activeBVID == nil ? [] : communitySegments + (playInfo?.chapterSkips ?? [])
+        let markers = segments.filter { sponsorSettings.mode(for: $0) != .off }.sorted { $0.start < $1.start }
+        if sponsorSegments != markers { sponsorSegments = markers }
+        if let offeredSponsorSegment,
+           !markers.contains(offeredSponsorSegment) || sponsorSettings.mode(for: offeredSponsorSegment) != .manual {
+            self.offeredSponsorSegment = nil
+        }
+    }
+
+    private func evaluateSponsorSegments(at time: Double) {
+        guard pendingSourceRequest == nil, !isSeeking, pendingSeekTime == nil,
+              player.timeControlStatus == .playing else { return }
+        var offered: SponsorSegment?
+        for segment in sponsorSegments {
+            if segment.start > time { break }
+            guard segment.contains(time), duration <= 0 || time < duration else { continue }
+            let mode = sponsorSettings.mode(for: segment)
+            if mode == .always || (mode == .once && !skippedSponsorIDs.contains(segment.id)) {
+                jumpSponsorSegment(segment)
+                return
+            }
+            if offered == nil && mode == .manual { offered = segment }
+        }
+        if offeredSponsorSegment != offered { offeredSponsorSegment = offered }
+    }
+
+    func jumpSponsorSegment(_ segment: SponsorSegment) {
+        guard sponsorSegments.contains(segment), pendingSourceRequest == nil, !isSeeking,
+              player.currentItem != nil, segment.action != "full" else { return }
+        if offeredSponsorSegment != nil { offeredSponsorSegment = nil }
+        let position = segment.action == "poi" ? segment.start : segment.end
+        let target = duration > 0 ? min(position, duration) : position
+        if segment.action == "skip" {
+            if sponsorSettings.mode(for: segment) == .once {
+                skippedSponsorIDs.insert(segment.id)
+            }
+            let client = SponsorBlockClient(server: sponsorSettings.server)
+            let shouldTrack = segment.isCommunity && sponsorSettings.trackSkips
+            currentTime = target
+            performSeek(to: target) { controller in
+                controller.sponsorSkipNotice = SponsorSkipNotice(title: segment.category.title)
+                if shouldTrack { Task { await client.track(id: segment.id) } }
+            }
+        } else {
+            seek(to: target)
+        }
+    }
+
     /// 每次手动 seek、从头播放或切换视频时自增，用于通知弹幕引擎立即重同步。
     var seekGeneration: Int = 0
 
@@ -132,12 +231,16 @@ final class PlayerController: NSObject {
         let key = "\(bvid)#\(cid)"
         guard loadedKey != key || isUnavailable || seconds != nil || !isPlaying else { return }
         playbackToken = UUID()
+        let sourceChanged = activeBVID != bvid || activeCID != cid
+        if sourceChanged { resetSponsorSegments() }
         loadedKey = key
         loadedBVID = bvid
         loadedCID = cid
         activeBVID = bvid
         activeCID = cid
         playInfo = info
+        updateSponsorMarkers()
+        if sourceChanged { refreshSponsorSegments() }
         selectedQuality = info.quality
         selectedSubtitleID = nil
         self.unavailableReason = unavailableReason
@@ -199,8 +302,12 @@ final class PlayerController: NSObject {
             if !previousSubtitles.isEmpty {
                 newInfo.subtitles = previousSubtitles
             }
+            if newInfo.chapterSkips.isEmpty {
+                newInfo.chapterSkips = playInfo?.chapterSkips ?? []
+            }
             playbackToken = UUID()
             playInfo = newInfo
+            updateSponsorMarkers()
             selectedQuality = newInfo.quality
             pendingSeekTime = resumeTime > 0.5 ? resumeTime : nil
             shouldResumeAfterLoad = resumePlaying
@@ -426,6 +533,7 @@ final class PlayerController: NSObject {
     }
 
     private func markUnavailable() {
+        resetSponsorSegments()
         startupWatchdogTask?.cancel()
         startupWatchdogTask = nil
         activeDashLoader?.invalidate()
@@ -471,6 +579,7 @@ final class PlayerController: NSObject {
 
     func beginSourceChange(_ request: UUID) {
         pendingSourceRequest = request
+        offeredSponsorSegment = nil
         onLiveTextStateChanged?()
     }
 
@@ -497,6 +606,7 @@ final class PlayerController: NSObject {
 
     func seek(to seconds: Double) {
         currentTime = seconds
+        offeredSponsorSegment = nil
         performSeek(to: seconds)
     }
 
@@ -578,6 +688,7 @@ final class PlayerController: NSObject {
 
     /// 彻底停止当前音视频并释放 AVPlayerItem，防止旧视频缓冲/回调在后台残留出声。
     func stopAndUnload() {
+        resetSponsorSegments()
         playbackToken = UUID()
         startupWatchdogTask?.cancel()
         startupWatchdogTask = nil
@@ -627,6 +738,7 @@ final class PlayerController: NSObject {
                 if sec.isFinite {
                     self.currentTime = max(0, sec)
                     self.historyRecorder.observe(position: sec, playing: self.player.timeControlStatus == .playing)
+                    if !self.sponsorSegments.isEmpty { self.evaluateSponsorSegments(at: sec) }
                 }
                 if let itemDur = self.player.currentItem?.duration.seconds, itemDur.isFinite, itemDur > 0 {
                     self.duration = itemDur

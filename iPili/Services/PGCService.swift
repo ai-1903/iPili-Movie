@@ -398,7 +398,24 @@ nonisolated struct PGCService: PGCAPI {
         let generation = await api.account.generation
         var lastError: Error = ServiceError.unavailable
 
-        // 0. 优先尝试 DASH（fnval=4048）获取 1080P/1080P+/4K
+        let ogvPlaybackParameters = [
+            "biz_type": "ogv",
+            "scene": "normal",
+            "from_client": "BROWSER",
+            "drm_tech_type": "0",
+            "app_id": "100",
+        ]
+
+        // OGV 的 DASH 播放响应同时包含番剧片头片尾的时间点。
+        do {
+            let query = dashQuery.merging(ogvPlaybackParameters) { current, _ in current }
+            let result = try await publicRead("/ogv/player/playview", query, signed: true, generation: generation)
+            return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
+        } catch is CancellationError { throw CancellationError() }
+        catch ServiceError.sessionExpired { throw ServiceError.sessionExpired }
+        catch { lastError = error }
+
+        // 0. 尝试旧版 DASH 接口获取 1080P/1080P+/4K
         do {
             let result = try await publicRead("/pgc/player/web/v2/playurl", dashQuery, signed: true, generation: generation)
             return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
@@ -425,13 +442,7 @@ nonisolated struct PGCService: PGCAPI {
         catch { lastError = error }
 
         // 3. 尝试 /ogv/player/playview（PiliPlus 同款 OGV 主接口）
-        let ogvQuery = baseQuery.merging([
-            "biz_type": "ogv",
-            "scene": "normal",
-            "from_client": "BROWSER",
-            "drm_tech_type": "0",
-            "app_id": "100",
-        ]) { current, _ in current }
+        let ogvQuery = baseQuery.merging(ogvPlaybackParameters) { current, _ in current }
         do {
             let result = try await publicRead("/ogv/player/playview", ogvQuery, signed: true, generation: generation)
             return try Self.decodePlayInfo(result, cid: episode.cid, quality: quality)
@@ -465,6 +476,18 @@ nonisolated struct PGCService: PGCAPI {
 
     static func decodePlayInfo(_ result: BiliJSON, cid: Int, quality: Int?) throws -> PlayInfo {
         let playURL = result["video_info"].object == nil ? result : result["video_info"]
+        let clips = playURL["clip_info_list"].items ?? result["clip_info_list"].items ?? []
+        let chapterSkips = clips.enumerated().compactMap { index, clip -> SponsorSegment? in
+            let category: SponsorCategory
+            switch clip["clipType"].text {
+            case "CLIP_TYPE_OP": category = .intro
+            case "CLIP_TYPE_ED": category = .outro
+            default: return nil
+            }
+            guard let start = clip["start"].double, let end = clip["end"].double,
+                  start.isFinite, end.isFinite, start >= 0, end > start else { return nil }
+            return SponsorSegment(id: "pgc-\(index)", category: category, start: start, end: end, isCommunity: false)
+        }
         let acceptQuality = (playURL["accept_quality"].items ?? []).compactMap(\.int)
         let acceptDesc = (playURL["accept_description"].items ?? []).map { $0.text ?? "" }
 
@@ -481,7 +504,8 @@ nonisolated struct PGCService: PGCAPI {
                 acceptQuality: acceptQuality,
                 acceptDesc: acceptDesc,
                 subtitles: [],
-                dash: picked.source
+                dash: picked.source,
+                chapterSkips: chapterSkips
             )
         }
 
@@ -496,7 +520,8 @@ nonisolated struct PGCService: PGCAPI {
                 quality: playURL["quality"].int ?? quality ?? 64,
                 acceptQuality: acceptQuality,
                 acceptDesc: acceptDesc,
-                subtitles: []
+                subtitles: [],
+                chapterSkips: chapterSkips
             )
         }
 
@@ -516,7 +541,8 @@ nonisolated struct PGCService: PGCAPI {
                     quality: chosen["quality"].int ?? playURL["quality"].int ?? quality ?? 64,
                     acceptQuality: acceptQuality,
                     acceptDesc: acceptDesc,
-                    subtitles: []
+                    subtitles: [],
+                    chapterSkips: chapterSkips
                 )
             }
         }

@@ -197,6 +197,7 @@ nonisolated struct PlayInfo: Sendable {
     let acceptDesc: [String]
     var subtitles: [Subtitle]
     var dash: DashPlaybackSource? = nil
+    var chapterSkips: [SponsorSegment] = []
 
     var candidateURLs: [URL] {
         var result: [URL] = []

@@ -389,6 +389,10 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
     var rememberPlaybackPosition: Bool = true
     var autoPlayNextEpisode: Bool = true
     var enableSponsorBlock: Bool = false
+    var sponsorBlockServer = SponsorBlockClient.defaultServer
+    var sponsorSkipModes: [String: SponsorSkipMode] = [:]
+    var sponsorTrackSkips = false
+    var sponsorUserID: String? = nil
     var pgcSkipType: PGCSkipBehaviorOption = .manual
     var skipIntroOutroSeconds: Int = 0
     var enableAudioOnlyMode: Bool = false
@@ -576,6 +580,10 @@ nonisolated struct ContentPreferences: Codable, Equatable, Sendable {
         rememberPlaybackPosition = dec(.rememberPlaybackPosition, d.rememberPlaybackPosition)
         autoPlayNextEpisode = dec(.autoPlayNextEpisode, d.autoPlayNextEpisode)
         enableSponsorBlock = dec(.enableSponsorBlock, d.enableSponsorBlock)
+        sponsorBlockServer = dec(.sponsorBlockServer, d.sponsorBlockServer)
+        sponsorSkipModes = dec(.sponsorSkipModes, d.sponsorSkipModes)
+        sponsorTrackSkips = dec(.sponsorTrackSkips, d.sponsorTrackSkips)
+        sponsorUserID = dec(.sponsorUserID, d.sponsorUserID)
         pgcSkipType = dec(.pgcSkipType, d.pgcSkipType)
         skipIntroOutroSeconds = dec(.skipIntroOutroSeconds, d.skipIntroOutroSeconds)
         enableAudioOnlyMode = dec(.enableAudioOnlyMode, d.enableAudioOnlyMode)
@@ -630,6 +638,13 @@ final class SettingsStore {
                 save()
             }
         }
+    }
+
+    func sponsorUserID() -> String {
+        if let id = preferences.sponsorUserID { return id }
+        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        preferences.sponsorUserID = id
+        return id
     }
 
     private let defaults: UserDefaults?
