@@ -44,6 +44,8 @@ struct iPiliApp: App {
             repository = BilibiliVideoRepository(
                 accountAPI: api, library: services.blocking as? LibraryService, settings: services.settings
             )
+            // 搜索优先走账号 Cookie（排序与站内一致），未登录时 SearchService 自动回退游客态。
+            Task { await SearchService.shared.setAccount(api) }
         }
     }
 

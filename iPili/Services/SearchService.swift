@@ -309,10 +309,17 @@ actor SearchService {
 
     private let session: URLSession
     private let apiClient: BilibiliAPIClient
+    /// 登录态账号接口；搜索排序与账号个性化相关，登录后优先用它发起搜索。
+    private var accountAPI: SignedInAPI?
 
     init(session: URLSession = .shared, apiClient: BilibiliAPIClient = .shared) {
         self.session = session
         self.apiClient = apiClient
+    }
+
+    /// 登录 / 退出后更新账号接口；传 nil 表示回到游客态搜索。
+    func setAccount(_ api: SignedInAPI?) {
+        accountAPI = api
     }
 
     /// 搜索热词（橙色火焰图标）。
@@ -424,8 +431,21 @@ actor SearchService {
     }
 
     private func fetchResults(category: SearchCategory, parameters: [String: String], page: Int, signed: Bool) async throws -> SearchResultPage {
+        let path = signed ? "/x/web-interface/wbi/search/type" : "/x/web-interface/search/type"
+        if let accountAPI {
+            do {
+                // 参考 PiliPlus：搜索接口挂在登录账号下（其源码注释为「不同账号搜索结果可能不一样」），
+                // 用账号 Cookie 请求才能拿到与站内一致的个性化排序。
+                let node = try await accountAPI.request(path, query: parameters, signed: signed)
+                return try Self.decodePage(node: node, category: category, page: page)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // 账号态失败（风控 / 登录失效 / 接口异常）时回退游客态，避免搜索直接不可用。
+            }
+        }
         let data = try await apiClient.getRawData(
-            path: signed ? "/x/web-interface/wbi/search/type" : "/x/web-interface/search/type",
+            path: path,
             params: parameters,
             signWBI: signed,
             includeCookie: true
@@ -443,10 +463,14 @@ actor SearchService {
         guard code == 0 else {
             throw ServiceError.rejected(code: code, message: json["message"].text ?? "搜索失败")
         }
+        return try decodePage(node: json["data"], category: category, page: page)
+    }
 
-        let resultNode = json["data"]["result"]
+    /// 解码搜索接口的 `data` 节点（账号态请求已由 `SignedInAPI` 解出该节点）。
+    static func decodePage(node: BiliJSON, category: SearchCategory, page: Int) throws -> SearchResultPage {
+        let resultNode = node["result"]
         if resultNode.items == nil, resultNode[category.rawValue].items == nil,
-           let voucher = json["data"]["v_voucher"].text, !voucher.isEmpty {
+           let voucher = node["v_voucher"].text, !voucher.isEmpty {
             throw ServiceError.unavailable
         }
         let rows: [BiliJSON]
@@ -457,7 +481,7 @@ actor SearchService {
         } else {
             rows = []
         }
-        let hasMore = json["data"]["numPages"].int.map { page < $0 }
+        let hasMore = node["numPages"].int.map { page < $0 }
             ?? (rows.count >= SearchFilterState.pageSize)
         let payload: SearchResultPayload = switch category {
         case .video: .videos(uniqueResults(rows, parse: Self.parseVideoRow))
