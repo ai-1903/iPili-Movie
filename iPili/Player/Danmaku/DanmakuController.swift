@@ -61,6 +61,11 @@ final class DanmakuController {
     @ObservationIgnored private var lastEmittedBucket: Int = -1
     @ObservationIgnored private var lastCanvasSize: CGSize = .zero
     @ObservationIgnored private var pendingRebuildTime: Double?
+    @ObservationIgnored private let textWidths: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 4_096
+        return cache
+    }()
 
     /// 记录各滚动轨道最后一条弹幕的调度信息（用于防重叠碰撞检测）
     @ObservationIgnored private var segmentRetryAfter: [Int: Date] = [:]
@@ -256,7 +261,7 @@ final class DanmakuController {
         guard !shouldFilter(item) else { return }
         let preferredSize = CGFloat(isFullscreen ? preferences.danmakuFullscreenFontSize : preferences.danmakuFontSize)
         let fontSize = max(12, preferredSize)
-        let textWidth = Self.measureWidth(item.content, fontSize: fontSize)
+        let textWidth = measuredWidth(item.content, fontSize: fontSize)
 
         switch item.mode {
         case .scroll, .reverse:
@@ -428,13 +433,19 @@ final class DanmakuController {
         }
     }
 
-    private static func measureWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
+    private func measuredWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
+        let key = "\(fontSize):\(text)" as NSString
+        if let width = textWidths.object(forKey: key) {
+            return CGFloat(width.doubleValue)
+        }
         #if canImport(UIKit)
         let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
         #elseif canImport(AppKit)
         let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
         #endif
         let size = (text as NSString).size(withAttributes: [.font: font])
-        return ceil(size.width) + 8
+        let width = ceil(size.width) + 8
+        textWidths.setObject(NSNumber(value: Double(width)), forKey: key)
+        return width
     }
 }
