@@ -132,6 +132,18 @@ final class PlaybackQueue {
     var items: [PlaybackQueueItem] = []
     var currentIndex: Int = 0
 
+    /// 预热 @Observable 属性的 KeyPath 元数据。
+    ///
+    /// `items`/`currentIndex` 的 getter 首次执行时，Swift 运行时需要反解 KeyPath 类族的
+    /// 泛型元数据（demangler 递归）。若首次访问恰好发生在播放器首次呈现的深层视图构建栈中
+    /// （`moreMenuButton` 的 Menu 内容读取 `router.queue.isEmpty`），会撞到 1MB 主线程栈的
+    /// 保护页导致 SIGSEGV。把这次一次性元数据初始化提前到 PlayerRouter 创建时（栈很浅）。
+    init() {
+        _ = isEmpty
+        _ = count
+        _ = currentIndex
+    }
+
     var isEmpty: Bool { items.isEmpty }
     var count: Int { items.count }
 

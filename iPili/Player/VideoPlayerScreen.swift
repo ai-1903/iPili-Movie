@@ -1056,7 +1056,7 @@ struct VideoPlayerScreen: View {
     // MARK: - 底部控制栏（未展开面板时）
 
     private func bottomControls(isLandscape: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(video?.owner.name ?? "")
@@ -1149,85 +1149,23 @@ struct VideoPlayerScreen: View {
     private func moreMenuButton(asIconOnly: Bool, isLandscape: Bool) -> some View {
         let playOrder = services?.settings.preferences.playOrder ?? .sequential
         Menu {
-            if !router.queue.isEmpty {
-                Button {
-                    showQueueSheet = true
-                } label: {
-                    Label(
-                        "播放队列（\(min(router.queue.currentIndex + 1, router.queue.count))/\(router.queue.count)）",
-                        systemImage: "list.bullet.rectangle"
-                    )
-                }
-                if router.queue.canStepPrevious(for: playOrder) {
-                    Button {
-                        if let prev = router.playPreviousInQueue(mode: playOrder) {
-                            showToast("已切换：\(prev.title)")
-                        }
-                    } label: {
-                        Label("上一条", systemImage: "backward.end")
-                    }
-                }
-                if router.queue.canStepNext(for: playOrder) {
-                    Button {
-                        if let next = router.playNextInQueue(mode: playOrder) {
-                            showToast("已切换：\(next.title)")
-                        }
-                    } label: {
-                        Label("下一条", systemImage: "forward.end")
-                    }
-                }
-                Divider()
-            }
-
-            // 横屏视频在竖屏状态下，右下角省略号菜单提供「全屏」按钮强制横屏观看
-            if !isLandscape && !isVerticalVideo {
-                Button {
-                    OrientationManager.requestLandscape()
-                } label: {
-                    Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
-                }
-                Divider()
-            }
-
-            PlayerQualityMenu(controller: controller, style: .menuRow)
-            PlayerSpeedMenu(controller: controller, style: .menuRow)
-            PlayerSubtitleMenu(controller: controller, style: .menuRow)
-
-            if let video, router.current?.localFileURL == nil {
-                Divider()
-                Button {
-                    triggerDownload()
-                } label: {
-                    Label("离线下载", systemImage: "arrow.down.circle")
-                }
-                if let pic = video.pic, !pic.isEmpty {
-                    Button {
-                        Task { await saveCover(urlString: pic, title: video.title) }
-                    } label: {
-                        Label("保存封面", systemImage: "photo.badge.arrow.down")
-                    }
-                }
-            }
-
-            Divider()
-
-            Button {
-                activeSettingsTab = .danmaku
-            } label: {
-                Label("弹幕设置", systemImage: "captions.bubble")
-            }
-
-            Button {
-                activeSettingsTab = .playback
-            } label: {
-                Label("播放设置", systemImage: "slider.horizontal.3")
-            }
-
-            Button {
-                activeSettingsTab = .sponsorSegment
-            } label: {
-                Label("提交片段", systemImage: "scissors")
-            }
+            PlayerMoreMenuContent(
+                router: router,
+                controller: controller,
+                video: video,
+                playOrder: playOrder,
+                isLandscape: isLandscape,
+                isVerticalVideo: isVerticalVideo,
+                onShowQueue: { showQueueSheet = true },
+                onToast: { showToast($0) },
+                onRequestLandscape: { OrientationManager.requestLandscape() },
+                onDownload: { triggerDownload() },
+                onSaveCover: {
+                    guard let video else { return }
+                    Task { await saveCover(urlString: video.pic, title: video.title) }
+                },
+                onSelectSettings: { activeSettingsTab = $0 }
+            )
         } label: {
             if asIconOnly {
                 Image(systemName: "ellipsis")
@@ -1251,39 +1189,7 @@ struct VideoPlayerScreen: View {
     // 具体类型随嵌套层级膨胀、进而在布局时因类型元数据反解耗尽主线程栈。
 
     private var scrubberBar: some View {
-        let total = max(controller.duration, 1)
-        let current = min(scrubbingTime ?? controller.currentTime, total)
-        let remaining = max(total - current, 0)
-
-        return HStack(spacing: 10) {
-            Text(Format.duration(current))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(minWidth: 40, alignment: .leading)
-
-            VideoScrubberBar(
-                value: current,
-                total: total,
-                onScrubbingChanged: { editing, time in
-                    if editing {
-                        if scrubbingTime == nil { controller.beginScrubbing() }
-                        scrubbingTime = time
-                    } else {
-                        scrubbingTime = nil
-                        controller.endScrubbing(at: time)
-                    }
-                },
-                onAdjust: { delta in
-                    controller.skip(by: delta)
-                }
-            )
-            .accessibilityIdentifier("player.slider")
-
-            Text("-\(Format.duration(remaining))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(minWidth: 46, alignment: .trailing)
-        }
+        PlayerScrubberBarView(controller: controller, scrubbingTime: $scrubbingTime)
     }
 
     // MARK: - 固定底部页签按钮（透明悬浮，液态玻璃胶囊）
@@ -1314,37 +1220,11 @@ struct VideoPlayerScreen: View {
     }
 
     private func panelTabsRow(isLandscape: Bool) -> some View {
-        let tabs = visiblePanelTabs(isLandscape: isLandscape)
-        return GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                ForEach(tabs) { tab in
-                    let isSelected = selectedPanel == tab
-                    Button {
-                        selectPanelTab(tab)
-                    } label: {
-                        Text(tab.rawValue)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(isSelected ? .black : .white)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            .background {
-                                if isSelected {
-                                    Capsule().fill(.white)
-                                } else {
-                                    Capsule().fill(.white.opacity(0.001))
-                                }
-                            }
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .contentShape(.capsule)
-                    .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
-                    .accessibilityIdentifier("tab.\(tab.rawValue)")
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .contentShape(.rect)
+        PlayerPanelTabsRow(
+            tabs: visiblePanelTabs(isLandscape: isLandscape),
+            selected: selectedPanel,
+            onSelect: selectPanelTab
+        )
     }
 
     private func selectPanelTab(_ tab: PlayerPanelTab) {
@@ -2688,6 +2568,189 @@ private struct VideoScrubberBar: View {
             case .decrement: onAdjust(-10)
             @unknown default: break
             }
+        }
+    }
+}
+
+// MARK: - 播放器底部控制组件（具名小类型，避免巨型内联类型在首次布局时耗尽主线程栈）
+
+/// 播放器「更多」菜单内容。独立成具名视图，避免 Menu 的内容闭包（十余个 Button/Label）
+/// 被内联进 `bottomControls` 的巨型视图类型：那会在播放器首次呈现时触发深层类型元数据反解，
+/// 在 1MB 主线程栈上撞到栈保护页（EXC_BAD_ACCESS / SIGSEGV，2026-11-29 iPad 真机崩溃）。
+private struct PlayerMoreMenuContent: View {
+    let router: PlayerRouter
+    let controller: PlayerController
+    let video: Video?
+    let playOrder: PlaybackOrderMode
+    let isLandscape: Bool
+    let isVerticalVideo: Bool
+    let onShowQueue: () -> Void
+    let onToast: (String) -> Void
+    let onRequestLandscape: () -> Void
+    let onDownload: () -> Void
+    let onSaveCover: () -> Void
+    let onSelectSettings: (PlayerSettingsTab) -> Void
+
+    var body: some View {
+        if !router.queue.isEmpty {
+            Button {
+                onShowQueue()
+            } label: {
+                Label(
+                    "播放队列（\(min(router.queue.currentIndex + 1, router.queue.count))/\(router.queue.count)）",
+                    systemImage: "list.bullet.rectangle"
+                )
+            }
+            if router.queue.canStepPrevious(for: playOrder) {
+                Button {
+                    if let prev = router.playPreviousInQueue(mode: playOrder) {
+                        onToast("已切换：\(prev.title)")
+                    }
+                } label: {
+                    Label("上一条", systemImage: "backward.end")
+                }
+            }
+            if router.queue.canStepNext(for: playOrder) {
+                Button {
+                    if let next = router.playNextInQueue(mode: playOrder) {
+                        onToast("已切换：\(next.title)")
+                    }
+                } label: {
+                    Label("下一条", systemImage: "forward.end")
+                }
+            }
+            Divider()
+        }
+
+        if !isLandscape && !isVerticalVideo {
+            Button {
+                onRequestLandscape()
+            } label: {
+                Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+            Divider()
+        }
+
+        PlayerQualityMenu(controller: controller, style: .menuRow)
+        PlayerSpeedMenu(controller: controller, style: .menuRow)
+        PlayerSubtitleMenu(controller: controller, style: .menuRow)
+
+        if let video, router.current?.localFileURL == nil {
+            Divider()
+            Button {
+                onDownload()
+            } label: {
+                Label("离线下载", systemImage: "arrow.down.circle")
+            }
+            if let pic = video.pic, !pic.isEmpty {
+                Button {
+                    onSaveCover()
+                } label: {
+                    Label("保存封面", systemImage: "photo.badge.arrow.down")
+                }
+            }
+        }
+
+        Divider()
+
+        Button {
+            onSelectSettings(.danmaku)
+        } label: {
+            Label("弹幕设置", systemImage: "captions.bubble")
+        }
+
+        Button {
+            onSelectSettings(.playback)
+        } label: {
+            Label("播放设置", systemImage: "slider.horizontal.3")
+        }
+
+        Button {
+            onSelectSettings(.sponsorSegment)
+        } label: {
+            Label("提交片段", systemImage: "scissors")
+        }
+    }
+}
+
+/// 底部「简介 / 相关视频 / 评论」页签行。
+private struct PlayerPanelTabsRow: View {
+    let tabs: [PlayerPanelTab]
+    let selected: PlayerPanelTab?
+    let onSelect: (PlayerPanelTab) -> Void
+
+    var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                ForEach(tabs) { tab in
+                    let isSelected = selected == tab
+                    Button {
+                        onSelect(tab)
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(isSelected ? .black : .white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background {
+                                if isSelected {
+                                    Capsule().fill(.white)
+                                } else {
+                                    Capsule().fill(.white.opacity(0.001))
+                                }
+                            }
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(.capsule)
+                    .glassEffect(isSelected ? .identity : .regular.interactive(), in: .capsule)
+                    .accessibilityIdentifier("tab.\(tab.rawValue)")
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .contentShape(.rect)
+    }
+}
+
+/// 底部进度条（时间 + 可拖动进度 + 剩余时间）。
+private struct PlayerScrubberBarView: View {
+    let controller: PlayerController
+    @Binding var scrubbingTime: Double?
+
+    var body: some View {
+        let total = max(controller.duration, 1)
+        let current = min(scrubbingTime ?? controller.currentTime, total)
+        let remaining = max(total - current, 0)
+
+        HStack(spacing: 10) {
+            Text(Format.duration(current))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(minWidth: 40, alignment: .leading)
+
+            VideoScrubberBar(
+                value: current,
+                total: total,
+                onScrubbingChanged: { editing, time in
+                    if editing {
+                        if scrubbingTime == nil { controller.beginScrubbing() }
+                        scrubbingTime = time
+                    } else {
+                        scrubbingTime = nil
+                        controller.endScrubbing(at: time)
+                    }
+                },
+                onAdjust: { delta in
+                    controller.skip(by: delta)
+                }
+            )
+            .accessibilityIdentifier("player.slider")
+
+            Text("-\(Format.duration(remaining))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(minWidth: 46, alignment: .trailing)
         }
     }
 }
