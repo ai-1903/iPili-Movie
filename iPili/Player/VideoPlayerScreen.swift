@@ -18,7 +18,10 @@ struct VideoPlayerScreen: View {
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services: AppServices?
     @Environment(AppUIState.self) private var uiState: AppUIState?
+    @Environment(CommentWindowCoordinator.self) private var commentWindowCoordinator: CommentWindowCoordinator?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @Bindable var router: PlayerRouter
     var pipManager: PictureInPictureManager
 
@@ -152,7 +155,17 @@ struct VideoPlayerScreen: View {
             .frame(width: fullSize.width, height: fullSize.height)
             .ignoresSafeArea()
             .onChange(of: isLandscape) { _, nowLandscape in
-                guard !isPad else { return }
+                if !nowLandscape {
+                    OrientationManager.handleReturnedToPortrait()
+                }
+                if isPad {
+                    if !nowLandscape {
+                        dismissFollowCommentWindowIfNeeded()
+                    } else if selectedPanel == .comments {
+                        selectedPanel = nil
+                    }
+                    return
+                }
                 if nowLandscape && selectedPanel == .comments {
                     selectedPanel = .info
                 } else if !nowLandscape && selectedPanel == .episodes {
@@ -229,7 +242,30 @@ struct VideoPlayerScreen: View {
             }
             pipManager.onRequestRestoreInlineVideo = nil
             pipManager.onPiPStartFailed = nil
+            if isPad {
+                dismissFollowCommentWindowIfNeeded()
+                commentWindowCoordinator?.clearActivePlayer()
+            }
             OrientationManager.resetToAutomatic()
+        }
+        .onChange(of: video) { _, _ in
+            syncCommentWindowContext()
+        }
+        .onChange(of: relation) { _, _ in
+            syncCommentWindowContext()
+        }
+        .onChange(of: currentPageNumber) { _, _ in
+            syncCommentWindowContext()
+        }
+        .onChange(of: commentWindowCoordinator?.pendingVideoOpenRequest) { _, request in
+            guard isPad, let request else { return }
+            router.push(bvid: request.bvid, title: request.title)
+        }
+        .onChange(of: commentWindowCoordinator?.pendingRelationSync) { _, sync in
+            guard isPad, let sync, var currentVideo = video, currentVideo.bvid == sync.bvid else { return }
+            relation = sync.relation
+            currentVideo.stat = sync.stat
+            video = currentVideo
         }
         .sheet(item: $selectedRootReply) { root in
             if let video {
@@ -906,7 +942,7 @@ struct VideoPlayerScreen: View {
 
                 Spacer()
 
-                if isLandscape {
+                if isLandscape || isPad {
                     HStack(spacing: 16) {
                         Button {
                             showDanmakuComposerHint = true
@@ -921,7 +957,7 @@ struct VideoPlayerScreen: View {
 
                         danmakuToggleButton
 
-                        moreMenuButton(asIconOnly: true, isLandscape: true)
+                        moreMenuButton(asIconOnly: true, isLandscape: isLandscape)
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 44)
@@ -1069,8 +1105,8 @@ struct VideoPlayerScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if isLandscape {
-                    landscapeBottomTrailingControls
+                if isLandscape || isPad {
+                    expandedBottomTrailingControls(isLandscape: isLandscape)
                 } else {
                     moreMenuButton(asIconOnly: false, isLandscape: false)
                 }
@@ -1084,8 +1120,11 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    private var landscapeBottomTrailingControls: some View {
+    private func expandedBottomTrailingControls(isLandscape: Bool) -> some View {
         let playOrder = services?.settings.preferences.playOrder ?? .sequential
+        let showExitFullscreen = !isVerticalVideo && isLandscape && (!isPad || OrientationState.shared.isForcedLandscapeActive)
+        let showEnterFullscreen = !isVerticalVideo && !isLandscape && isPad
+
         return HStack(spacing: 16) {
             if !router.queue.isEmpty {
                 Button {
@@ -1126,8 +1165,22 @@ struct VideoPlayerScreen: View {
                 .accessibilityLabel("字幕")
                 .accessibilityIdentifier("player.subtitle")
 
-            // 横屏状态下右下角「全屏（取消横屏）」按钮
-            if !isVerticalVideo {
+            // iPadOS 竖屏：提供「全屏」按钮，点击强转横屏播放
+            if showEnterFullscreen {
+                Button {
+                    OrientationManager.requestLandscape()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("全屏")
+                .accessibilityIdentifier("player.enterFullscreen")
+            }
+
+            // 横屏状态下右下角「退出全屏」按钮（iPadOS 默认/锁定横屏时不显示，仅竖屏强转横屏后显示）
+            if showExitFullscreen {
                 Button {
                     OrientationManager.requestPortrait()
                 } label: {
@@ -1155,6 +1208,7 @@ struct VideoPlayerScreen: View {
                 video: video,
                 playOrder: playOrder,
                 isLandscape: isLandscape,
+                isPad: isPad,
                 isVerticalVideo: isVerticalVideo,
                 onShowQueue: { showQueueSheet = true },
                 onToast: { showToast($0) },
@@ -1228,6 +1282,21 @@ struct VideoPlayerScreen: View {
     }
 
     private func selectPanelTab(_ tab: PlayerPanelTab) {
+        // iPadOS 横屏下点击「评论」唤出独立分屏窗口，不再显示全屏侵入式评论区（iPhone 与 iPadOS 竖屏逻辑不变）
+        if tab == .comments && isPad && isLandscapeSnapshot {
+            if selectedPanel != nil {
+                withAnimation(.snappy(duration: 0.25)) {
+                    selectedPanel = nil
+                    outgoingPanel = nil
+                    slideProgress = 1
+                }
+            }
+            syncCommentWindowContext()
+            let bvid = video?.bvid ?? currentBVID
+            openWindow(id: VideoCommentsWindow.sceneID, value: VideoCommentsWindow.windowValue(for: bvid))
+            return
+        }
+
         if selectedPanel == tab {
             withAnimation(.snappy(duration: 0.28)) {
                 selectedPanel = nil
@@ -1252,6 +1321,21 @@ struct VideoPlayerScreen: View {
                 selectedPanel = tab
             }
         }
+    }
+
+    private func syncCommentWindowContext() {
+        guard isPad, VideoCommentsWindow.platformBehavior == .followActivePlayer else { return }
+        commentWindowCoordinator?.updateActivePlayer(
+            video: video,
+            currentPage: currentPageNumber,
+            relation: relation,
+            currentTimeProvider: { [weak controller] in controller?.currentTime ?? 0 }
+        )
+    }
+
+    private func dismissFollowCommentWindowIfNeeded() {
+        guard isPad, VideoCommentsWindow.platformBehavior == .followActivePlayer else { return }
+        dismissWindow(id: VideoCommentsWindow.sceneID, value: VideoCommentsWindow.sharedIPadSceneValue)
     }
 
     // MARK: - 展开面板内容（竖屏时按钮区域保持透明，悬浮在滚动面板内容之上）
@@ -2182,7 +2266,7 @@ struct VideoPlayerScreen: View {
 
 // MARK: - 投币确认弹窗
 
-private struct CoinActionSheet: View {
+struct CoinActionSheet: View {
     @Environment(\.dismiss) private var dismiss
     let video: Video
     let existingCoins: Int
@@ -2583,6 +2667,7 @@ private struct PlayerMoreMenuContent: View {
     let video: Video?
     let playOrder: PlaybackOrderMode
     let isLandscape: Bool
+    let isPad: Bool
     let isVerticalVideo: Bool
     let onShowQueue: () -> Void
     let onToast: (String) -> Void
@@ -2622,7 +2707,7 @@ private struct PlayerMoreMenuContent: View {
             Divider()
         }
 
-        if !isLandscape && !isVerticalVideo {
+        if !isLandscape && !isPad && !isVerticalVideo {
             Button {
                 onRequestLandscape()
             } label: {

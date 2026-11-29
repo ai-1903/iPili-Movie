@@ -24,6 +24,7 @@ struct iPiliApp: App {
 
     @State private var services: AppServices
     @State private var uiState = AppUIState()
+    @State private var commentWindowCoordinator = CommentWindowCoordinator()
     #if os(macOS)
     @State private var macSearchHistory = SearchHistoryStore()
     @State private var macCollectionsStore = LibraryCollectionsStore()
@@ -50,6 +51,7 @@ struct iPiliApp: App {
                 .environment(\.videoRepository, repository)
                 .environment(services)
                 .environment(uiState)
+                .environment(commentWindowCoordinator)
                 .environment(macSearchHistory)
                 .environment(macCollectionsStore)
                 .environment(macPlayerRouter)
@@ -64,6 +66,7 @@ struct iPiliApp: App {
                 .environment(\.videoRepository, repository)
                 .environment(services)
                 .environment(uiState)
+                .environment(commentWindowCoordinator)
                 .task { try? await services.account.restore() }
                 .task(id: services.accountGeneration) {
                     await services.synchronizeDownloads()
@@ -75,5 +78,15 @@ struct iPiliApp: App {
         .defaultSize(width: 1100, height: 740)
         .commands { MacSearchCommands() }
         #endif
+
+        // 独立评论窗口（iPadOS 横屏分屏使用，默认窄宽以便系统优先分配 1/3 侧边比例；同步为 macOS 预留）
+        WindowGroup("评论", id: VideoCommentsWindow.sceneID, for: String.self) { $videoID in
+            VideoCommentsWindowView(windowValue: videoID)
+                .environment(\.videoRepository, repository)
+                .environment(services)
+                .environment(uiState)
+                .environment(commentWindowCoordinator)
+        }
+        .defaultSize(width: 380, height: 800)
     }
 }
