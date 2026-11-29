@@ -412,12 +412,17 @@ struct DynamicXPostRow: View {
                         .foregroundStyle(Color.accentColor)
                 }
 
-                // 正文（支持 B 站表情）
+                // 正文（支持 B 站表情、HTML 实体解码、B 站视频卡片与 SEO 网页链接卡片）
                 if !post.text.isEmpty {
-                    BiliRichTextView(text: post.text, emotes: post.emotes, emoteSize: 19)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
+                    BiliRichContentWithCardsView(
+                        text: post.text,
+                        emotes: post.emotes,
+                        emoteSize: 19,
+                        style: .adaptive
+                    )
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
                 }
 
                 // 媒体内容区
@@ -632,10 +637,15 @@ struct DynamicXPostRow: View {
                 }
             }
             if !orig.text.isEmpty {
-                BiliRichTextView(text: orig.text, emotes: orig.emotes, emoteSize: 16)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
+                BiliRichContentWithCardsView(
+                    text: orig.text,
+                    emotes: orig.emotes,
+                    emoteSize: 16,
+                    style: .adaptive,
+                    lineLimit: 4
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
             mediaAttachment(for: orig)
         }

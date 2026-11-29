@@ -151,6 +151,19 @@ struct VideoPlayerScreen: View {
             }
             .frame(width: fullSize.width, height: fullSize.height)
             .ignoresSafeArea()
+            .onChange(of: isLandscape) { _, nowLandscape in
+                guard !isPad else { return }
+                if nowLandscape && selectedPanel == .comments {
+                    selectedPanel = .info
+                } else if !nowLandscape && selectedPanel == .episodes {
+                    selectedPanel = .info
+                }
+            }
+            .onChange(of: hasEpisodesForLandscapeTab) { _, hasEps in
+                if !hasEps && selectedPanel == .episodes {
+                    selectedPanel = .info
+                }
+            }
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(selectedPanel == nil)
@@ -523,9 +536,9 @@ struct VideoPlayerScreen: View {
                         }
                     }
 
-                    // iPadOS 展开面板增加 40% 黑色遮罩；iOS 横屏增加 25% 黑色遮罩
+                    // iPadOS 与 iPhone 横屏展开面板统一使用 40% 黑色遮罩
                     if (isLandscape || isPad) && panelOpen {
-                        Color.black.opacity(isPad ? 0.40 : 0.25)
+                        Color.black.opacity(0.40)
                             .ignoresSafeArea()
                             .allowsHitTesting(false)
                             .transition(.opacity)
@@ -542,7 +555,7 @@ struct VideoPlayerScreen: View {
                                     .frame(height: topHeaderBlockHeight + 28)
                             }
 
-                            panelTabsRow
+                            panelTabsRow(isLandscape: true)
                                 .padding(.leading, leadingPad)
                                 .padding(.trailing, trailingPad)
                                 .padding(.bottom, 8)
@@ -813,7 +826,7 @@ struct VideoPlayerScreen: View {
                 Spacer()
                     .frame(height: 28)
 
-                panelTabsRow
+                panelTabsRow(isLandscape: true)
                     .padding(.leading, leadingPad)
                     .padding(.trailing, trailingPad)
                     .padding(.bottom, 8)
@@ -1066,7 +1079,7 @@ struct VideoPlayerScreen: View {
             scrubberBar
 
             if router.current?.localFileURL == nil {
-                panelTabsRow
+                panelTabsRow(isLandscape: isLandscape)
             }
         }
     }
@@ -1273,12 +1286,38 @@ struct VideoPlayerScreen: View {
         }
     }
 
-    // MARK: - 固定三按钮（透明悬浮，液态玻璃胶囊）
+    // MARK: - 固定底部页签按钮（透明悬浮，液态玻璃胶囊）
 
-    private var panelTabsRow: some View {
-        GlassEffectContainer(spacing: 12) {
+    /// 当前视频是否包含多 P、合集分集或番剧分集（供 iPhone 横屏独立「剧集」页签判定）。
+    private var hasEpisodesForLandscapeTab: Bool {
+        if let pgcEps = activePGCSeason?.episodes, pgcEps.count > 1 {
+            return true
+        }
+        if let video {
+            if video.pages.count > 1 { return true }
+            if video.ugcSeasonEpisodes.count > 1 || !video.ugcSeasonSections.isEmpty { return true }
+        }
+        return false
+    }
+
+    /// 按设备与横竖屏返回展示的页签列表：
+    /// - iPadOS（横/竖屏）与 iPhone 竖屏严格保持「简介 / 相关视频 / 评论」不变；
+    /// - 仅 iPhone 横屏：不显示「评论」，且当视频有分 P 或番剧分集时在「简介」与「相关视频」中间插入「剧集」。
+    private func visiblePanelTabs(isLandscape: Bool) -> [PlayerPanelTab] {
+        guard !isPad && isLandscape else {
+            return [.info, .related, .comments]
+        }
+        if hasEpisodesForLandscapeTab {
+            return [.info, .episodes, .related]
+        }
+        return [.info, .related]
+    }
+
+    private func panelTabsRow(isLandscape: Bool) -> some View {
+        let tabs = visiblePanelTabs(isLandscape: isLandscape)
+        return GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
-                ForEach(PlayerPanelTab.allCases) { tab in
+                ForEach(tabs) { tab in
                     let isSelected = selectedPanel == tab
                     Button {
                         selectPanelTab(tab)
@@ -1380,6 +1419,9 @@ struct VideoPlayerScreen: View {
                             onSelectPage: { page in
                                 Task { await switchPage(page) }
                             },
+                            onOpenVideo: { bvid, title in
+                                router.push(bvid: bvid, title: title)
+                            },
                             onTapURL: { url in
                                 #if os(iOS)
                                 safariURL = url
@@ -1389,6 +1431,26 @@ struct VideoPlayerScreen: View {
                                 handlePortraitPanelScroll(offset: offset, isLandscape: isLandscape)
                             }
                         )
+                    }
+
+                    if !isPad && isLandscape && hasEpisodesForLandscapeTab {
+                        panelPage(tab: .episodes, width: containerWidth) {
+                            PlayerEpisodesPanel(
+                                video: video,
+                                currentCID: currentCID,
+                                pgcEpisodes: activePGCSeason?.episodes ?? [],
+                                currentPGCEpisodeID: activePGCEpisode?.id,
+                                onSelectPage: { page in
+                                    Task { await switchPage(page) }
+                                },
+                                onSelectPGCEpisode: { ep in
+                                    Task { await switchPGCEpisode(ep) }
+                                },
+                                onSelectUGCEpisode: { ep in
+                                    router.push(bvid: ep.bvid, title: ep.title)
+                                }
+                            )
+                        }
                     }
 
                     panelPage(tab: .related, width: containerWidth) {
@@ -1503,7 +1565,7 @@ struct VideoPlayerScreen: View {
 
             // 竖屏状态下，透明悬浮的液态玻璃三按钮组覆盖在内容顶部（参考图 6）
             if !isLandscape {
-                panelTabsRow
+                panelTabsRow(isLandscape: false)
                     .padding(.horizontal, 16)
                     .padding(.top, 0)
             }

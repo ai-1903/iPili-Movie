@@ -9,6 +9,97 @@
 import AVFoundation
 import Foundation
 
+// MARK: - B 站 CDN 节点优选与 PCDN/MCDN 规避（参考 PiliPlus `lib/utils/video_utils.dart`）
+
+nonisolated enum BilibiliCDNOptimizer {
+    private static let preferredMirrorHosts = [
+        "upos-sz-mirrorcos.bilivideo.com",
+        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-mirrorhw.bilivideo.com",
+    ]
+
+    /// 判断 URL 是否属于容易挂起/限速的 PCDN / MCDN 节点。
+    static func isLowQualityCDN(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        if host.contains(".mcdn.bilivideo.") || host.hasSuffix(".szbdyd.com") || host == "szbdyd.com" {
+            return true
+        }
+        if isIPv4Host(host) {
+            return true
+        }
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           components.queryItems?.contains(where: { $0.name == "os" && $0.value?.lowercased() == "mcdn" }) == true {
+            return true
+        }
+        return false
+    }
+
+    /// 判断 URL 是否为稳定的 B 站官方镜像 CDN（如 `upos-sz-mirror*`、`upos-tf-*`、`akamaized`）。
+    static func isPreferredMirrorCDN(_ url: URL) -> Bool {
+        guard !isLowQualityCDN(url), let host = url.host?.lowercased() else { return false }
+        if host.contains("upos-") && !host.contains("-302") && (host.hasSuffix(".bilivideo.com") || host.hasSuffix(".bilivideo.cn")) {
+            return true
+        }
+        if host.hasSuffix(".akamaized.net") {
+            return true
+        }
+        return false
+    }
+
+    /// 对候选流地址按稳定性重排：优先官方镜像 CDN，其次普通非 PCDN 节点，必要时为 `/upgcxcode/` 补充镜像重写，最后保留原始 PCDN 兜底。
+    static func prioritizedURLs(from urls: [URL]) -> [URL] {
+        guard !urls.isEmpty else { return [] }
+        var tier1Mirror: [URL] = []
+        var tier2Standard: [URL] = []
+        var tier3Rewritten: [URL] = []
+        var tier4Fallback: [URL] = []
+        var seen = Set<String>()
+
+        func appendUnique(_ url: URL, to list: inout [URL]) {
+            if seen.insert(url.absoluteString).inserted {
+                list.append(url)
+            }
+        }
+
+        for url in urls {
+            if isPreferredMirrorCDN(url) {
+                appendUnique(url, to: &tier1Mirror)
+            } else if !isLowQualityCDN(url) {
+                appendUnique(url, to: &tier2Standard)
+            } else {
+                appendUnique(url, to: &tier4Fallback)
+            }
+        }
+
+        // 若接口返回的地址中缺少官方镜像 CDN，但路径为标准 `/upgcxcode/`，参考 PiliPlus 重写 host 到稳定镜像节点
+        if tier1Mirror.isEmpty {
+            if let source = (tier2Standard + tier4Fallback).first(where: { $0.path.contains("/upgcxcode/") }) {
+                for mirrorHost in preferredMirrorHosts {
+                    if var comps = URLComponents(url: source, resolvingAgainstBaseURL: false) {
+                        comps.scheme = "https"
+                        comps.host = mirrorHost
+                        comps.port = nil
+                        if let rewritten = comps.url {
+                            appendUnique(rewritten, to: &tier3Rewritten)
+                        }
+                    }
+                }
+            }
+        }
+
+        return tier1Mirror + tier2Standard + tier3Rewritten + tier4Fallback
+    }
+
+    private static func isIPv4Host(_ host: String) -> Bool {
+        let parts = host.split(separator: ".")
+        guard parts.count == 4 else { return false }
+        return parts.allSatisfy { part in
+            guard let num = Int(part), (0...255).contains(num) else { return false }
+            return true
+        }
+    }
+}
+
 // MARK: - DASH 解析与轨道选择（参考 PiliPlus `lib/http/video.dart` & `lib/http/download.dart`）
 
 nonisolated enum BilibiliDashParser {
@@ -138,26 +229,58 @@ nonisolated enum BilibiliDashParser {
 
 final class DashToHLSResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "ipili-dash"
-    static let masterURL = URL(string: "\(scheme)://master.m3u8")!
     private static let videoPlaylistPath = "video.m3u8"
     private static let audioPlaylistPath = "audio.m3u8"
 
     let source: DashPlaybackSource
+    let masterURL: URL
+    private let sessionID: String
+    private let preferredCDNIndex: Int
     private let queue = DispatchQueue(label: "com.icerya.iPili.dash-hls-loader")
     private let session: URLSession
+    private let lock = NSLock()
+    private var inFlightTasks: [UUID: Task<Void, Never>] = [:]
+    private var isInvalidated = false
 
-    init(source: DashPlaybackSource) {
+    init(source: DashPlaybackSource, preferredCDNIndex: Int = 0) {
         self.source = source
+        self.preferredCDNIndex = max(0, preferredCDNIndex)
+        let sid = UUID().uuidString.lowercased()
+        self.sessionID = sid
+        self.masterURL = URL(string: "\(Self.scheme)://\(sid)/master.m3u8")!
         let config = URLSessionConfiguration.ephemeral
         config.httpAdditionalHeaders = BilibiliConstants.mediaHeaders
-        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 10
         self.session = URLSession(configuration: config)
         super.init()
     }
 
+    deinit {
+        invalidate()
+    }
+
+    /// 取消所有进行中的 `sidx` 探测任务并释放底层 `URLSession`。
+    func invalidate() {
+        lock.lock()
+        guard !isInvalidated else {
+            lock.unlock()
+            return
+        }
+        isInvalidated = true
+        let tasks = Array(inFlightTasks.values)
+        inFlightTasks.removeAll()
+        lock.unlock()
+
+        for task in tasks {
+            task.cancel()
+        }
+        session.invalidateAndCancel()
+    }
+
     func makeAsset() -> AVURLAsset {
         let asset = AVURLAsset(
-            url: Self.masterURL,
+            url: masterURL,
             options: ["AVURLAssetHTTPHeaderFieldsKey": BilibiliConstants.mediaHeaders]
         )
         asset.resourceLoader.setDelegate(self, queue: queue)
@@ -172,19 +295,19 @@ final class DashToHLSResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @u
             return false
         }
 
-        let host = url.host ?? ""
-        if host == "master.m3u8" {
+        let name = url.lastPathComponent.isEmpty ? (url.host ?? "") : url.lastPathComponent
+        if name == "master.m3u8" {
             let playlist = buildMasterPlaylist()
             respond(loadingRequest, m3u8: playlist)
             return true
         }
 
-        if host == Self.videoPlaylistPath {
+        if name == Self.videoPlaylistPath {
             serveMediaPlaylist(for: source.video, loadingRequest: loadingRequest)
             return true
         }
 
-        if host == Self.audioPlaylistPath, let audio = source.audio {
+        if name == Self.audioPlaylistPath, let audio = source.audio {
             serveMediaPlaylist(for: audio, loadingRequest: loadingRequest)
             return true
         }
@@ -208,25 +331,51 @@ final class DashToHLSResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @u
         if !source.video.codecs.isEmpty { codecs.append(source.video.codecs) }
         if let audio = source.audio {
             if !audio.codecs.isEmpty { codecs.append(audio.codecs) }
-            lines.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"\(Self.scheme)://\(Self.audioPlaylistPath)\"")
+            lines.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"\(Self.scheme)://\(sessionID)/\(Self.audioPlaylistPath)\"")
             streamInf += ",AUDIO=\"audio\""
         }
         if !codecs.isEmpty {
             streamInf += ",CODECS=\"\(codecs.joined(separator: ","))\""
         }
         lines.append(streamInf)
-        lines.append("\(Self.scheme)://\(Self.videoPlaylistPath)")
+        lines.append("\(Self.scheme)://\(sessionID)/\(Self.videoPlaylistPath)")
         return lines.joined(separator: "\n") + "\n"
     }
 
     private func serveMediaPlaylist(for stream: DashMediaStream, loadingRequest: AVAssetResourceLoadingRequest) {
-        Task { [weak self] in
+        let taskID = UUID()
+        let task = Task { [weak self] in
             guard let self else { return }
+            defer { self.removeTask(taskID) }
             let playlist = await self.buildMediaPlaylist(for: stream)
+            guard !Task.isCancelled else { return }
             self.queue.async {
-                self.respond(loadingRequest, m3u8: playlist)
+                guard !loadingRequest.isCancelled else { return }
+                if let playlist {
+                    self.respond(loadingRequest, m3u8: playlist)
+                } else {
+                    loadingRequest.finishLoading(with: NSError(domain: "DashToHLS", code: 502))
+                }
             }
         }
+        registerTask(task, id: taskID)
+    }
+
+    private func registerTask(_ task: Task<Void, Never>, id: UUID) {
+        lock.lock()
+        if isInvalidated {
+            lock.unlock()
+            task.cancel()
+            return
+        }
+        inFlightTasks[id] = task
+        lock.unlock()
+    }
+
+    private func removeTask(_ id: UUID) {
+        lock.lock()
+        inFlightTasks.removeValue(forKey: id)
+        lock.unlock()
     }
 
     private func respond(_ loadingRequest: AVAssetResourceLoadingRequest, m3u8: String) {
@@ -243,48 +392,33 @@ final class DashToHLSResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @u
         loadingRequest.finishLoading()
     }
 
-    private func buildMediaPlaylist(for stream: DashMediaStream) async -> String {
+    private func buildMediaPlaylist(for stream: DashMediaStream) async -> String? {
         let initSpan = Self.parseByteRange(stream.initRange)
         let indexSpan = Self.parseByteRange(stream.indexRange)
 
-        // 优先拉取并解析 MP4 `sidx` Box，生成精确字节分片列表（支持快速 Seek 与按需缓冲）
-        if let indexSpan, let (segments, activeURL) = await fetchSIDXSegments(stream: stream, indexSpan: indexSpan) {
-            let maxDur = max(1, Int(ceil(segments.map(\.duration).max() ?? 10)))
-            var lines: [String] = [
-                "#EXTM3U",
-                "#EXT-X-VERSION:7",
-                "#EXT-X-TARGETDURATION:\(maxDur)",
-                "#EXT-X-MEDIA-SEQUENCE:0",
-                "#EXT-X-PLAYLIST-TYPE:VOD"
-            ]
-            if let initSpan {
-                let len = initSpan.end - initSpan.start + 1
-                lines.append("#EXT-X-MAP:URI=\"\(activeURL.absoluteString)\",BYTERANGE=\"\(len)@\(initSpan.start)\"")
-            }
-            for seg in segments {
-                lines.append(String(format: "#EXTINF:%.6f,", seg.duration))
-                lines.append("#EXT-X-BYTERANGE:\(seg.size)@\(seg.offset)")
-                lines.append(activeURL.absoluteString)
-            }
-            lines.append("#EXT-X-ENDLIST")
-            return lines.joined(separator: "\n") + "\n"
+        // 拉取并解析 MP4 `sidx` Box，生成精确字节分片列表（支持快速起播、快速 Seek 与按需缓冲）；
+        // 不再使用「单段整文件」兜底，失败时直接返回 nil 交由 PlayerController 快速切换 CDN 或回退 durl。
+        guard let indexSpan, let (segments, activeURL) = await fetchSIDXSegments(stream: stream, indexSpan: indexSpan) else {
+            return nil
         }
 
-        // 兜底：无 sidx 时生成单段整文件播放列表
-        let totalDur = max(source.durationSeconds, 1)
+        let maxDur = max(1, Int(ceil(segments.map(\.duration).max() ?? 10)))
         var lines: [String] = [
             "#EXTM3U",
             "#EXT-X-VERSION:7",
-            "#EXT-X-TARGETDURATION:\(Int(ceil(totalDur)))",
+            "#EXT-X-TARGETDURATION:\(maxDur)",
             "#EXT-X-MEDIA-SEQUENCE:0",
             "#EXT-X-PLAYLIST-TYPE:VOD"
         ]
         if let initSpan {
             let len = initSpan.end - initSpan.start + 1
-            lines.append("#EXT-X-MAP:URI=\"\(stream.url.absoluteString)\",BYTERANGE=\"\(len)@\(initSpan.start)\"")
+            lines.append("#EXT-X-MAP:URI=\"\(activeURL.absoluteString)\",BYTERANGE=\"\(len)@\(initSpan.start)\"")
         }
-        lines.append(String(format: "#EXTINF:%.3f,", totalDur))
-        lines.append(stream.url.absoluteString)
+        for seg in segments {
+            lines.append(String(format: "#EXTINF:%.6f,", seg.duration))
+            lines.append("#EXT-X-BYTERANGE:\(seg.size)@\(seg.offset)")
+            lines.append(activeURL.absoluteString)
+        }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
     }
@@ -295,21 +429,51 @@ final class DashToHLSResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @u
         let duration: Double
     }
 
+    private func rotatedCandidates(for stream: DashMediaStream) -> [URL] {
+        let prioritized = BilibiliCDNOptimizer.prioritizedURLs(from: stream.allURLs)
+        guard !prioritized.isEmpty else { return [] }
+        let start = preferredCDNIndex % prioritized.count
+        if start == 0 { return prioritized }
+        return Array(prioritized[start...]) + Array(prioritized[..<start])
+    }
+
     private func fetchSIDXSegments(
         stream: DashMediaStream,
         indexSpan: (start: UInt64, end: UInt64)
     ) async -> ([SIDXSegment], URL)? {
-        for candidateURL in stream.allURLs {
+        let candidates = rotatedCandidates(for: stream)
+        let expectedRangeBytes = Int64(indexSpan.end - indexSpan.start + 1)
+        let maxAllowedBytes = max(expectedRangeBytes * 4, 256 * 1024)
+
+        for candidateURL in candidates {
+            if Task.isCancelled { return nil }
             var request = URLRequest(url: candidateURL)
             request.setValue("bytes=\(indexSpan.start)-\(indexSpan.end)", forHTTPHeaderField: "Range")
             for (k, v) in BilibiliConstants.mediaHeaders {
                 request.setValue(v, forHTTPHeaderField: k)
             }
             do {
-                let (data, response) = try await session.data(for: request)
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                let (bytes, response) = try await session.bytes(for: request)
+                guard let http = response as? HTTPURLResponse else { continue }
+                // 严格防护：若边缘节点忽略 Range 返回 200 OK 且体积过大，立刻中止避免把整部视频拉入内存
+                guard http.statusCode == 206 || ((200...299).contains(http.statusCode) && http.expectedContentLength > 0 && http.expectedContentLength <= maxAllowedBytes) else {
                     continue
                 }
+                if http.expectedContentLength > maxAllowedBytes {
+                    continue
+                }
+                var data = Data()
+                data.reserveCapacity(Int(min(expectedRangeBytes, 65_536)))
+                var exceeded = false
+                for try await byte in bytes {
+                    if Task.isCancelled { return nil }
+                    data.append(byte)
+                    if Int64(data.count) > maxAllowedBytes {
+                        exceeded = true
+                        break
+                    }
+                }
+                if exceeded { continue }
                 if let segments = Self.parseSIDXBox(data: data, indexEndOffset: indexSpan.end), !segments.isEmpty {
                     return (segments, candidateURL)
                 }

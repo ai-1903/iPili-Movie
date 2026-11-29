@@ -339,11 +339,16 @@ struct ReplyDetailSheet: View {
                 }
             }
 
-            BiliRichTextView(
+            BiliRichContentWithCardsView(
                 text: rootReply.content.message,
                 emotes: rootReply.content.emotes,
+                jumpURLs: rootReply.content.jumpURLs,
                 emoteSize: 20,
-                detectLinks: true,
+                style: .darkPlayer,
+                onOpenVideo: { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                },
                 onTapURL: { url in
                     #if os(iOS)
                     safariURL = url
@@ -353,17 +358,6 @@ struct ReplyDetailSheet: View {
             .font(.body)
             .foregroundStyle(.white.opacity(0.95))
             .multilineTextAlignment(.leading)
-
-            let rootVideoCards = BiliCommentLinkAnalyzer.extractVideoCards(
-                in: rootReply.content.message,
-                jumpURLs: rootReply.content.jumpURLs
-            )
-            if !rootVideoCards.isEmpty {
-                CommentVideoCardsView(cards: rootVideoCards) { bvid, title in
-                    dismiss()
-                    onOpenVideo?(bvid, title)
-                }
-            }
 
             if !rootReply.content.pictures.isEmpty {
                 replyPicturesStrip(rootReply.content.pictures)
@@ -404,11 +398,16 @@ struct ReplyDetailSheet: View {
                 }
             }
 
-            BiliRichTextView(
+            BiliRichContentWithCardsView(
                 text: item.content.message,
                 emotes: item.content.emotes,
+                jumpURLs: item.content.jumpURLs,
                 emoteSize: 18,
-                detectLinks: true,
+                style: .darkPlayer,
+                onOpenVideo: { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                },
                 onTapURL: { url in
                     #if os(iOS)
                     safariURL = url
@@ -418,17 +417,6 @@ struct ReplyDetailSheet: View {
             .font(.subheadline)
             .foregroundStyle(.white.opacity(0.88))
             .multilineTextAlignment(.leading)
-
-            let itemVideoCards = BiliCommentLinkAnalyzer.extractVideoCards(
-                in: item.content.message,
-                jumpURLs: item.content.jumpURLs
-            )
-            if !itemVideoCards.isEmpty {
-                CommentVideoCardsView(cards: itemVideoCards) { bvid, title in
-                    dismiss()
-                    onOpenVideo?(bvid, title)
-                }
-            }
             if !item.content.pictures.isEmpty {
                 replyPicturesStrip(item.content.pictures)
             }
@@ -760,11 +748,16 @@ private struct ReplyDialogSheet: View {
                     }
                 }
             }
-            BiliRichTextView(
+            BiliRichContentWithCardsView(
                 text: item.content.message,
                 emotes: item.content.emotes,
+                jumpURLs: item.content.jumpURLs,
                 emoteSize: 18,
-                detectLinks: true,
+                style: .darkPlayer,
+                onOpenVideo: { bvid, title in
+                    dismiss()
+                    onOpenVideo?(bvid, title)
+                },
                 onTapURL: { url in
                     #if os(iOS)
                     safariURL = url
@@ -774,17 +767,6 @@ private struct ReplyDialogSheet: View {
             .font(.subheadline)
             .foregroundStyle(.white.opacity(0.92))
             .multilineTextAlignment(.leading)
-
-            let cards = BiliCommentLinkAnalyzer.extractVideoCards(
-                in: item.content.message,
-                jumpURLs: item.content.jumpURLs
-            )
-            if !cards.isEmpty {
-                CommentVideoCardsView(cards: cards) { bvid, title in
-                    dismiss()
-                    onOpenVideo?(bvid, title)
-                }
-            }
         }
     }
 

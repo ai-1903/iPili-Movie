@@ -1,5 +1,8 @@
 import AVFoundation
 import Foundation
+import OSLog
+
+private let downloadLogger = Logger(subsystem: "com.icerya.iPili", category: "DownloadService")
 
 nonisolated struct DownloadOption: Identifiable, Codable, Equatable, Sendable {
     let quality: Int
@@ -388,7 +391,8 @@ actor DownloadService: DownloadsAPI {
     private func source(_ key: PlaybackKey, quality: Int, generation: Int) async throws -> Source {
         guard key.cid > 0, key.video.aid > 0 else { throw ServiceError.invalidInput }
 
-        // 1. 优先请求 DASH（fnval=4048）支持 1080P / 1080P+ / 1080P60 / 4K / HDR 下载
+        // 1. 优先请求 DASH（fnval=4048）支持 1080P / 1080P+ / 1080P60 / 4K / HDR 下载；
+        //    离线下载优先选择 H.264 (avc) 以确保 AVAssetExportSession .mp4 无损混流 100% 兼容（若无 AVC 则自动回退 HEVC）。
         if let dashData = try? await api.request("/x/player/wbi/playurl", query: [
             "bvid": key.video.bvid,
             "cid": String(key.cid),
@@ -398,7 +402,7 @@ actor DownloadService: DownloadsAPI {
             "fourk": "1",
             "try_look": "1",
         ], signed: true, expectedGeneration: generation),
-           let picked = BilibiliDashParser.selectSource(from: dashData, preferredQuality: quality) {
+           let picked = BilibiliDashParser.selectSource(from: dashData, preferredQuality: quality, preferredCodec: "avc") {
             let title = dashData["support_formats"].items?.first(where: { $0["quality"].int == picked.actualQuality })?["new_description"].text
                 ?? Self.fallbackQualityTitle(for: picked.actualQuality)
             let estBytes: Int64? = picked.source.durationSeconds > 0 && picked.source.video.bandwidth > 0
@@ -467,8 +471,10 @@ actor DownloadService: DownloadsAPI {
     /// 下载 DASH 视频轨 + 音频轨，并通过 AVMutableComposition + AVAssetExportPresetPassthrough 无损封装为本地 MP4。
     private func runDashDownload(id: UUID, transfer: UUID, video: DashMediaStream, audio: DashMediaStream?) async {
         let stagingDir = directory.appendingPathComponent("staging", isDirectory: true)
-        let videoTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_v.m4s")
-        let audioTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_a.m4s")
+        // 注意：AVURLAsset 依赖扩展名识别容器类型，不识别 `.m4s`（会抛出 AVError -11828 Cannot Open）；
+        // 使用标准 `.mp4` / `.m4a` 扩展名确保 AVFoundation 正常解析 fMP4 轨道。
+        let videoTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_v.mp4")
+        let audioTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_a.m4a")
         let muxedTemp = stagingDir.appendingPathComponent("\(transfer.uuidString)_muxed.mp4")
 
         defer {
@@ -480,7 +486,7 @@ actor DownloadService: DownloadsAPI {
 
         do {
             try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-            let videoWeight = audio != nil ? 0.80 : 0.95
+            let videoWeight = audio != nil ? 0.78 : 0.95
 
             try await downloadDashTrack(stream: video, destination: videoTemp) { [weak self] frac in
                 await self?.updateProgress(id: id, transfer: transfer, progress: frac * videoWeight)
@@ -489,10 +495,12 @@ actor DownloadService: DownloadsAPI {
 
             if let audio {
                 try await downloadDashTrack(stream: audio, destination: audioTemp) { [weak self] frac in
-                    await self?.updateProgress(id: id, transfer: transfer, progress: videoWeight + frac * 0.15)
+                    await self?.updateProgress(id: id, transfer: transfer, progress: videoWeight + frac * 0.17)
                 }
                 try Task.checkCancellation()
+                updateProgress(id: id, transfer: transfer, progress: 0.96)
                 try await muxTracks(videoURL: videoTemp, audioURL: audioTemp, outputURL: muxedTemp)
+                updateProgress(id: id, transfer: transfer, progress: 0.99)
             } else {
                 try FileManager.default.moveItem(at: videoTemp, to: muxedTemp)
             }
@@ -511,6 +519,7 @@ actor DownloadService: DownloadsAPI {
         } catch is CancellationError {
             return
         } catch {
+            downloadLogger.error("DASH download/mux failed for \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             fail(id, transfer: transfer)
         }
     }
@@ -528,56 +537,20 @@ actor DownloadService: DownloadsAPI {
         onProgress: @escaping @Sendable (Double) async -> Void
     ) async throws {
         var lastError: Error = ServiceError.unavailable
-        for candidateURL in stream.allURLs {
+        let candidates = BilibiliCDNOptimizer.prioritizedURLs(from: stream.allURLs)
+        for candidateURL in candidates {
+            try Task.checkCancellation()
             do {
-                var request = URLRequest(url: candidateURL)
-                request.httpShouldHandleCookies = false
-                for (name, value) in BilibiliConstants.mediaHeaders {
-                    request.setValue(value, forHTTPHeaderField: name)
-                }
-                let (bytes, response) = try await dashSession.bytes(for: request)
-                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                    throw ServiceError.unavailable
-                }
-                let expected = http.expectedContentLength
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
-                }
-                FileManager.default.createFile(atPath: destination.path, contents: nil)
-                let handle = try FileHandle(forWritingTo: destination)
-                defer { try? handle.close() }
-
-                var buffer = Data()
-                buffer.reserveCapacity(256 * 1024)
-                var written: Int64 = 0
-                var lastReported: Double = -0.02
-
-                for try await byte in bytes {
-                    try Task.checkCancellation()
-                    buffer.append(byte)
-                    if buffer.count >= 256 * 1024 {
-                        try handle.write(contentsOf: buffer)
-                        written += Int64(buffer.count)
-                        buffer.removeAll(keepingCapacity: true)
-                        if expected > 0 {
-                            let frac = min(1.0, Double(written) / Double(expected))
-                            if frac - lastReported >= 0.02 {
-                                lastReported = frac
-                                await onProgress(frac)
-                            }
-                        }
-                    }
-                }
-                if !buffer.isEmpty {
-                    try handle.write(contentsOf: buffer)
-                    written += Int64(buffer.count)
-                }
-                guard written > 0 else { throw ServiceError.unavailable }
-                await onProgress(1.0)
+                try await DashTrackDownloader.download(
+                    url: candidateURL,
+                    to: destination,
+                    onProgress: onProgress
+                )
                 return
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                downloadLogger.warning("DASH track candidate failed (\(candidateURL.host ?? "", privacy: .public)): \(error.localizedDescription, privacy: .public)")
                 lastError = error
                 continue
             }
@@ -609,11 +582,34 @@ actor DownloadService: DownloadsAPI {
             try FileManager.default.removeItem(at: outputURL)
         }
 
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+        // 优先无损 Passthrough 封装为 `.mp4`；若遇到少数 `hev1` 轨道被 `.mp4` 拒收，则回退 `.mov` 无损或高质量重封装。
+        if let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) {
+            exporter.shouldOptimizeForNetworkUse = true
+            do {
+                try await exporter.export(to: outputURL, as: .mp4)
+                return
+            } catch {
+                downloadLogger.warning("Passthrough .mp4 export failed, retrying fallback: \(error.localizedDescription, privacy: .public)")
+                try? FileManager.default.removeItem(at: outputURL)
+            }
+        }
+
+        if let movExporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
+           movExporter.supportedFileTypes.contains(.mov) {
+            movExporter.shouldOptimizeForNetworkUse = true
+            do {
+                try await movExporter.export(to: outputURL, as: .mov)
+                return
+            } catch {
+                try? FileManager.default.removeItem(at: outputURL)
+            }
+        }
+
+        guard let fallbackExporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
             throw ServiceError.unavailable
         }
-        exporter.shouldOptimizeForNetworkUse = true
-        try await exporter.export(to: outputURL, as: .mp4)
+        fallbackExporter.shouldOptimizeForNetworkUse = true
+        try await fallbackExporter.export(to: outputURL, as: .mp4)
     }
 
     private func receive(_ event: MediaDownloadDelegate.Event) async {
@@ -712,6 +708,130 @@ actor DownloadService: DownloadsAPI {
         for observer in observers.values {
             if observer.generation == activeGeneration {
                 observer.stream.yield(observer.mid == activeMID ? items(for: activeMID) : [])
+            }
+        }
+    }
+}
+
+/// 基于 `URLSessionDownloadTask` 的高吞吐 DASH 单轨下载器（替代逐字节 AsyncBytes 循环，避免高 CPU 占用并支持即时取消）。
+private nonisolated final class DashTrackDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let onProgress: @Sendable (Double) async -> Void
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var lastReported: Double = -0.02
+    private var finished = false
+
+    private init(destination: URL, onProgress: @escaping @Sendable (Double) async -> Void) {
+        self.destination = destination
+        self.onProgress = onProgress
+        super.init()
+    }
+
+    static func download(
+        url: URL,
+        to destination: URL,
+        onProgress: @escaping @Sendable (Double) async -> Void
+    ) async throws {
+        let delegate = DashTrackDownloader(destination: destination, onProgress: onProgress)
+        let config = URLSessionConfiguration.default
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 20
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        for (name, value) in BilibiliConstants.mediaHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let task = session.downloadTask(with: request)
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                delegate.setContinuation(cont)
+                task.resume()
+            }
+            session.finishTasksAndInvalidate()
+        } onCancel: {
+            task.cancel()
+            session.invalidateAndCancel()
+        }
+    }
+
+    private func setContinuation(_ cont: CheckedContinuation<Void, Error>) {
+        lock.lock()
+        continuation = cont
+        lock.unlock()
+    }
+
+    private func complete(_ result: Result<Void, Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume(with: result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let frac = min(1.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+        lock.lock()
+        let shouldReport = (frac - lastReported >= 0.015) || frac >= 1.0
+        if shouldReport { lastReported = frac }
+        lock.unlock()
+        if shouldReport {
+            let cb = onProgress
+            Task { await cb(frac) }
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        guard let http = downloadTask.response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else {
+            complete(.failure(ServiceError.unavailable))
+            return
+        }
+        do {
+            let size = try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size > 0 else {
+                complete(.failure(ServiceError.unavailable))
+                return
+            }
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: location, to: destination)
+            let cb = onProgress
+            Task { await cb(1.0) }
+            complete(.success(()))
+        } catch {
+            complete(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        if let error {
+            let ns = error as NSError
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled {
+                complete(.failure(CancellationError()))
+            } else {
+                complete(.failure(error))
             }
         }
     }
