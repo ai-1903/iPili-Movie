@@ -158,8 +158,11 @@ struct PlayerSettingsContainerSheet: View {
         case .sponsorSegment:
             SponsorSegmentSubmitView(
                 video: video,
+                currentCID: currentCID,
                 currentTime: playerController.currentTime,
+                duration: playerController.duration,
                 onSubmitted: { msg in
+                    playerController.refreshSponsorSegments()
                     onToast(msg)
                     dismiss()
                 }
@@ -633,22 +636,48 @@ private struct PlayerPlaybackInfoView: View {
 }
 
 private struct SponsorSegmentSubmitView: View {
+    @Environment(AppServices.self) private var services: AppServices?
+
     let video: Video?
+    let currentCID: Int
     let currentTime: Double
+    let duration: Double
     let onSubmitted: (String) -> Void
 
-    @State private var category = "恰饭/赞助"
+    @State private var category: SponsorCategory = .sponsor
     @State private var startTime: Double
     @State private var endTime: Double
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
 
-    private let categories = ["恰饭/赞助", "片头曲", "片尾曲", "一键三连提醒", "精彩时刻"]
+    private let categories: [SponsorCategory] = [
+        .sponsor, .selfpromo, .intro, .outro, .padding, .interaction, .poiHighlight, .exclusiveAccess
+    ]
 
-    init(video: Video?, currentTime: Double, onSubmitted: @escaping (String) -> Void) {
+    init(video: Video?, currentCID: Int, currentTime: Double, duration: Double, onSubmitted: @escaping (String) -> Void) {
         self.video = video
+        self.currentCID = currentCID
         self.currentTime = currentTime
+        self.duration = duration
         self.onSubmitted = onSubmitted
-        _startTime = State(initialValue: max(0, currentTime - 5))
-        _endTime = State(initialValue: currentTime + 15)
+        let start = max(0, currentTime - 5)
+        let maxEnd = duration > 0 ? duration : (currentTime + 15)
+        _startTime = State(initialValue: start)
+        _endTime = State(initialValue: min(maxEnd, max(start + 1, currentTime + 15)))
+    }
+
+    private var canSubmit: Bool {
+        guard let video, video.bvid.hasPrefix("BV"), currentCID > 0, duration > 0, !isSubmitting else {
+            return false
+        }
+        switch category.defaultAction {
+        case "full":
+            return true
+        case "poi":
+            return startTime >= 0 && startTime <= duration
+        default:
+            return startTime >= 0 && endTime > startTime && endTime <= duration
+        }
     }
 
     var body: some View {
@@ -657,47 +686,109 @@ private struct SponsorSegmentSubmitView: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "选择片段类型",
-                        options: categories.map { ($0, $0, nil) },
+                        options: categories.map { ($0, $0.title, nil) },
                         selection: $category
                     )
                 } label: {
-                    LabeledContent("类型", value: category)
+                    LabeledContent("类型", value: category.title)
                 }
             }
 
-            Section("起止时间") {
-                LabeledContent("开始时间", value: Format.duration(startTime))
-                Button {
-                    startTime = currentTime
-                    if endTime <= startTime { endTime = startTime + 10 }
-                } label: {
-                    Text("设为当前时间点（\(Format.duration(currentTime))）")
-                        .foregroundStyle(.white)
+            if category.defaultAction != "full" {
+                Section("起止时间") {
+                    LabeledContent("开始时间", value: Format.duration(startTime))
+                    Button {
+                        startTime = currentTime
+                        if category.defaultAction == "poi" {
+                            endTime = startTime
+                        } else if endTime <= startTime {
+                            endTime = min(duration > 0 ? duration : startTime + 10, startTime + 10)
+                        }
+                    } label: {
+                        Text("设为当前时间点（\(Format.duration(currentTime))）")
+                            .foregroundStyle(.white)
+                    }
+
+                    if category.defaultAction == "skip" {
+                        LabeledContent("结束时间", value: Format.duration(endTime))
+                        Button {
+                            let target = endTime + 15
+                            endTime = duration > 0 ? min(duration, target) : target
+                        } label: {
+                            Text("结束时间 +15 秒")
+                                .foregroundStyle(.white)
+                        }
+                    }
                 }
-                LabeledContent("结束时间", value: Format.duration(endTime))
-                Button {
-                    endTime += 15
-                } label: {
-                    Text("结束时间 +15 秒")
-                        .foregroundStyle(.white)
+            }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
             }
 
             Section {
                 Button {
-                    onSubmitted("已记录「\(category)」片段（\(Format.duration(startTime)) - \(Format.duration(endTime))）")
+                    Task { await submitSegment() }
                 } label: {
-                    Text("提交片段标记")
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                    Group {
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("提交片段标记")
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .disabled(video == nil || endTime <= startTime)
+                .disabled(!canSubmit)
             }
         }
         .navigationTitle("提交片段")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+
+    private func submitSegment() async {
+        guard let video, let settings = services?.settings else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        let client = SponsorBlockClient(server: settings.preferences.sponsorBlockServer)
+        let userID = settings.sponsorUserID()
+        let submitStart: Double
+        let submitEnd: Double
+        switch category.defaultAction {
+        case "full":
+            submitStart = 0
+            submitEnd = 0
+        case "poi":
+            submitStart = startTime
+            submitEnd = startTime
+        default:
+            submitStart = startTime
+            submitEnd = endTime
+        }
+
+        do {
+            try await client.submit(
+                bvid: video.bvid,
+                cid: currentCID,
+                duration: duration,
+                category: category,
+                start: submitStart,
+                end: submitEnd,
+                userID: userID
+            )
+            onSubmitted("已提交「\(category.title)」片段")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

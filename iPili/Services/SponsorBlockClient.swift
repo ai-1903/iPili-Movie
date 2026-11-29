@@ -42,6 +42,20 @@ nonisolated enum SponsorSkipMode: String, Codable, CaseIterable, Identifiable, S
     }
 }
 
+nonisolated enum SponsorWatermarkKind: Equatable, Sendable {
+    case exclusiveAccess
+    case sponsor
+
+    var message: String {
+        switch self {
+        case .exclusiveAccess:
+            "本视频为独家抢先体验"
+        case .sponsor:
+            "本视频包含赞助内容"
+        }
+    }
+}
+
 nonisolated struct SponsorSegment: Identifiable, Equatable, Sendable {
     let id: String
     let category: SponsorCategory
@@ -52,6 +66,31 @@ nonisolated struct SponsorSegment: Identifiable, Equatable, Sendable {
 
     func contains(_ time: Double) -> Bool {
         action == "skip" && time >= start && time < end
+    }
+
+    /// 手动跳过按钮的展示窗口：从片段起点前 1.5 秒开始（最早在视频第 2 秒出现），持续至片段终点。
+    func shouldOfferSkipButton(at time: Double) -> Bool {
+        guard action == "skip", end > start else { return false }
+        let appearTime = max(2.0, start - 1.5)
+        return time >= appearTime && time < end
+    }
+
+    func skipButtonTitle(videoDuration: Double = 0) -> String {
+        switch category {
+        case .sponsor, .selfpromo:
+            return "跳过推广"
+        case .intro:
+            return "跳过片头"
+        case .outro:
+            return "跳过片尾"
+        case .padding:
+            if videoDuration > 0 && end >= videoDuration - 15 {
+                return "跳过片尾"
+            }
+            return "跳过片头"
+        default:
+            return "跳过\(category.title)"
+        }
     }
 }
 
@@ -195,9 +234,6 @@ nonisolated struct SponsorPlaybackSettings: Equatable, Sendable {
     }
 
     static func defaultMode(for category: SponsorCategory) -> SponsorSkipMode {
-        switch category {
-        case .sponsor, .intro, .outro: .once
-        default: .manual
-        }
+        .manual
     }
 }

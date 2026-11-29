@@ -17,6 +17,7 @@ struct MacRootView: View {
 
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(AppUpdateCoordinator.self) private var updateCoordinator: AppUpdateCoordinator?
     @Environment(SearchHistoryStore.self) private var history
     @Environment(LibraryCollectionsStore.self) private var collectionsStore
     @Environment(PlayerRouter.self) private var playerRouter
@@ -113,6 +114,16 @@ struct MacRootView: View {
                 Task { await services.account.signOut() }
             }
             Button("取消", role: .cancel) {}
+        }
+        .task {
+            await updateCoordinator?.checkOnLaunchIfNeeded(autoCheckEnabled: services.settings.preferences.autoCheckUpdate)
+        }
+        .sheet(item: Binding(
+            get: { updateCoordinator?.presentedRelease },
+            set: { updateCoordinator?.presentedRelease = $0 }
+        )) { release in
+            AppUpdateFullScreenView(release: release)
+                .frame(minWidth: 420, minHeight: 540)
         }
     }
 

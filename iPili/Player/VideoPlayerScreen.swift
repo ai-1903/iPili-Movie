@@ -413,6 +413,14 @@ struct VideoPlayerScreen: View {
             controller.setVolume(Float(newPrefs.playerVolume))
             pipManager.autoPiPOnBackground = newPrefs.autoPiPOnBackground
         }
+        .onChange(of: services.map { SponsorPlaybackSettings($0.settings.preferences) }, initial: true) { _, config in
+            guard let config else { return }
+            controller.configureSponsorPlayback(config)
+        }
+        .onChange(of: controller.sponsorSkipNotice) { _, notice in
+            guard let notice else { return }
+            showToast("已跳过 \(notice.title)")
+        }
         .onChange(of: controller.isPlaying) { _, playing in
             pipManager.updateAutoStartFromInline()
             if playing && isPortraitVideoDismissed && !pipManager.isPiPActive && !pipManager.isStartingPiP {
@@ -545,6 +553,42 @@ struct VideoPlayerScreen: View {
                             preset: services?.settings.preferences.subtitlePreset ?? .default,
                             bottomPadding: (showControls ? 148 : 28) + safeArea.bottom
                         )
+                    }
+
+                    // 左上角赞助 / 独家抢先体验水印（开始播放时触发，支持 HDR 与大模糊黑阴影）
+                    if !controller.isUnavailable && activeVideoHeight > 80 {
+                        VStack {
+                            HStack {
+                                SponsorWatermarkOverlayView(
+                                    kind: controller.sponsorWatermark,
+                                    isPlaying: controller.isPlaying,
+                                    sessionKey: "\(currentBVID)#\(currentCID)"
+                                )
+                                .padding(.leading, max(20, safeArea.leading + 14))
+                                .padding(.top, (!isLandscape && panelOpen) ? 14 : (showControls ? topHeaderBlockHeight + 14 : max(20, safeArea.top + 14)))
+                                Spacer(minLength: 0)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .allowsHitTesting(false)
+                    }
+
+                    // 右下角内容跳过按钮（48pt 白色圆角胶囊，渐变出现/消失）
+                    if !controller.isUnavailable && !panelOpen && activeVideoHeight > 80 {
+                        VStack {
+                            Spacer(minLength: 0)
+                            HStack {
+                                Spacer(minLength: 0)
+                                SponsorSkipButtonView(
+                                    segment: controller.offeredSponsorSegment,
+                                    videoDuration: controller.duration
+                                ) { segment in
+                                    controller.jumpSponsorSegment(segment)
+                                }
+                                .padding(.trailing, max(20, trailingPad))
+                                .padding(.bottom, showControls ? (bottomControlsHeight + bottomPad + 14) : (bottomPad + 14))
+                            }
+                        }
                     }
 
                     if controller.isUnavailable && activeVideoHeight > 40 {

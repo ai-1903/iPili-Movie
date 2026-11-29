@@ -19,6 +19,7 @@ struct RootView: View {
     @Environment(\.videoRepository) private var repository
     @Environment(AppServices.self) private var services
     @Environment(AppUIState.self) private var uiState
+    @Environment(AppUpdateCoordinator.self) private var updateCoordinator: AppUpdateCoordinator?
 
     @AppStorage("ipili.tabView.customization.v8") private var tabCustomization = TabViewCustomization()
 
@@ -78,6 +79,9 @@ struct RootView: View {
         .task(id: services.accountGeneration) {
             await collectionsStore.loadIfNeeded(using: services)
         }
+        .task {
+            await updateCoordinator?.checkOnLaunchIfNeeded(autoCheckEnabled: services.settings.preferences.autoCheckUpdate)
+        }
         .onChange(of: scenePhase) { _, newPhase in
             clipboardMonitor.handleScenePhaseChange(
                 newPhase,
@@ -124,6 +128,12 @@ struct RootView: View {
         .fullScreenCover(isPresented: $playerRouter.isPresented) {
             VideoPlayerScreen(router: playerRouter, pipManager: pipManager)
                 .id(playerRouter.presentationGeneration)
+        }
+        .fullScreenCover(item: Binding(
+            get: { updateCoordinator?.presentedRelease },
+            set: { updateCoordinator?.presentedRelease = $0 }
+        )) { release in
+            AppUpdateFullScreenView(release: release)
         }
         .sheet(item: Binding(
             get: { uiState.presentedProgramSeasonID.map { IdentifiableSeasonID(id: $0) } },

@@ -25,6 +25,7 @@ struct iPiliApp: App {
     @State private var services: AppServices
     @State private var uiState = AppUIState()
     @State private var commentWindowCoordinator = CommentWindowCoordinator()
+    @State private var updateCoordinator = AppUpdateCoordinator()
     #if os(macOS)
     @State private var macSearchHistory = SearchHistoryStore()
     @State private var macCollectionsStore = LibraryCollectionsStore()
@@ -52,6 +53,7 @@ struct iPiliApp: App {
                 .environment(services)
                 .environment(uiState)
                 .environment(commentWindowCoordinator)
+                .environment(updateCoordinator)
                 .environment(macSearchHistory)
                 .environment(macCollectionsStore)
                 .environment(macPlayerRouter)
@@ -67,6 +69,7 @@ struct iPiliApp: App {
                 .environment(services)
                 .environment(uiState)
                 .environment(commentWindowCoordinator)
+                .environment(updateCoordinator)
                 .task { try? await services.account.restore() }
                 .task(id: services.accountGeneration) {
                     await services.synchronizeDownloads()

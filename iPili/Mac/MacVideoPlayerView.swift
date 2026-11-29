@@ -85,6 +85,13 @@ struct MacVideoPlayerView: View {
         .task(id: currentRoute?.id) {
             await loadCurrentRoute()
         }
+        .onChange(of: SponsorPlaybackSettings(services.settings.preferences), initial: true) { _, config in
+            controller.configureSponsorPlayback(config)
+        }
+        .onChange(of: controller.sponsorSkipNotice) { _, notice in
+            guard let notice else { return }
+            uiState.showToast("已跳过 \(notice.title)")
+        }
         .onAppear {
             syncDanmakuPreferences()
             controller.onPlaybackEnded = { [weak router] in
@@ -140,6 +147,42 @@ struct MacVideoPlayerView: View {
                         .animation(.easeInOut(duration: 0.2), value: shouldShowControls)
                 }
                 .allowsHitTesting(false)
+            }
+
+            // 左上角赞助 / 独家抢先体验水印
+            if !controller.isUnavailable {
+                VStack {
+                    HStack {
+                        SponsorWatermarkOverlayView(
+                            kind: controller.sponsorWatermark,
+                            isPlaying: controller.isPlaying,
+                            sessionKey: "\(currentRoute?.bvid ?? "")#\(currentCID)"
+                        )
+                        .padding(.leading, 22)
+                        .padding(.top, shouldShowControls ? 64 : 22)
+                        Spacer(minLength: 0)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .allowsHitTesting(false)
+            }
+
+            // 右下角内容跳过按钮
+            if !controller.isUnavailable {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        SponsorSkipButtonView(
+                            segment: controller.offeredSponsorSegment,
+                            videoDuration: controller.duration
+                        ) { segment in
+                            controller.jumpSponsorSegment(segment)
+                        }
+                        .padding(.trailing, 24)
+                        .padding(.bottom, shouldShowControls ? 112 : 24)
+                    }
+                }
             }
 
             // 缓冲 / 错误状态
