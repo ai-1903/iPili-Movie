@@ -2164,12 +2164,27 @@ struct VideoPlayerScreen: View {
             danmakuController.configure(cid: episode.cid, repository: repository)
 
             if !reusingActivePlayback || !controller.isAlreadyLoaded(bvid: "ep:\(episode.id)", cid: episode.cid) {
+                controller.historyRecorder.configure(
+                    target: .pgc(
+                        episodeID: episode.id,
+                        seasonID: season.summary.id,
+                        bvid: episode.bvid,
+                        cid: episode.cid,
+                        subType: season.summary.seasonType
+                    ),
+                    services: services
+                )
                 let preferredQuality = services?.settings.preferences.defaultQuality ?? 80
                 let info = try? await pgc.playInfo(for: episode, quality: preferredQuality)
                 guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
                 if let info {
                     controller.setRate(Float(services?.settings.preferences.defaultPlaybackSpeed ?? 1.0))
-                    controller.load(episode: episode, info: info, autoplay: services?.settings.preferences.autoplay ?? true)
+                    // 「记忆上次播放进度」开启且确实是历史条目指向的那一集时才续播。
+                    let resumeSeconds = (services?.settings.preferences.rememberPlaybackPosition ?? true)
+                        && context.episodeID == episode.id ? context.resumeSeconds : nil
+                    controller.load(episode: episode, info: info,
+                                    autoplay: services?.settings.preferences.autoplay ?? true,
+                                    resumeAt: resumeSeconds)
                     applyAutoSubtitlePreference(from: info)
                 } else {
                     controller.load(
@@ -2203,6 +2218,7 @@ struct VideoPlayerScreen: View {
               let route = router.current,
               let pgc = services?.pgc,
               episode.id != activePGCEpisode?.id else { return }
+        controller.historyRecorder.flush(.changingPart)
         controller.stopAndUnload()
         partRequest = UUID()
         let request = partRequest
@@ -2229,6 +2245,16 @@ struct VideoPlayerScreen: View {
 
         let info = try? await pgc.playInfo(for: episode, quality: controller.selectedQuality)
         guard !Task.isCancelled, router.current?.id == route.id, partRequest == request else { return }
+        controller.historyRecorder.configure(
+            target: .pgc(
+                episodeID: episode.id,
+                seasonID: season.summary.id,
+                bvid: episode.bvid,
+                cid: episode.cid,
+                subType: season.summary.seasonType
+            ),
+            services: services
+        )
         controller.load(
             episode: episode,
             info: info ?? PlayInfo(url: nil, cid: episode.cid, quality: controller.selectedQuality, acceptQuality: [], acceptDesc: [], subtitles: []),

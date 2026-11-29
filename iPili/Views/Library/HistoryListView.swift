@@ -96,7 +96,7 @@ final class HistoryViewModel {
 
     func remove(_ entry: HistoryEntry, using services: AppServices, uiState: AppUIState) async {
         do {
-            try await services.history.remove(entry.id)
+            try await services.history.remove(entry.deleteKey)
             entries.removeAll { $0.id == entry.id }
             remoteSearchResults?.removeAll { $0.id == entry.id }
             pinnedIDs.removeAll { $0 == entry.id }
@@ -209,7 +209,7 @@ struct HistoryListView: View {
                     AdaptiveContentCard(
                         descriptor: cardDescriptor(for: entry, isPinned: isPinned),
                         onTap: {
-                            if entry.playbackKey != nil {
+                            if entry.canOpen {
                                 playerRouter.open(entry)
                             } else {
                                 uiState.showToast("该类型内容暂不支持播放")
@@ -279,7 +279,7 @@ struct HistoryListView: View {
             ForEach(displayedEntries) { entry in
                 let isPinned = viewModel.pinnedIDs.contains(entry.id)
                 Button {
-                    if entry.playbackKey != nil {
+                    if entry.canOpen {
                         playerRouter.open(entry)
                     } else {
                         uiState.showToast("该类型内容暂不支持播放")
@@ -287,11 +287,11 @@ struct HistoryListView: View {
                 } label: {
                     LibraryMediaRow(
                         title: entry.title,
-                        subtitle: entry.authorName,
+                        subtitle: entry.subtitle,
                         detail: progressText(for: entry),
                         coverURL: entry.coverURL,
                         duration: entry.durationSeconds,
-                        isPlayable: entry.playbackKey != nil,
+                        isPlayable: entry.canOpen,
                         isPinned: isPinned
                     )
                 }
@@ -347,15 +347,23 @@ struct HistoryListView: View {
         return AdaptiveCardDescriptor(
             kind: .video,
             title: entry.title,
-            subtitle: entry.authorName,
+            subtitle: entry.subtitle,
             footnote: progressText(for: entry),
             coverURL: entry.coverURL,
             durationSeconds: entry.durationSeconds,
             topLeadingBadge: isPinned ? .init("置顶", systemImage: "pin.fill", tint: .indigo) : nil,
-            topTrailingBadge: entry.playbackKey == nil ? .init("暂不可播", tint: .gray) : nil,
+            topTrailingBadge: trailingBadge(for: entry),
             progress: ratio,
-            isPlayable: entry.playbackKey != nil
+            isPlayable: entry.canOpen
         )
+    }
+
+    /// 右上角角标：番剧 / 课程 / 直播 / 专栏显示类型，仅真正不可播的条目才提示「暂不可播」。
+    private func trailingBadge(for entry: HistoryEntry) -> AdaptiveCardDescriptor.Badge? {
+        if let label = entry.typeLabel {
+            return .init(label, tint: entry.canOpen ? .accentColor : .gray)
+        }
+        return entry.canOpen ? nil : .init("暂不可播", tint: .gray)
     }
 
     private func progressText(for entry: HistoryEntry) -> String {

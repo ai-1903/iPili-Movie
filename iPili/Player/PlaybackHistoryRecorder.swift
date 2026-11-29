@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 final class PlaybackHistoryRecorder {
-    private var key: PlaybackKey?
+    private var target: PlaybackHistoryTarget?
     private var generation: Int?
     private var history: (any HistoryAPI)?
     private var lastReport: TimeInterval?
@@ -11,7 +11,12 @@ final class PlaybackHistoryRecorder {
     private var pending: Task<Void, Never>?
 
     func configure(key: PlaybackKey?, services: AppServices?) {
-        self.key = key
+        configure(target: key.map(PlaybackHistoryTarget.archive), services: services)
+    }
+
+    /// 番剧 / 影视等非稿件内容使用显式目标（`type=4` + epid / 季 id）。
+    func configure(target: PlaybackHistoryTarget?, services: AppServices?) {
+        self.target = target
         generation = services?.accountGeneration
         if let services, case .authenticated = services.account.state { history = services.history }
         else { history = nil }
@@ -45,8 +50,8 @@ final class PlaybackHistoryRecorder {
     }
 
     private func emit(_ reason: PlaybackHistoryEvent.Reason) {
-        guard let key, let history else { return }
-        let event = PlaybackHistoryEvent(key: key, positionSeconds: lastPosition, reason: reason)
+        guard let target, let history else { return }
+        let event = PlaybackHistoryEvent(target: target, positionSeconds: lastPosition, reason: reason)
         let generation = generation
         let previous = pending
         pending = Task {

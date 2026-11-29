@@ -11,6 +11,8 @@ struct PGCPlaybackContext: Hashable, Sendable {
     let seasonID: Int?
     let episodeID: Int
     let season: PGCSeason?
+    /// 从浏览记录等入口进入时携带的续播秒数。
+    var resumeSeconds: Int? = nil
 }
 
 struct VideoHistoryEntry: Identifiable, Hashable, Sendable {
@@ -119,22 +121,33 @@ final class PlayerRouter {
         stack = [VideoHistoryEntry(bvid: bvid, title: title)]
     }
 
-    func openPGC(seasonID: Int?, episodeID: Int, title: String, season: PGCSeason? = nil) {
+    func openPGC(
+        seasonID: Int?, episodeID: Int, title: String,
+        season: PGCSeason? = nil, resumeSeconds: Int? = nil
+    ) {
         queue.clear()
         stack = [
             VideoHistoryEntry(
                 bvid: "ep:\(episodeID)",
                 title: title,
-                pgcContext: PGCPlaybackContext(seasonID: seasonID, episodeID: episodeID, season: season)
+                pgcContext: PGCPlaybackContext(
+                    seasonID: seasonID, episodeID: episodeID, season: season,
+                    resumeSeconds: resumeSeconds
+                )
             )
         ]
     }
 
     func open(_ entry: HistoryEntry) {
-        guard let key = entry.playbackKey else { return }
-        queue.clear()
-        stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
-                                   resume: key, resumeSeconds: entry.resumeSeconds)]
+        if let key = entry.playbackKey {
+            queue.clear()
+            stack = [VideoHistoryEntry(bvid: key.video.bvid, title: entry.title,
+                                       resume: key, resumeSeconds: entry.resumeSeconds)]
+        } else if let episodeID = entry.pgcEpisodeID {
+            // 番剧 / 影视：历史条目只给出 epid，由 PGC 播放路径补全季信息与分集列表。
+            openPGC(seasonID: nil, episodeID: episodeID, title: entry.playbackTitle,
+                    resumeSeconds: entry.resumeSeconds)
+        }
     }
 
     func openLocalDownload(title: String, bvid: String, url: URL) {

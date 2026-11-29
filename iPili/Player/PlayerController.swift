@@ -287,10 +287,10 @@ final class PlayerController: NSObject {
         }
     }
 
-    func load(episode: PGCEpisode, info: PlayInfo, autoplay: Bool = true, unavailableReason: String? = nil) {
+    func load(episode: PGCEpisode, info: PlayInfo, autoplay: Bool = true, resumeAt seconds: Int? = nil, unavailableReason: String? = nil) {
         let targetCID = info.cid > 0 ? info.cid : episode.cid
-        historyRecorder.configure(key: nil, services: nil)
-        load(bvid: "ep:\(episode.id)", cid: targetCID, info: info, autoplay: autoplay, unavailableReason: unavailableReason)
+        load(bvid: "ep:\(episode.id)", cid: targetCID, info: info, resumeAt: seconds,
+             autoplay: autoplay, unavailableReason: unavailableReason)
     }
 
     func switchQuality(to quality: Int, episode: PGCEpisode, using pgc: any PGCAPI) async {
