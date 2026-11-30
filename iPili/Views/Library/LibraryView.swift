@@ -18,6 +18,9 @@ struct LibraryView: View {
     @Environment(AppUIState.self) private var uiState
     @Environment(LibraryCollectionsStore.self) private var collectionsStore: LibraryCollectionsStore?
 
+    var externalPath: Binding<NavigationPath>? = nil
+    @State private var localPath = NavigationPath()
+
     @State private var localRecentCollections: [RecentCollectionCard] = []
     @State private var localIsLoadingRecent = false
     @State private var editingFolder: FavoriteFolder?
@@ -36,7 +39,7 @@ struct LibraryView: View {
     ]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: externalPath ?? $localPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     // 1. 资料库五大入口（参考图 4 无框清爽列表 + 分割线）

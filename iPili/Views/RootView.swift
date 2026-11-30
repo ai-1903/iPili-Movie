@@ -13,6 +13,9 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import CoreSpotlight
+#endif
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -35,6 +38,16 @@ struct RootView: View {
     @State private var clipboardMonitor = ClipboardVideoMonitor()
     @State private var sidebarState = SidebarPresentationState()
     @State private var editingSidebarFolder: FavoriteFolder?
+
+    @State private var libraryPath = NavigationPath()
+    #if os(iOS)
+    @State private var pendingSpotlightIdentifier: String?
+
+    private struct SpotlightRequest: Hashable {
+        let identifier: String?
+        let generation: Int?
+    }
+    #endif
 
     var body: some View {
         @Bindable var bindableUIState = uiState
@@ -74,6 +87,18 @@ struct RootView: View {
                 .allowsHitTesting(false)
             }
         }
+        #if os(iOS)
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            pendingSpotlightIdentifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String
+        }
+        .task(id: SpotlightRequest(identifier: pendingSpotlightIdentifier, generation: services.spotlightGeneration)) {
+            guard let identifier = pendingSpotlightIdentifier, services.spotlightGeneration != nil else { return }
+            await openSpotlightItem(identifier)
+            if !Task.isCancelled, pendingSpotlightIdentifier == identifier { pendingSpotlightIdentifier = nil }
+        }
+        .task(id: services.spotlightGeneration) { await services.observeSpotlightDownloads() }
+        .task(id: services.spotlightGeneration) { await services.refreshSpotlightLibrary() }
+        #endif
         .environment(playerRouter)
         .environment(collectionsStore)
         .environment(clipboardMonitor)
@@ -220,7 +245,7 @@ struct RootView: View {
                 // LibraryView 的内容层处理；快捷卡片 Tab 只做「追加 / 移出」，
                 // 不再用 if/else 切换整棵子树，避免 section.recent 被重复注册。
                 Tab("最近添加", systemImage: "clock.arrow.circlepath", value: AppTab.libraryOverview) {
-                    LibraryView()
+                    LibraryView(externalPath: $libraryPath)
                 }
                 .customizationID("tab.recent.overview")
 
@@ -302,7 +327,7 @@ struct RootView: View {
                 BangumiView()
             }
             Tab("资料库", systemImage: "rectangle.stack", value: AppTab.libraryOverview) {
-                LibraryView()
+                LibraryView(externalPath: $libraryPath)
             }
             Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
                 searchTabContent
@@ -312,6 +337,55 @@ struct RootView: View {
         .tabViewSearchActivation(.searchTabSelection)
         #endif
     }
+
+    #if os(iOS)
+    private func openSpotlightItem(_ identifier: String) async {
+        guard let route = LibrarySpotlightRoute(identifier: identifier),
+              services.account.state.profile?.mid == route.owner else {
+            uiState.showToast("此聚焦搜索条目不属于当前账号")
+            return
+        }
+        let generation = services.accountGeneration
+        do {
+            switch route.domain {
+            case "downloads":
+                guard let id = UUID(uuidString: route.key) else { throw ServiceError.invalidInput }
+                var snapshots = await services.downloads.updates().makeAsyncIterator()
+                guard let item = await snapshots.next()?.first(where: { $0.id == id && $0.phase == .completed }) else {
+                    throw ServiceError.invalidInput
+                }
+                let url = try await services.downloads.localPlaybackURL(id)
+                guard !Task.isCancelled, services.accountGeneration == generation else { return }
+                playerRouter.openLocalDownload(title: item.title, bvid: item.key.video.bvid, url: url)
+            case "folders":
+                guard let id = Int(route.key), id > 0,
+                      let library = services.interactions as? LibraryService,
+                      let folder = try await library.spotlightFavoriteFolder(id: id) else {
+                    throw ServiceError.invalidInput
+                }
+                guard !Task.isCancelled, services.accountGeneration == generation else { return }
+                selectedTab = .libraryOverview
+                libraryPath = NavigationPath([LibraryView.Route.favorites, .favoriteFolder(folder)])
+            case "collections":
+                let parts = route.key.split(separator: "-")
+                guard parts.count == 2, let rawKind = Int(parts[0]), let id = Int(parts[1]), id > 0,
+                      let kind = SubscriptionItem.Kind(rawValue: rawKind) else { throw ServiceError.invalidInput }
+                selectedTab = .libraryOverview
+                libraryPath = NavigationPath([LibraryView.Route.subscriptions,
+                                              .subscriptionDetail(.init(id: id, title: kind.label, kind: kind))])
+            default:
+                guard route.domain == "later" || route.domain.hasPrefix("favorites-") || route.domain.hasPrefix("season-"),
+                      route.key.hasPrefix("BV") else { throw ServiceError.invalidInput }
+                playerRouter.open(bvid: route.key, title: route.key)
+            }
+        } catch {
+            guard !Task.isCancelled, services.accountGeneration == generation else { return }
+            selectedTab = .libraryOverview
+            libraryPath = route.domain == "downloads" ? NavigationPath([LibraryView.Route.downloads]) : NavigationPath()
+            uiState.showToast("此资料库条目暂时无法打开")
+        }
+    }
+    #endif
 
     // MARK: - 共享搜索 Tab 内容（支持 B 站链接 / BV 号直达且不记入搜索历史）
 
