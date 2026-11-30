@@ -2,9 +2,14 @@ import SwiftUI
 
 #if os(iOS)
 import UIKit
+import CoreSpotlight
 
 @MainActor
 private final class DownloadAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, willContinueUserActivityWithType userActivityType: String) -> Bool {
+        userActivityType == CSQueryContinuationActionType || userActivityType == CSSearchableItemActionType
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         DownloadBackgroundEvents.register(identifier, handler: completionHandler)

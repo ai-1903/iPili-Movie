@@ -32,6 +32,32 @@ final class LibrarySpotlight {
         let key: String
         let title: String
         var subtitle: String? = nil
+        var videoID: String? = nil
+
+        var keywords: [String] {
+            var terms: [String] = []
+            var seen = Set<String>()
+            func add(_ term: String) {
+                guard !term.isEmpty, seen.insert(term).inserted else { return }
+                terms.append(term)
+            }
+
+            if let identifier = videoID ?? (key.hasPrefix("BV") ? key : nil) { add(identifier) }
+            for source in [subtitle, title].compactMap({ $0 }) {
+                let text = source.trimmingCharacters(in: .whitespacesAndNewlines)
+                if source == subtitle { add(text) }
+                var previousHan: Character?
+                for character in text.prefix(160) {
+                    if character.unicodeScalars.first?.properties.isIdeographic == true {
+                        if let previousHan { add(String(previousHan) + String(character)) }
+                        previousHan = character
+                    } else {
+                        previousHan = nil
+                    }
+                }
+            }
+            return terms
+        }
     }
 
     #if os(iOS)
@@ -85,6 +111,8 @@ final class LibrarySpotlight {
             let items = entries.filter { !$0.key.isEmpty && !$0.title.isEmpty }.map { entry in
                 let attributes = CSSearchableItemAttributeSet(contentType: UTType.content)
                 attributes.title = entry.title
+                attributes.displayName = entry.title
+                attributes.keywords = entry.keywords
                 attributes.contentDescription = entry.subtitle
                 let route = LibrarySpotlightRoute(owner: owner, domain: domain, key: entry.key)
                 let item = CSSearchableItem(uniqueIdentifier: route.identifier,

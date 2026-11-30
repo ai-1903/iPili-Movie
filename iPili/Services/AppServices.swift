@@ -80,7 +80,8 @@ final class AppServices {
         for await snapshot in await downloads.updates() {
             guard !Task.isCancelled, accountGeneration == session.generation else { return }
             let entries = snapshot.filter { $0.phase == .completed }.map {
-                LibrarySpotlight.Entry(key: $0.id.uuidString, title: $0.title, subtitle: "已下载")
+                LibrarySpotlight.Entry(key: $0.id.uuidString, title: $0.title, subtitle: "已下载",
+                                       videoID: $0.key.video.bvid)
             }.sorted { $0.key < $1.key }
             guard previous != entries else { continue }
             previous = entries
