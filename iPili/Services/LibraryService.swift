@@ -418,7 +418,118 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         return (try? await blockedIDs()) ?? []
     }
 
-    init(api: SignedInAPI) { self.api = api }
+    private let spotlight: LibrarySpotlight?
+
+    init(api: SignedInAPI, spotlight: LibrarySpotlight? = nil) {
+        self.api = api
+        self.spotlight = spotlight
+    }
+
+    private func index(_ entries: [LibrarySpotlight.Entry], domain: String,
+                       owner: Int, generation: Int, replacing: Bool = false) async {
+        await spotlight?.update(entries, domain: domain, owner: owner, generation: generation,
+                                account: api.account, replacing: replacing)
+    }
+
+    private func indexVideos(_ videos: [FavoriteVideo], domain: String,
+                             owner: Int, generation: Int, replacing: Bool = false) async {
+        let entries = videos.compactMap { video -> LibrarySpotlight.Entry? in
+            guard let key = video.video else { return nil }
+            return .init(key: key.bvid, title: video.title, subtitle: video.upperName)
+        }
+        await index(entries, domain: domain, owner: owner, generation: generation, replacing: replacing)
+    }
+
+    #if os(iOS)
+    func refreshSpotlightLibrary(generation: Int) async {
+        guard spotlight != nil,
+              let session = try? await api.account.snapshot(),
+              session.generation == generation else { return }
+
+        var laterEntries: [WatchLaterEntry] = []
+        var laterCursor: WatchLaterCursor?
+        repeat {
+            guard (try? await api.account.check(generation)) != nil,
+                  let result = try? await page(keyword: "", after: laterCursor) else { break }
+            laterEntries.append(contentsOf: result.items)
+            laterCursor = result.next
+            if laterCursor == nil {
+                await index(watchLaterEntries(laterEntries), domain: "later", owner: session.mid,
+                            generation: generation, replacing: true)
+            }
+        } while laterCursor != nil
+
+        if let firstFolders = try? await favoriteFolders() {
+            var folders = firstFolders
+            if firstFolders.count >= 50,
+               let data = try? await api.request("/x/v3/fav/folder/created/list-all", query: [
+                   "up_mid": String(session.mid)
+               ], expectedGeneration: generation),
+               let rows = data["list"].items {
+                let fullList = rows.compactMap(Self.parseFavoriteFolder)
+                let enriched = Dictionary(firstFolders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                folders = fullList.map { enriched[$0.id] ?? $0 }
+                await index(folders.map { .init(key: String($0.id), title: $0.title) }, domain: "folders",
+                            owner: session.mid, generation: generation, replacing: true)
+            }
+            for folder in folders where !Task.isCancelled {
+                var videos: [FavoriteVideo] = []
+                var cursor: FavoritesCursor?
+                repeat {
+                    guard (try? await api.account.check(generation)) != nil,
+                          let result = try? await favoriteFolderDetail(folderID: folder.id, after: cursor)
+                    else { break }
+                    videos.append(contentsOf: result.page.items)
+                    cursor = result.page.next
+                    if cursor == nil {
+                        await indexVideos(videos, domain: "favorites-\(folder.id)", owner: session.mid,
+                                          generation: generation, replacing: true)
+                    }
+                } while cursor != nil
+            }
+        }
+
+        var collections: [SubscriptionItem] = []
+        var subscriptionCursor: SubscriptionCursor?
+        repeat {
+            guard (try? await api.account.check(generation)) != nil,
+                  let result = try? await subscriptions(after: subscriptionCursor) else { break }
+            collections.append(contentsOf: result.items)
+            subscriptionCursor = result.next
+            if subscriptionCursor == nil {
+                await index(subscriptionEntries(collections), domain: "collections", owner: session.mid,
+                            generation: generation, replacing: true)
+            }
+        } while subscriptionCursor != nil
+
+        for item in collections where !Task.isCancelled {
+            var videos: [FavoriteVideo] = []
+            var page = 1
+            while (try? await api.account.check(generation)) != nil,
+                  let detail = try? await subscriptionDetail(for: item, page: page) {
+                videos.append(contentsOf: detail.items)
+                if !detail.hasMore {
+                    let domain = item.kind == .folder ? "favorites-\(item.id)" : "season-\(item.id)"
+                    await indexVideos(videos, domain: domain, owner: session.mid,
+                                      generation: generation, replacing: true)
+                    break
+                }
+                page += 1
+            }
+        }
+    }
+    #endif
+
+    private func watchLaterEntries(_ entries: [WatchLaterEntry]) -> [LibrarySpotlight.Entry] {
+        entries.compactMap { entry in
+            guard entry.isPlayable, let bvid = entry.bvid else { return nil }
+            return .init(key: bvid, title: entry.title, subtitle: entry.authorName)
+        }
+    }
+
+    private func subscriptionEntries(_ items: [SubscriptionItem]) -> [LibrarySpotlight.Entry] {
+        items.map { .init(key: "\($0.kind.rawValue)-\($0.id)", title: $0.title, subtitle: $0.upperName) }
+    }
 
     // MARK: - 浏览记录
 
@@ -662,12 +773,32 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             "ps": "50",
         ], expectedGeneration: session.generation)
         let rich = (data["list"].items ?? []).compactMap(Self.parseFavoriteFolder)
-        if !rich.isEmpty { return rich }
+        if !rich.isEmpty {
+            let isComplete = data["has_more"].flag == false || rich.count < 50
+            await index(rich.map { .init(key: String($0.id), title: $0.title) },
+                        domain: "folders", owner: session.mid, generation: session.generation, replacing: isComplete)
+            return rich
+        }
         let fallback = try await api.request("/x/v3/fav/folder/created/list-all", query: [
             "up_mid": String(session.mid),
         ], expectedGeneration: session.generation)
-        return (fallback["list"].items ?? []).compactMap(Self.parseFavoriteFolder)
+        let folders = (fallback["list"].items ?? []).compactMap(Self.parseFavoriteFolder)
+        await index(folders.map { .init(key: String($0.id), title: $0.title) },
+                    domain: "folders", owner: session.mid, generation: session.generation, replacing: true)
+        return folders
     }
+
+    #if os(iOS)
+    func spotlightFavoriteFolder(id: Int) async throws -> FavoriteFolder? {
+        let session = try await api.account.snapshot()
+        let folders = try await favoriteFolders()
+        if let folder = folders.first(where: { $0.id == id }) { return folder }
+        let data = try await api.request("/x/v3/fav/folder/created/list-all", query: [
+            "up_mid": String(session.mid)
+        ], expectedGeneration: session.generation)
+        return (data["list"].items ?? []).compactMap(Self.parseFavoriteFolder).first { $0.id == id }
+    }
+    #endif
 
     private static func parseFavoriteFolder(_ row: BiliJSON) -> FavoriteFolder? {
         guard let id = row["id"].int else { return nil }
@@ -719,12 +850,13 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         after cursor: FavoritesCursor?
     ) async throws -> (info: CollectionHeaderInfo?, page: CursorPage<FavoriteVideo, FavoritesCursor>) {
         guard folderID > 0, cursor == nil || cursor?.folderID == folderID else { throw ServiceError.invalidInput }
+        let session = try await api.account.snapshot()
         let page = cursor?.page ?? 1
         let data = try await api.request("/x/v3/fav/resource/list", query: [
             "media_id": String(folderID), "pn": String(page), "ps": "20",
             "keyword": keyword, "order": "mtime",
             "type": "0", "tid": "0", "platform": "web"
-        ])
+        ], expectedGeneration: session.generation)
         let info = Self.parseCollectionInfo(data["info"], kindLabel: "收藏夹")
         let rows = data["medias"].items ?? []
         let items = rows.compactMap { row -> FavoriteVideo? in
@@ -743,6 +875,8 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         }
         let next = !rows.isEmpty && data["has_more"].flag == true
             ? FavoritesCursor(folderID: folderID, page: page + 1) : nil
+        await indexVideos(items, domain: "favorites-\(folderID)", owner: session.mid,
+                          generation: session.generation, replacing: cursor == nil && next == nil && keyword.isEmpty)
         return (info, CursorPage(items: items, next: next))
     }
 
@@ -751,11 +885,22 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             throw ServiceError.invalidInput
         }
         if add.isEmpty && remove.isEmpty { return try await relation(for: video) }
-        return try await mutate(for: video, path: "/x/v3/fav/resource/batch-deal", fields: [
+        let session = try await api.account.snapshot()
+        let relation = try await mutate(for: video, path: "/x/v3/fav/resource/batch-deal", fields: [
             "resources": "\(video.aid):2",
             "add_media_ids": add.sorted().map(String.init).joined(separator: ","),
             "del_media_ids": remove.sorted().map(String.init).joined(separator: ",")
         ])
+        if let spotlight {
+            for folder in remove {
+                await spotlight.remove(domain: "favorites-\(folder)", key: video.bvid, owner: session.mid,
+                                       generation: session.generation, account: api.account)
+            }
+            for folder in add where (try? await api.account.check(session.generation)) != nil {
+                _ = try? await favoriteFolderDetail(folderID: folder, after: nil)
+            }
+        }
+        return relation
     }
 
     func editFavoriteFolder(id: Int, title: String, intro: String, isPrivate: Bool) async throws {
@@ -771,9 +916,14 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
 
     func deleteFavoriteFolder(id: Int) async throws {
         guard id > 0 else { throw ServiceError.invalidInput }
+        let session = try await api.account.snapshot()
         _ = try await api.request("/x/v3/fav/folder/del", form: [
             "media_ids": String(id),
-        ])
+        ], expectedGeneration: session.generation)
+        await spotlight?.remove(domain: "folders", key: String(id), owner: session.mid,
+                                generation: session.generation, account: api.account)
+        await spotlight?.remove(domain: "favorites-\(id)", owner: session.mid,
+                                generation: session.generation, account: api.account)
     }
 
     // MARK: - 订阅列表 & 最近添加
@@ -807,6 +957,9 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             )
         }
         let hasMore = data["has_more"].flag == true && !rows.isEmpty
+        await index(subscriptionEntries(items),
+                    domain: "collections", owner: session.mid, generation: session.generation,
+                    replacing: cursor == nil && !hasMore)
         return CursorPage(items: items, next: hasMore ? SubscriptionCursor(page: page + 1) : nil)
     }
 
@@ -824,11 +977,12 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             let result = try await favoriteFolderDetail(folderID: item.id, keyword: "", after: cursor)
             return (result.info, result.page.items, result.page.next != nil)
         }
+        let session = try await api.account.snapshot()
         let data = try await api.request("/x/space/fav/season/list", query: [
             "season_id": String(item.id),
             "pn": String(max(1, page)),
             "ps": "20",
-        ])
+        ], expectedGeneration: session.generation)
         let info = Self.parseCollectionInfo(data["info"], kindLabel: item.kind.label)
         let rows = data["medias"].items ?? []
         let videos = rows.compactMap { row -> FavoriteVideo? in
@@ -846,18 +1000,26 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
         }
         let total = data["info"]["media_count"].int ?? 0
         let hasMore = !rows.isEmpty && (total > 0 ? page * 20 < total : rows.count == 20)
+        await indexVideos(videos, domain: "season-\(item.id)", owner: session.mid,
+                          generation: session.generation, replacing: page == 1 && !hasMore)
         return (info, videos, hasMore)
     }
 
     func cancelSubscription(_ item: SubscriptionItem) async throws {
+        let session = try await api.account.snapshot()
         if item.kind == .folder {
-            _ = try await api.request("/x/v3/fav/folder/unfav", form: ["media_id": String(item.id)])
+            _ = try await api.request("/x/v3/fav/folder/unfav", form: ["media_id": String(item.id)], expectedGeneration: session.generation)
         } else {
             _ = try await api.request("/x/v3/fav/season/unfav", form: [
                 "platform": "web",
                 "season_id": String(item.id),
-            ])
+            ], expectedGeneration: session.generation)
         }
+        await spotlight?.remove(domain: "collections", key: "\(item.kind.rawValue)-\(item.id)",
+                                owner: session.mid, generation: session.generation, account: api.account)
+        let domain = item.kind == .folder ? "favorites-\(item.id)" : "season-\(item.id)"
+        await spotlight?.remove(domain: domain, owner: session.mid,
+                                generation: session.generation, account: api.account)
     }
 
     func recentCollections(limit: Int = 20) async throws -> [RecentCollectionCard] {
@@ -920,10 +1082,11 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
 
     func page(keyword: String = "", after cursor: WatchLaterCursor?) async throws -> CursorPage<WatchLaterEntry, WatchLaterCursor> {
         let page = cursor?.page ?? 1
+        let session = try await api.account.snapshot()
         let data = try await api.request("/x/v2/history/toview/web", query: [
             "pn": String(page), "ps": "20", "viewed": "0", "key": keyword, "asc": "false",
             "need_split": "true", "web_location": "333.881"
-        ], signed: true)
+        ], signed: true, expectedGeneration: session.generation)
         let rows = data["list"].items ?? []
         let entries = rows.compactMap { row -> WatchLaterEntry? in
             guard let aid = row["aid"].int else { return nil }
@@ -940,15 +1103,25 @@ actor LibraryService: HistoryAPI, InteractionAPI, SubscriptionAPI, WatchLaterAPI
             )
         }
         let hasMore = !rows.isEmpty && (data["count"].int.map { page * 20 < $0 } ?? (rows.count == 20))
+        await index(watchLaterEntries(entries), domain: "later", owner: session.mid, generation: session.generation,
+                    replacing: cursor == nil && !hasMore && keyword.isEmpty)
         return CursorPage(items: entries, next: hasMore ? WatchLaterCursor(page: page + 1) : nil)
     }
 
     func setIncluded(_ included: Bool, video: VideoKey) async throws {
         guard video.aid > 0 else { throw ServiceError.invalidInput }
+        let session = try await api.account.snapshot()
         if included {
-            _ = try await api.request("/x/v2/history/toview/add", form: ["aid": String(video.aid)])
+            _ = try await api.request("/x/v2/history/toview/add", form: ["aid": String(video.aid)],
+                                      expectedGeneration: session.generation)
+            if spotlight != nil, (try? await api.account.check(session.generation)) != nil {
+                _ = try? await page(keyword: "", after: nil)
+            }
         } else {
-            _ = try await api.request("/x/v2/history/toview/v2/dels", form: ["resources": String(video.aid)])
+            _ = try await api.request("/x/v2/history/toview/v2/dels", form: ["resources": String(video.aid)],
+                                      expectedGeneration: session.generation)
+            await spotlight?.remove(domain: "later", key: video.bvid, owner: session.mid,
+                                    generation: session.generation, account: api.account)
         }
     }
 
