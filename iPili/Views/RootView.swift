@@ -91,6 +91,13 @@ struct RootView: View {
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             pendingSpotlightIdentifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String
         }
+        .onContinueUserActivity(CSQueryContinuationActionType) { activity in
+            guard let query = activity.userInfo?[CSSearchQueryString] as? String else { return }
+            let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !keyword.isEmpty else { return }
+            selectedTab = .search
+            submitSearch(keyword)
+        }
         .task(id: SpotlightRequest(identifier: pendingSpotlightIdentifier, generation: services.spotlightGeneration)) {
             guard let identifier = pendingSpotlightIdentifier, services.spotlightGeneration != nil else { return }
             await openSpotlightItem(identifier)
