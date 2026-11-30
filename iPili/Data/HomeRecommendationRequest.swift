@@ -82,22 +82,9 @@ nonisolated struct HomeRecommendationRequest {
             pic: item["cover"].mediaURL?.absoluteString, title: title,
             pubdate: item["pubdate"].int ?? 0, desc: item["desc"].text ?? "", duration: player["duration"].int ?? 0,
             owner: Owner(mid: args["up_id"].int ?? 0, name: args["up_name"].text ?? "未知 UP 主", face: nil),
-            stat: VideoStat(view: count(item["cover_left_text_1"]), danmaku: count(item["cover_left_text_2"]),
+            stat: VideoStat(view: item["cover_left_text_1"].displayCount ?? 0, danmaku: item["cover_left_text_2"].displayCount ?? 0,
                             reply: 0, favorite: 0, coin: 0, share: 0, like: 0),
             dimension: Dimension(width: 1920, height: 1080)
         )
-    }
-
-    private static func count(_ value: BiliJSON) -> Int {
-        if let number = value.int { return max(0, number) }
-        let text = (value.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let multiplier: Double
-        switch text.last {
-        case "万": multiplier = 10_000
-        case "亿": multiplier = 100_000_000
-        default: return 0
-        }
-        guard let number = Double(text.dropLast()), number >= 0 else { return 0 }
-        return Int(exactly: (number * multiplier).rounded()) ?? 0
     }
 }

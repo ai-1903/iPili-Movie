@@ -122,7 +122,10 @@ nonisolated struct Video: Identifiable, Hashable, Sendable {
     var staff: [VideoStaff] = []
 
     var id: String { bvid }
-    var publishedAt: Date { Date(timeIntervalSince1970: TimeInterval(pubdate)) }
+    var publishedAt: Date? {
+        guard pubdate > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(pubdate))
+    }
 }
 
 /// 对应 `MemberCardInfoData`（card + follower + archive_count + officialVerify）。

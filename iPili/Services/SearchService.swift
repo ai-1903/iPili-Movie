@@ -551,7 +551,7 @@ actor SearchService {
     private static func parsePGCRow(_ row: BiliJSON) -> SearchPGCResult? {
         guard let seasonID = (row["season_id"].int ?? row["pgc_season_id"].int), seasonID > 0 else { return nil }
         let scoreNum = row["media_score"]["score"].double
-        let scoreText = scoreNum.flatMap { $0 > 0 ? String(format: "%.1f 分", $0) : nil }
+        let scoreText = scoreNum.flatMap { $0 > 0 ? "\($0.formatted(.number.precision(.fractionLength(1)))) 分" : nil }
         return SearchPGCResult(
             id: seasonID,
             seasonID: seasonID,

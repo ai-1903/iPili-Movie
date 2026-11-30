@@ -141,7 +141,7 @@ struct DownloadsListView: View {
         case .completed:
             return "已完成"
         case .downloading:
-            if let p = item.progress { return "\(Int((p * 100).rounded()))%" }
+            if let p = item.progress { return p.formatted(.percent.precision(.fractionLength(0))) }
             return "下载中"
         case .queued:
             return "等待中"
@@ -288,7 +288,7 @@ struct DownloadsListView: View {
             }
             return "已完成"
         case .downloading:
-            if let p = item.progress { return "下载中 \(Int((p * 100).rounded()))%" }
+            if let p = item.progress { return "下载中 \(p.formatted(.percent.precision(.fractionLength(0))))" }
             return "下载中..."
         case .queued:
             return "等待下载"

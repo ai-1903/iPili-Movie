@@ -57,8 +57,8 @@ struct MemberSearchView: View {
         VStack(spacing: 0) {
             if !submitted.isEmpty {
                 Picker("空间搜索分类", selection: $selectedTab) {
-                    Text(videoCount.map { "视频 \($0)" } ?? "视频").tag(Tab.video)
-                    Text(dynamicCount.map { "动态 \($0)" } ?? "动态").tag(Tab.dynamic)
+                    Text(videoCount.map { "视频 \(Format.count($0))" } ?? "视频").tag(Tab.video)
+                    Text(dynamicCount.map { "动态 \(Format.count($0))" } ?? "动态").tag(Tab.dynamic)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -311,7 +311,7 @@ struct MemberWebArchiveView: View {
                             Button {
                                 selectedTID = tag.tid
                             } label: {
-                                Text("\(tag.name) \(tag.count)")
+                                Text("\(tag.name) \(Format.count(tag.count))")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(selectedTID == tag.tid ? .white : .primary)
                                     .padding(.horizontal, 12)
@@ -489,7 +489,7 @@ struct MemberReportSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(username).font(.headline)
-                            Text("UID \(mid)").font(.caption).foregroundStyle(.secondary)
+                            Text("UID \(String(mid))").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button {
@@ -619,7 +619,7 @@ struct MemberFollowGroupSheet: View {
                         } label: {
                             HStack {
                                 Text(tag.name).foregroundStyle(.primary)
-                                Text("(\(tag.count))")
+                                Text("(\(Format.count(tag.count)))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -778,7 +778,7 @@ struct MemberGuardListSheet: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("大航海舰队（\(totalCount)）")
+            .navigationTitle("大航海舰队（\(Format.count(totalCount))）")
             #if os(iOS)
             .platformInlineNavigationTitle()
             #endif
@@ -870,7 +870,7 @@ struct MemberUpowerRankSheet: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("充电排行榜（\(totalCount)）")
+            .navigationTitle("充电排行榜（\(Format.count(totalCount))）")
             #if os(iOS)
             .platformInlineNavigationTitle()
             #endif

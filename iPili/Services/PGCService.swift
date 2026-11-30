@@ -44,7 +44,7 @@ nonisolated struct PGCSeasonSummary: Identifiable, Hashable, Sendable {
         subtitle = row["index_show"].text ?? row["new_ep"]["index_show"].text ?? row["subtitle"].text
         let rawBadge = row["badge"].text ?? row["badge_info"]["text"].text
         badge = (rawBadge?.isEmpty == false) ? rawBadge : nil
-        score = row["score"].text ?? row["rating"]["score"].double.map { String(format: "%.1f", $0) }
+        score = row["score"].text ?? row["rating"]["score"].double.map { $0.formatted(.number.precision(.fractionLength(1))) }
         if let release = row["publish"]["release_date_show"].text ?? row["release_date_show"].text,
            let yearRange = release.range(of: #"\d{4}"#, options: .regularExpression) {
             yearText = "\(release[yearRange])年"
@@ -77,6 +77,7 @@ nonisolated struct PGCEpisode: Identifiable, Hashable, Sendable {
     let bvid: String?
     let badge: String?
     let durationSeconds: Int?
+    let publishedAt: Date?
 
     var coverURL: URL? { cover }
 
@@ -106,6 +107,9 @@ nonisolated struct PGCEpisode: Identifiable, Hashable, Sendable {
         self.title = self.longTitle ?? rawShort
         self.cover = row["cover"].mediaURL
         self.bvid = row["bvid"].text
+        let publicationTimestamp = [row["pub_time"].int, row["release_date"].int]
+            .compactMap { $0 }.first { $0 > 0 }
+        self.publishedAt = publicationTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) }
         let rawBadge = row["badge"].text ?? row["badge_info"]["text"].text
         self.badge = (rawBadge?.isEmpty == false) ? rawBadge : nil
         if let rawDur = row["duration"].int, rawDur > 0 {

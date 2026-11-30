@@ -178,10 +178,10 @@ struct FavoritesListView: View {
             kind: .favoriteFolder,
             title: folder.title,
             subtitle: subtitle,
-            footnote: "\(folder.mediaCount) 个内容",
+            footnote: "\(Format.count(folder.mediaCount)) 个内容",
             coverURL: folder.coverURL,
             placeholderSymbol: "star.fill",
-            countBadgeText: "\(folder.mediaCount) 个内容",
+            countBadgeText: "\(Format.count(folder.mediaCount)) 个内容",
             topTrailingBadge: folder.isPrivate ? .init("私密", systemImage: "lock.fill", tint: .secondary) : nil
         )
     }
@@ -198,7 +198,7 @@ struct FavoritesListView: View {
                         Text(folder.title)
                             .font(.body.weight(.semibold))
                             .lineLimit(1)
-                        Text("\(folder.mediaCount) 个内容")
+                        Text("\(Format.count(folder.mediaCount)) 个内容")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -740,7 +740,7 @@ struct QuickFavoritePickerSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(folder.title)
                                         .foregroundStyle(.primary)
-                                    Text("\(folder.mediaCount) 个内容")
+                                    Text("\(Format.count(folder.mediaCount)) 个内容")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

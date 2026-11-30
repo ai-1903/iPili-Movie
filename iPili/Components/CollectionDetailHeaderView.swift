@@ -30,7 +30,7 @@ struct CollectionDetailHeaderView<SecondaryActions: View>: View {
     private var metaLine: String {
         var parts: [String] = [kindLabel]
         if mediaCount > 0 {
-            parts.append("\(mediaCount) 个视频")
+            parts.append("\(Format.count(mediaCount)) 个视频")
         }
         if let isPrivate {
             parts.append(isPrivate ? "私密" : "公开")

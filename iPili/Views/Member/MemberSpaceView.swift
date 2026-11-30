@@ -659,7 +659,7 @@ struct MemberSpaceView: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    Text("粉丝 \(data.fansCount) · 关注 \(data.attentionCount) · 获赞 \(data.likeCount)")
+                    Text("粉丝 \(data.fansCount.formatted()) · 关注 \(data.attentionCount.formatted()) · 获赞 \(data.likeCount.formatted())")
                     Button("查看 TA 的关注列表", systemImage: "person.2") {
                         activeDestination = .contacts(.following)
                     }
@@ -887,7 +887,7 @@ struct MemberSpaceView: View {
                     VideoShareHelper.copyToPasteboard(String(data.mid))
                     uiState.showToast("已复制 UID \(data.mid)")
                 } label: {
-                    Text("UID \(data.mid)")
+                    Text("UID \(String(data.mid))")
                 }
                 .buttonStyle(.plain)
 
@@ -965,7 +965,7 @@ struct MemberSpaceView: View {
 
             if !data.followedByFollowingNames.isEmpty {
                 let preview = data.followedByFollowingNames.prefix(3).joined(separator: "、")
-                let suffix = data.followedByFollowingCount > 3 ? " 等 \(data.followedByFollowingCount) 人也关注了 TA" : " 也关注了 TA"
+                let suffix = data.followedByFollowingCount > 3 ? " 等 \(Format.count(data.followedByFollowingCount)) 人也关注了 TA" : " 也关注了 TA"
                 Text(preview + suffix)
                     .font(.caption)
                     .foregroundStyle(theme.secondaryText)
@@ -1046,7 +1046,7 @@ struct MemberSpaceView: View {
                 .buttonStyle(.plain)
 
                 if selectedTabParam == "contribute", let count = archiveCount, count > 0, isArchiveVideoSubTab {
-                    Text("共 \(count) 视频")
+                    Text("共 \(Format.count(count)) 视频")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(theme.tertiaryText)
                 }
@@ -1378,7 +1378,7 @@ struct MemberSpaceView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(theme.primaryText)
                                     .lineLimit(1)
-                                Text("\(folder.mediaCount) 个内容")
+                                Text("\(Format.count(folder.mediaCount)) 个内容")
                                     .font(.caption)
                                     .foregroundStyle(theme.secondaryText)
                             }
@@ -1499,7 +1499,7 @@ struct MemberSpaceView: View {
                     .font(.headline.weight(.bold))
                     .foregroundStyle(theme.primaryText)
                 if count > 0 {
-                    Text("\(count)")
+                    Text("\(Format.count(count))")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(theme.secondaryText)
                 }
@@ -1651,7 +1651,7 @@ struct MemberSpaceView: View {
                 emptyListRow("TA 暂未公开收藏夹", systemImage: "star", theme: theme)
             } else {
                 if !sec.createdFolders.isEmpty {
-                    Text("创建的收藏夹（\(sec.createdCount)）")
+                    Text("创建的收藏夹（\(Format.count(sec.createdCount))）")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(theme.secondaryText)
                         .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 4, trailing: 20))
@@ -1670,7 +1670,7 @@ struct MemberSpaceView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(theme.primaryText)
                                         .lineLimit(1)
-                                    Text("\(folder.mediaCount) 个内容\(folder.isPrivate ? " · 私密" : "")")
+                                    Text("\(Format.count(folder.mediaCount)) 个内容\(folder.isPrivate ? " · 私密" : "")")
                                         .font(.caption)
                                         .foregroundStyle(theme.secondaryText)
                                 }
@@ -1689,7 +1689,7 @@ struct MemberSpaceView: View {
                 }
 
                 if !sec.collectedItems.isEmpty {
-                    Text("订阅与收藏（\(sec.collectedCount)）")
+                    Text("订阅与收藏（\(Format.count(sec.collectedCount))）")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(theme.secondaryText)
                         .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
@@ -1708,7 +1708,7 @@ struct MemberSpaceView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(theme.primaryText)
                                         .lineLimit(2)
-                                    Text("\(item.kind.label) · \(item.mediaCount) 个内容")
+                                    Text("\(item.kind.label) · \(Format.count(item.mediaCount)) 个内容")
                                         .font(.caption)
                                         .foregroundStyle(theme.secondaryText)
                                 }
@@ -1865,7 +1865,7 @@ struct MemberSpaceView: View {
                 Button {
                     showReserveSheet = true
                 } label: {
-                    Label("预约活动（\(reservations.count)）", systemImage: "bell")
+                    Label("预约活动（\(Format.count(reservations.count))）", systemImage: "bell")
                 }
             }
 
@@ -2408,7 +2408,7 @@ struct MemberSpaceView: View {
                     seasonID: sid,
                     title: item.title,
                     coverURL: item.coverURL,
-                    subtitle: item.publishTimeText,
+                    subtitle: item.publishDate?.formatted(.relative(presentation: .named)) ?? item.publishTimeText,
                     badge: item.badges.first,
                     progressText: nil
                 )
@@ -2435,7 +2435,7 @@ struct MemberSpaceView: View {
                     seasonID: sid,
                     title: item.title,
                     coverURL: item.coverURL,
-                    subtitle: item.publishTimeText,
+                    subtitle: item.publishDate?.formatted(.relative(presentation: .named)) ?? item.publishTimeText,
                     badge: item.badges.first,
                     progressText: nil
                 )

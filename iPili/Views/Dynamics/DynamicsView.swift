@@ -500,7 +500,9 @@ struct DynamicXPostRow: View {
                         CoverView(assetName: item.mediaCoverURL?.absoluteString)
                             .frame(maxWidth: .infinity)
                         HStack(spacing: 6) {
-                            if let play = item.mediaPlayText, !play.isEmpty {
+                            if let count = item.mediaPlayCount {
+                                Text("\(Format.count(count))观看")
+                            } else if let play = item.mediaPlayText, !play.isEmpty {
                                 Text("\(play)观看")
                             }
                             if let dur = item.mediaDurationText, !dur.isEmpty {
@@ -969,7 +971,7 @@ private struct DynamicDetailSheet: View {
                                             .buttonStyle(.plain)
 
                                             if reply.subReplyCount > 0 {
-                                                Text("共 \(reply.subReplyCount) 条回复 ›")
+                                                Text("共 \(Format.count(reply.subReplyCount)) 条回复 ›")
                                                     .font(.caption.weight(.medium))
                                                     .foregroundStyle(.secondary)
                                             }

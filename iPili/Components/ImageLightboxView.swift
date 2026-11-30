@@ -74,9 +74,9 @@ enum PhotoLibrarySaver {
             let failed = urls.count - originals.count
             let msg: String
             if failed == 0 {
-                msg = urls.count == 1 ? singleSuccessMessage : "已保存全部 \(originals.count) 张图片到相册"
+                msg = urls.count == 1 ? singleSuccessMessage : "已保存全部 \(Format.count(originals.count)) 张图片到相册"
             } else {
-                msg = "已保存 \(originals.count) 张，\(failed) 张下载失败"
+                msg = "已保存 \(Format.count(originals.count)) 张，\(Format.count(failed)) 张下载失败"
             }
             return SaveResult(savedCount: originals.count, failedCount: failed, message: msg)
         } catch {
@@ -283,7 +283,7 @@ private struct QLImageLightboxRepresentable: UIViewControllerRepresentable {
             if payload.urls.count > 1 {
                 actions.append(
                     UIAction(
-                        title: "保存全部图片（\(payload.urls.count) 张）",
+                        title: "保存全部图片（\(Format.count(payload.urls.count)) 张）",
                         image: UIImage(systemName: "square.and.arrow.down.on.square")
                     ) { [weak self] _ in
                         self?.saveAllImages()
@@ -437,7 +437,7 @@ private struct QLImageLightboxRepresentable: UIViewControllerRepresentable {
             MainActor.assumeIsolated {
                 let originalIdx = orderedReadyIndices[index]
                 let fileURL = localFiles[originalIdx]!
-                let title = payload.urls.count > 1 ? "\(originalIdx + 1) / \(payload.urls.count)" : "图片预览"
+                let title = payload.urls.count > 1 ? "\(Format.count(originalIdx + 1)) / \(Format.count(payload.urls.count))" : "图片预览"
                 return PreviewFileItem(url: fileURL, title: title)
             }
         }

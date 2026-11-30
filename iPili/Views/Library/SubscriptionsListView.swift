@@ -190,10 +190,10 @@ struct SubscriptionsListView: View {
             kind: item.kind == .season ? .collection : .subscription,
             title: item.title,
             subtitle: item.upperName,
-            footnote: "\(item.kind.label) · \(item.mediaCount) 个内容",
+            footnote: "\(item.kind.label) · \(Format.count(item.mediaCount)) 个内容",
             coverURL: item.coverURL,
             placeholderSymbol: "rectangle.stack.fill",
-            countBadgeText: "\(item.mediaCount) 个内容",
+            countBadgeText: "\(Format.count(item.mediaCount)) 个内容",
             topTrailingBadge: .init(item.kind.label, tint: badgeTint)
         )
     }
@@ -217,7 +217,7 @@ struct SubscriptionsListView: View {
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Color(.tertiarySystemFill), in: .capsule)
-                                Text("\(item.mediaCount) 个内容")
+                                Text("\(Format.count(item.mediaCount)) 个内容")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

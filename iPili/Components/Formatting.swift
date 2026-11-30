@@ -5,7 +5,7 @@
 
 import Foundation
 
-enum Format {
+nonisolated enum Format {
     /// 12:05 / 1:23:45
     static func duration(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
@@ -14,7 +14,31 @@ enum Format {
     }
 
     /// 1.2万 等本地化紧凑计数
-    static func count(_ value: Int) -> String {
-        value.formatted(.number.notation(.compactName))
+    static func count(_ value: Int, locale: Locale = .autoupdatingCurrent) -> String {
+        value.formatted(.number.notation(.compactName).locale(locale))
+    }
+
+    static func percent(_ value: Int) -> String {
+        (Double(value) / 100).formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    static func videoDate(
+        _ date: Date,
+        now: Date = .now,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        if now.timeIntervalSince(date) < 7 * 24 * 60 * 60 {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.dateTimeStyle = .named
+            return formatter.localizedString(for: date, relativeTo: now)
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate("yMMMMdjm")
+        return formatter.string(from: date)
     }
 }

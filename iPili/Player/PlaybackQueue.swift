@@ -401,7 +401,7 @@ struct PlaybackQueueSheetView: View {
                                         .background(Color.accentColor.opacity(0.18), in: .capsule)
                                         .foregroundStyle(Color.accentColor)
                                 }
-                                Text("第 \(min(queue.currentIndex + 1, queue.count)) / \(queue.count) 个")
+                                Text("第 \(min(queue.currentIndex + 1, queue.count).formatted()) / \(queue.count.formatted()) 个")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -485,7 +485,7 @@ private struct PlaybackQueueItemRow: View {
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.accentColor)
                 } else {
-                    Text("\(index)")
+                    Text(index, format: .number)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

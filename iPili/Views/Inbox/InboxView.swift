@@ -131,7 +131,7 @@ struct InboxView: View {
             Button("取消", role: .cancel) {}
         }
         .confirmationDialog("删除所选对话", isPresented: $showBatchDeleteConfirm, titleVisibility: .visible) {
-            Button("删除选中的 \(selectedIDs.count) 个对话", role: .destructive) {
+            Button("删除选中的 \(Format.count(selectedIDs.count)) 个对话", role: .destructive) {
                 Task { await removeSelected() }
             }
             Button("取消", role: .cancel) {}
@@ -198,7 +198,7 @@ struct InboxView: View {
                         Spacer(minLength: 4)
 
                         if let sysUnread = uiState.inboxUnread?.system, sysUnread > 0 {
-                            Text(sysUnread > 99 ? "99+" : "\(sysUnread)")
+                            Text(sysUnread > 99 ? "\(99.formatted())+" : sysUnread.formatted())
                                 .font(.caption2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
@@ -548,7 +548,7 @@ struct InboxView: View {
             Image(systemName: "ellipsis")
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
-                        Text(count, format: .number)
+                        Text(Format.count(count))
                             .font(.caption2.bold().monospacedDigit())
                             .padding(.horizontal, 4)
                             .background(.blue, in: .capsule)
@@ -564,7 +564,7 @@ struct InboxView: View {
 
     private func badgeLabel(_ title: String, count: Int?) -> String {
         if let count, count > 0 {
-            return "\(title) (\(count))"
+            return "\(title) (\(Format.count(count)))"
         }
         return title
     }
@@ -663,7 +663,7 @@ struct InboxView: View {
         state = .loaded(conversations)
         exitSelectionMode()
         if !removedIDs.isEmpty {
-            uiState.showToast("已删除 \(removedIDs.count) 个对话")
+            uiState.showToast("已删除 \(Format.count(removedIDs.count)) 个对话")
         } else {
             uiState.showToast("删除对话失败")
         }

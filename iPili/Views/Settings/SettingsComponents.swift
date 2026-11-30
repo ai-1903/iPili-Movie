@@ -606,7 +606,7 @@ struct DanmakuBlocklistManagerView: View {
         do {
             let cloud = try await DanmakuBlockCloudService.fetchRules(account: services.account)
             services.settings.mergeCloudDanmakuRules(cloud)
-            uiState.showToast("已同步 \(cloud.count) 条云端屏蔽词")
+            uiState.showToast("已同步 \(Format.count(cloud.count)) 条云端屏蔽词")
         } catch {
             uiState.showToast(AppUIState.errorMessage(for: error, fallback: "同步屏蔽词失败"))
         }

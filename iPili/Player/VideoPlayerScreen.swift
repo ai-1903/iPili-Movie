@@ -2153,7 +2153,7 @@ struct VideoPlayerScreen: View {
                 cid: episode.cid,
                 pic: episode.coverURL?.absoluteString ?? season.summary.cover?.absoluteString,
                 title: "\(season.summary.title) \(episode.displayTitle)",
-                pubdate: Int(Date().timeIntervalSince1970),
+                pubdate: Int(episode.publishedAt?.timeIntervalSince1970 ?? 0),
                 desc: season.synopsis,
                 duration: episode.durationSeconds ?? 0,
                 owner: Owner(mid: 0, name: season.summary.title, face: season.summary.cover?.absoluteString),
@@ -2234,7 +2234,7 @@ struct VideoPlayerScreen: View {
             cid: episode.cid,
             pic: episode.coverURL?.absoluteString ?? season.summary.cover?.absoluteString,
             title: "\(season.summary.title) \(episode.displayTitle)",
-            pubdate: Int(Date().timeIntervalSince1970),
+            pubdate: Int(episode.publishedAt?.timeIntervalSince1970 ?? 0),
             desc: season.synopsis,
             duration: episode.durationSeconds ?? 0,
             owner: Owner(mid: 0, name: season.summary.title, face: season.summary.cover?.absoluteString),
@@ -2582,7 +2582,7 @@ private struct PlayerSpeedMenu: View {
                     controller.setRate(rate)
                 } label: {
                     HStack {
-                        Text(rate == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", rate))
+                        Text(rate == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", locale: Locale.autoupdatingCurrent, rate))
                         if controller.playbackRate == rate { Image(systemName: "checkmark") }
                     }
                 }
@@ -2798,7 +2798,7 @@ private struct PlayerMoreMenuContent: View {
                 onShowQueue()
             } label: {
                 Label(
-                    "播放队列（\(min(router.queue.currentIndex + 1, router.queue.count))/\(router.queue.count)）",
+                    "播放队列（\(min(router.queue.currentIndex + 1, router.queue.count).formatted())/\(router.queue.count.formatted())）",
                     systemImage: "list.bullet.rectangle"
                 )
             }

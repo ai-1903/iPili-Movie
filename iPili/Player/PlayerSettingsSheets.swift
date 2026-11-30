@@ -264,7 +264,7 @@ private struct PlayerPlaybackSettingsDetailView: View {
                         Text("播放器音量")
                             .foregroundStyle(.white)
                         Spacer()
-                        Text("\(Int(settings.preferences.playerVolume * 100))%")
+                        Text(Format.percent(Int(settings.preferences.playerVolume * 100)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -296,7 +296,7 @@ private struct PlayerPlaybackSettingsDetailView: View {
                         }
                     )
                 } label: {
-                    LabeledContent("弹幕列表", value: "\(danmakuController.loadedCount) 条")
+                    LabeledContent("弹幕列表", value: "\(Format.count(danmakuController.loadedCount)) 条")
                         .foregroundStyle(.white)
                 }
 
@@ -406,7 +406,7 @@ struct VideoNotesListView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle(total > 0 ? "笔记 (\(total))" : "笔记")
+        .navigationTitle(total > 0 ? "笔记 (\(Format.count(total)))" : "笔记")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -602,7 +602,7 @@ private struct PlayerDanmakuListView: View {
             }
             .buttonStyle(.plain)
         }
-        .navigationTitle("弹幕列表（\(items.count)）")
+        .navigationTitle("弹幕列表（\(Format.count(items.count))）")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -626,7 +626,7 @@ private struct PlayerPlaybackInfoView: View {
             LabeledContent("清晰度", value: controller.playInfo?.desc(for: controller.selectedQuality) ?? "\(controller.selectedQuality)")
             LabeledContent("分辨率", value: "\(Int(controller.presentationSize.width)) × \(Int(controller.presentationSize.height))")
             LabeledContent("总时长", value: Format.duration(controller.duration))
-            LabeledContent("当前倍速", value: String(format: "%.2gx", controller.playbackRate))
+            LabeledContent("当前倍速", value: String(format: "%.2gx", locale: Locale.autoupdatingCurrent, controller.playbackRate))
         }
         .navigationTitle("播放信息")
         #if os(iOS)

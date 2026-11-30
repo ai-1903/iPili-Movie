@@ -584,6 +584,12 @@ struct MacVideoPlayerView: View {
                 Spacer(minLength: 0)
             }
 
+            if let date = video?.publishedAt ?? activePGCEpisode?.publishedAt {
+                Text(Format.videoDate(date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             // 分 P 选集条
             if let pages = video?.pages, pages.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {

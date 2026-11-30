@@ -188,7 +188,7 @@ struct PlayerInfoPanel: View {
     private var unifiedPagesSection: some View {
         let group = CarouselSeasonGroup(
             id: "pages",
-            title: "分 P 选集（共 \(video.pages.count) P）",
+            title: "分 P 选集（共 \(Format.count(video.pages.count)) P）",
             items: video.pages.map { page in
                 CarouselSeasonGroup.Item(
                     id: "p-\(page.cid)",
@@ -270,7 +270,7 @@ struct PlayerInfoPanel: View {
     private var pgcEpisodesSection: some View {
         let group = CarouselSeasonGroup(
             id: "pgc-current",
-            title: "本季剧集（共 \(pgcEpisodes.count) 集）",
+            title: "本季剧集（共 \(Format.count(pgcEpisodes.count)) 集）",
             items: pgcEpisodes.map { ep in
                 CarouselSeasonGroup.Item(
                     id: "ep-\(ep.id)",
@@ -411,8 +411,8 @@ struct PlayerInfoPanel: View {
                         Image(systemName: "quote.bubble")
                         Text(Format.count(video.stat.danmaku))
                     }
-                    Text(video.publishedAt, format: .relative(presentation: .named))
                 }
+                publicationDate
             }
         }
         .font(.caption)
@@ -433,7 +433,14 @@ struct PlayerInfoPanel: View {
             Image(systemName: "quote.bubble")
             Text(Format.count(video.stat.danmaku))
         }.fixedSize()
-        Text(video.publishedAt, format: .relative(presentation: .named)).fixedSize()
+        publicationDate.fixedSize()
+    }
+
+    @ViewBuilder
+    private var publicationDate: some View {
+        if let date = video.publishedAt {
+            Text(Format.videoDate(date))
+        }
     }
 
     private func upInfoRow(card: MemberCard) -> some View {
@@ -457,7 +464,7 @@ struct PlayerInfoPanel: View {
                                 .lineLimit(1)
                             OfficialVerifyBadge(kind: card.officialVerify, font: .caption)
                         }
-                        Text("\(Format.count(card.follower)) 粉丝 · \(card.archiveCount) 视频")
+                        Text("\(Format.count(card.follower)) 粉丝 · \(Format.count(card.archiveCount)) 视频")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.65))
                             .lineLimit(1)
@@ -1161,7 +1168,7 @@ struct PlayerCommentsPanel: View {
                                 .frame(maxWidth: .infinity)
                                 .padding()
                         } else if isEnd && !visibleReplies.isEmpty {
-                            Text("已显示全部 \(max(totalCount, visibleReplies.count)) 条评论")
+                            Text("已显示全部 \(Format.count(max(totalCount, visibleReplies.count))) 条评论")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.45))
                                 .frame(maxWidth: .infinity)
@@ -1379,7 +1386,7 @@ struct PlayerCommentsPanel: View {
                         HStack(spacing: 5) {
                             Image(systemName: "bubble.right")
                                 .font(.subheadline)
-                            Text(reply.subReplyCount > 0 ? "\(reply.subReplyCount) 条回复" : "回复")
+                            Text(reply.subReplyCount > 0 ? "\(Format.count(reply.subReplyCount)) 条回复" : "回复")
                                 .font(.footnote)
                         }
                         .foregroundStyle(.white.opacity(0.68))
@@ -1405,7 +1412,7 @@ struct PlayerCommentsPanel: View {
                         }
                         if reply.subReplyCount > 0 {
                             HStack(spacing: 3) {
-                                Text("共 \(reply.subReplyCount) 条回复")
+                                Text("共 \(Format.count(reply.subReplyCount)) 条回复")
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                             }

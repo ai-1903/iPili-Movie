@@ -175,6 +175,28 @@ final class iPiliUITests: XCTestCase {
     }
 
     @MainActor
+    func testVideoDetailDisplaysRegionalCountAndOlderPublicationDate() {
+        app.launch()
+        openFeed("咖啡馆里的白噪音")
+
+        let infoTab = app.buttons["tab.简介"]
+        XCTAssertTrue(infoTab.waitForExistence(timeout: 8))
+        infoTab.tap()
+
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("yMMMMdjm")
+        // The sample was published 40 days before launch. Allow for time spent navigating.
+        let estimate = Date.now.addingTimeInterval(-40 * 86_400)
+        let possibleDates = (-2...0).map { formatter.string(from: estimate.addingTimeInterval(Double($0) * 60)) }
+        let publication = app.staticTexts.matching(
+            NSPredicate(format: "label IN %@", possibleDates)
+        ).firstMatch
+        XCTAssertTrue(publication.waitForExistence(timeout: 5), app.debugDescription)
+        let playCount = 612_000.formatted(.number.notation(.compactName))
+        XCTAssertTrue(app.staticTexts.matching(identifier: playCount).allElementsBoundByIndex.contains { $0.isHittable })
+    }
+
+    @MainActor
     func testVideoDetailOpensSubtitleAndDanmakuSettings() throws {
         app.launch()
         openFeed("夜骑")

@@ -66,13 +66,13 @@ struct MemberVideoListRow: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette?.secondaryText ?? Color.secondary)
 
-                if let timeText = item.publishTimeText, !timeText.isEmpty {
-                    Text(timeText)
+                if let date = item.publishDate {
+                    Text(date, format: .relative(presentation: .named))
                         .font(.caption2)
                         .foregroundStyle(palette?.tertiaryText ?? Color.secondary)
                         .lineLimit(1)
-                } else if let date = item.publishDate {
-                    Text(date, format: .relative(presentation: .named))
+                } else if let timeText = item.publishTimeText, !timeText.isEmpty {
+                    Text(timeText)
                         .font(.caption2)
                         .foregroundStyle(palette?.tertiaryText ?? Color.secondary)
                         .lineLimit(1)
@@ -260,7 +260,7 @@ struct MemberSeasonSeriesRow: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(palette.chipBackground, in: .capsule)
-                    Text("\(item.total) 个视频")
+                    Text("\(Format.count(item.total)) 个视频")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(palette.secondaryText)
                 }

@@ -228,15 +228,12 @@ struct AccountSheetView: View {
 
     private var formattedCoins: String {
         guard let coins = profile.coins else { return "--" }
-        if coins.truncatingRemainder(dividingBy: 1) == 0 {
-            return String(Int(coins))
-        }
-        return String(format: "%.1f", coins)
+        return coins.formatted(.number.precision(.fractionLength(0...1)))
     }
 
     private var formattedExp: String {
         guard let exp = profile.currentExp else { return "--" }
-        return "\(exp)"
+        return exp.formatted()
     }
 
     // MARK: - 三列分栏胶囊按钮（参考图 3 充值 / 兑换代码 / 赠送充值卡）
@@ -295,7 +292,7 @@ struct AccountSheetView: View {
         .padding(.vertical, 14)
         .background(Color.platformGroupedBackground, in: .capsule)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label) \(count.map(String.init) ?? "未知")")
+        .accessibilityLabel("\(label) \(count.map { $0.formatted() } ?? "未知")")
     }
 
     // MARK: - 分组卡片样式
@@ -363,7 +360,7 @@ private struct AccountSwitcherSheetView: View {
                                     Text(item.name)
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(.primary)
-                                    Text("UID \(item.mid)")
+                                    Text("UID \(String(item.mid))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

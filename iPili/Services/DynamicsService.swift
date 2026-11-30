@@ -43,6 +43,7 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
     let mediaTitle: String?
     let mediaCoverURL: URL?
     let mediaDurationText: String?
+    let mediaPlayCount: Int?
     let mediaPlayText: String?
     let mediaJumpURL: URL?
     let originalID: String?
@@ -157,6 +158,7 @@ nonisolated struct DynamicPost: Identifiable, Sendable {
             ?? ugcSeason["cover"].mediaURL
             ?? article["covers"].items?.first?.mediaURL
         mediaDurationText = archive["duration_text"].text ?? ugcSeason["duration_text"].text
+        mediaPlayCount = archive["stat"]["play"].displayCount ?? pgc["stat"]["play"].displayCount
         mediaPlayText = archive["stat"]["play"].text ?? pgc["stat"]["play"].text
         mediaJumpURL = archive["jump_url"].mediaURL
             ?? pgc["jump_url"].mediaURL

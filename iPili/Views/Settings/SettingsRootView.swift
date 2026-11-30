@@ -246,31 +246,31 @@ private struct GeneralSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "连接重试次数",
-                        options: [0, 1, 2, 3, 5, 8].map { ($0, $0 == 0 ? "禁用 (0)" : "\($0) 次", nil) },
+                        options: [0, 1, 2, 3, 5, 8].map { ($0, $0 == 0 ? "禁用 (0)" : "\($0.formatted()) 次", nil) },
                         selection: $settings.preferences.networkRetryCount
                     )
                 } label: {
-                    LabeledContent("连接重试次数", value: "\(settings.preferences.networkRetryCount) 次")
+                    LabeledContent("连接重试次数", value: "\(settings.preferences.networkRetryCount.formatted()) 次")
                 }
 
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "连接重试间隔",
-                        options: [0, 100, 200, 500, 1000].map { ($0, "\($0) ms", nil) },
+                        options: [0, 100, 200, 500, 1000].map { ($0, "\($0.formatted()) ms", nil) },
                         selection: $settings.preferences.networkRetryDelayMs
                     )
                 } label: {
-                    LabeledContent("连接重试间隔", value: "\(settings.preferences.networkRetryDelayMs) ms")
+                    LabeledContent("连接重试间隔", value: "\(settings.preferences.networkRetryDelayMs.formatted()) ms")
                 }
 
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "最大缓存大小",
-                        options: [128, 256, 512, 1024, 2048].map { ($0, "\($0) MB", nil) },
+                        options: [128, 256, 512, 1024, 2048].map { ($0, "\($0.formatted()) MB", nil) },
                         selection: $settings.preferences.maxCacheSizeMB
                     )
                 } label: {
-                    LabeledContent("最大缓存大小", value: "\(settings.preferences.maxCacheSizeMB) MB")
+                    LabeledContent("最大缓存大小", value: "\(settings.preferences.maxCacheSizeMB.formatted()) MB")
                 }
             }
         }
@@ -318,31 +318,31 @@ private struct RecommendSettingsPage: View {
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "最低点赞率",
-                                    options: [0, 1, 2, 3, 4].map { ($0, $0 == 0 ? "不限制" : "\($0)%", nil) },
+                                    options: [0, 1, 2, 3, 4].map { ($0, $0 == 0 ? "不限制" : Format.percent($0), nil) },
                                     selection: $settings.preferences.minLikeRatioPercent
                                 )
                             } label: {
-                                LabeledContent("最低点赞率", value: settings.preferences.minLikeRatioPercent == 0 ? "不限制" : "\(settings.preferences.minLikeRatioPercent)%")
+                                LabeledContent("最低点赞率", value: settings.preferences.minLikeRatioPercent == 0 ? "不限制" : Format.percent(settings.preferences.minLikeRatioPercent))
                             }
 
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "最低播放量",
-                                    options: [0, 50, 100, 500, 1_000, 10_000, 50_000].map { ($0, $0 == 0 ? "不限制" : "\($0) 播放以上", nil) },
+                                    options: [0, 50, 100, 500, 1_000, 10_000, 50_000].map { ($0, $0 == 0 ? "不限制" : "\(Format.count($0)) 播放以上", nil) },
                                     selection: $settings.preferences.minPlayCountFilter
                                 )
                             } label: {
-                                LabeledContent("最低播放量", value: settings.preferences.minPlayCountFilter == 0 ? "不限制" : "\(settings.preferences.minPlayCountFilter)")
+                                LabeledContent("最低播放量", value: settings.preferences.minPlayCountFilter == 0 ? "不限制" : "\(Format.count(settings.preferences.minPlayCountFilter))")
                             }
 
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "最短视频时长",
-                                    options: [0, 30, 60, 90, 120, 300].map { ($0, $0 == 0 ? "不限制" : "\($0) 秒以上", nil) },
+                                    options: [0, 30, 60, 90, 120, 300].map { ($0, $0 == 0 ? "不限制" : "\($0.formatted()) 秒以上", nil) },
                                     selection: $settings.preferences.minDurationFilterSeconds
                                 )
                             } label: {
-                                LabeledContent("最短视频时长", value: settings.preferences.minDurationFilterSeconds == 0 ? "不限制" : "\(settings.preferences.minDurationFilterSeconds) 秒")
+                                LabeledContent("最短视频时长", value: settings.preferences.minDurationFilterSeconds == 0 ? "不限制" : "\(settings.preferences.minDurationFilterSeconds.formatted()) 秒")
                             }
                         }
                     }
@@ -409,11 +409,11 @@ private struct PlayerSettingsPage: View {
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "滑动快进/快退时长",
-                                    options: [25, 50, 90, 100].map { ($0, "\($0)\(settings.preferences.useRelativeSlide ? "%" : "s")", nil) },
+                                    options: [25, 50, 90, 100].map { ($0, settings.preferences.useRelativeSlide ? Format.percent($0) : "\($0.formatted())s", nil) },
                                     selection: $settings.preferences.sliderDurationSeconds
                                 )
                             } label: {
-                                LabeledContent("滑动总跨度", value: "\(settings.preferences.sliderDurationSeconds)\(settings.preferences.useRelativeSlide ? "%" : "s")")
+                                LabeledContent("滑动总跨度", value: settings.preferences.useRelativeSlide ? Format.percent(settings.preferences.sliderDurationSeconds) : "\(settings.preferences.sliderDurationSeconds.formatted())s")
                             }
                         }
                     }
@@ -431,16 +431,16 @@ private struct PlayerSettingsPage: View {
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "双击快进/快退时长",
-                                    options: [5, 10, 15, 30].map { ($0, "\($0) 秒", nil) },
+                                    options: [5, 10, 15, 30].map { ($0, "\($0.formatted()) 秒", nil) },
                                     selection: $settings.preferences.doubleTapSeekSeconds
                                 )
                             } label: {
-                                LabeledContent("单次跨度", value: "\(settings.preferences.doubleTapSeekSeconds) 秒")
+                                LabeledContent("单次跨度", value: "\(settings.preferences.doubleTapSeekSeconds.formatted()) 秒")
                             }
                         }
                     }
                 } label: {
-                    LabeledContent("双击快退/快进", value: settings.preferences.enableDoubleTapSeek ? "\(settings.preferences.doubleTapSeekSeconds)s" : "关闭")
+                    LabeledContent("双击快退/快进", value: settings.preferences.enableDoubleTapSeek ? "\(settings.preferences.doubleTapSeekSeconds.formatted())s" : "关闭")
                 }
 
                 Toggle("左右侧滑动调节亮度/音量", isOn: $settings.preferences.enableSlideVolumeBrightness)
@@ -465,12 +465,12 @@ private struct PlayerSettingsPage: View {
                                     selection: $settings.preferences.longPressSpeed
                                 )
                             } label: {
-                                LabeledContent("长按倍速", value: String(format: "%.1fx", settings.preferences.longPressSpeed))
+                                LabeledContent("长按倍速", value: String(format: "%.1fx", locale: Locale.autoupdatingCurrent, settings.preferences.longPressSpeed))
                             }
                         }
                     }
                 } label: {
-                    LabeledContent("长按倍速", value: settings.preferences.enableLongPressSpeed ? String(format: "%.1fx", settings.preferences.longPressSpeed) : "关闭")
+                    LabeledContent("长按倍速", value: settings.preferences.enableLongPressSpeed ? String(format: "%.1fx", locale: Locale.autoupdatingCurrent, settings.preferences.longPressSpeed) : "关闭")
                 }
             }
 
@@ -607,13 +607,13 @@ struct DanmakuSettingsPage: View {
             }
 
             Section("显示参数") {
-                sliderRow("显示区域", value: $settings.preferences.danmakuShowArea, range: 0.25...1.0, format: { "\(Int($0 * 100))%" })
-                sliderRow("不透明度", value: $settings.preferences.danmakuOpacity, range: 0.1...1.0, format: { "\(Int($0 * 100))%" })
-                sliderRow("字体大小", value: $settings.preferences.danmakuFontSize, range: 12...28, format: { "\(Int($0.rounded())) pt" })
-                sliderRow("全屏字体大小", value: $settings.preferences.danmakuFullscreenFontSize, range: 14...32, format: { "\(Int($0.rounded())) pt" })
-                sliderRow("滚动弹幕时长", value: $settings.preferences.danmakuScrollDuration, range: 3...15, format: { String(format: "%.1f 秒", $0) })
-                sliderRow("静态弹幕时长", value: $settings.preferences.danmakuStaticDuration, range: 2...10, format: { String(format: "%.1f 秒", $0) })
-                sliderRow("弹幕行高", value: $settings.preferences.danmakuLineHeight, range: 1.0...2.0, format: { String(format: "%.2fx", $0) })
+                sliderRow("显示区域", value: $settings.preferences.danmakuShowArea, range: 0.25...1.0, format: { Format.percent(Int($0 * 100)) })
+                sliderRow("不透明度", value: $settings.preferences.danmakuOpacity, range: 0.1...1.0, format: { Format.percent(Int($0 * 100)) })
+                sliderRow("字体大小", value: $settings.preferences.danmakuFontSize, range: 12...28, format: { "\(Int($0.rounded()).formatted()) pt" })
+                sliderRow("全屏字体大小", value: $settings.preferences.danmakuFullscreenFontSize, range: 14...32, format: { "\(Int($0.rounded()).formatted()) pt" })
+                sliderRow("滚动弹幕时长", value: $settings.preferences.danmakuScrollDuration, range: 3...15, format: { String(format: "%.1f 秒", locale: Locale.autoupdatingCurrent, $0) })
+                sliderRow("静态弹幕时长", value: $settings.preferences.danmakuStaticDuration, range: 2...10, format: { String(format: "%.1f 秒", locale: Locale.autoupdatingCurrent, $0) })
+                sliderRow("弹幕行高", value: $settings.preferences.danmakuLineHeight, range: 1.0...2.0, format: { String(format: "%.2fx", locale: Locale.autoupdatingCurrent, $0) })
             }
 
             Section {
@@ -687,21 +687,21 @@ private struct CommentsSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "评论折叠行数",
-                        options: [0, 3, 5, 6, 8, 10].map { ($0, $0 == 0 ? "不折叠" : "\($0) 行", nil) },
+                        options: [0, 3, 5, 6, 8, 10].map { ($0, $0 == 0 ? "不折叠" : "\($0.formatted()) 行", nil) },
                         selection: $settings.preferences.replyCollapseLines
                     )
                 } label: {
-                    LabeledContent("评论折叠行数", value: settings.preferences.replyCollapseLines == 0 ? "不折叠" : "\(settings.preferences.replyCollapseLines) 行")
+                    LabeledContent("评论折叠行数", value: settings.preferences.replyCollapseLines == 0 ? "不折叠" : "\(settings.preferences.replyCollapseLines.formatted()) 行")
                 }
 
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "线程式评论折叠阈值",
-                        options: [0, 2, 3, 5, 8, 12].map { ($0, $0 == 0 ? "不折叠" : "\($0) 层", nil) },
+                        options: [0, 2, 3, 5, 8, 12].map { ($0, $0 == 0 ? "不折叠" : "\($0.formatted()) 层", nil) },
                         selection: $settings.preferences.replyFoldDepth
                     )
                 } label: {
-                    LabeledContent("线程式评论折叠阈值", value: settings.preferences.replyFoldDepth == 0 ? "不折叠" : "\(settings.preferences.replyFoldDepth)")
+                    LabeledContent("线程式评论折叠阈值", value: settings.preferences.replyFoldDepth == 0 ? "不折叠" : "\(settings.preferences.replyFoldDepth.formatted())")
                 }
 
                 Toggle("显示评论 IP 属地", isOn: $settings.preferences.showReplyIPLocation)
@@ -719,11 +719,11 @@ private struct CommentsSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "屏蔽评论 @ 数量阈值",
-                        options: [0, 2, 3, 5, 8].map { ($0, $0 == 0 ? "禁用" : "屏蔽 \($0) 个 @ 及以上", nil) },
+                        options: [0, 2, 3, 5, 8].map { ($0, $0 == 0 ? "禁用" : "屏蔽 \($0.formatted()) 个 @ 及以上", nil) },
                         selection: $settings.preferences.blockReplyAtCount
                     )
                 } label: {
-                    LabeledContent("屏蔽评论 @ 数量", value: settings.preferences.blockReplyAtCount == 0 ? "禁用" : "≥ \(settings.preferences.blockReplyAtCount) 个")
+                    LabeledContent("屏蔽评论 @ 数量", value: settings.preferences.blockReplyAtCount == 0 ? "禁用" : "≥ \(settings.preferences.blockReplyAtCount.formatted()) 个")
                 }
 
                 NavigationLink("评论关键词过滤") {
@@ -873,22 +873,22 @@ private struct VideoPlaybackSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "缓冲大小",
-                        options: [16, 32, 64, 128, 256].map { ($0, "\($0) MB", nil) },
+                        options: [16, 32, 64, 128, 256].map { ($0, "\($0.formatted()) MB", nil) },
                         selection: $settings.preferences.bufferSizeMB
                     )
                 } label: {
-                    LabeledContent("缓冲大小", value: "\(settings.preferences.bufferSizeMB) MB")
+                    LabeledContent("缓冲大小", value: "\(settings.preferences.bufferSizeMB.formatted()) MB")
                 }
                 .disabled(true)
 
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "缓冲时长",
-                        options: [10, 20, 30, 60, 120].map { ($0, "\($0) 秒", nil) },
+                        options: [10, 20, 30, 60, 120].map { ($0, "\($0.formatted()) 秒", nil) },
                         selection: $settings.preferences.bufferSeconds
                     )
                 } label: {
-                    LabeledContent("缓冲时长", value: "\(settings.preferences.bufferSeconds) 秒")
+                    LabeledContent("缓冲时长", value: "\(settings.preferences.bufferSeconds.formatted()) 秒")
                 }
                 .disabled(true)
             }
@@ -925,11 +925,11 @@ private struct VideoPlaybackSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "默认倍速",
-                        options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map { ($0, $0 == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", $0), nil) },
+                        options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map { ($0, $0 == 1.0 ? "1.0x（正常）" : String(format: "%.2gx", locale: Locale.autoupdatingCurrent, $0), nil) },
                         selection: $settings.preferences.defaultPlaybackSpeed
                     )
                 } label: {
-                    LabeledContent("默认倍速", value: String(format: "%.2gx", settings.preferences.defaultPlaybackSpeed))
+                    LabeledContent("默认倍速", value: String(format: "%.2gx", locale: Locale.autoupdatingCurrent, settings.preferences.defaultPlaybackSpeed))
                 }
             }
         }
@@ -992,7 +992,7 @@ private struct BlocklistSettingsPage: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(user.name)
                                         .font(.body)
-                                    Text("UID \(user.mid)")
+                                    Text("UID \(String(user.mid))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1059,21 +1059,21 @@ private struct AppearanceSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "图片质量",
-                        options: [50, 60, 70, 80, 90, 100].map { ($0, "\($0)%", nil) },
+                        options: [50, 60, 70, 80, 90, 100].map { ($0, Format.percent($0), nil) },
                         selection: $settings.preferences.imageQualityPercent
                     )
                 } label: {
-                    LabeledContent("图片质量", value: "\(settings.preferences.imageQualityPercent)%")
+                    LabeledContent("图片质量", value: Format.percent(settings.preferences.imageQualityPercent))
                 }
 
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "查看大图质量",
-                        options: [60, 80, 90, 100].map { ($0, "\($0)%", nil) },
+                        options: [60, 80, 90, 100].map { ($0, Format.percent($0), nil) },
                         selection: $settings.preferences.previewImageQualityPercent
                     )
                 } label: {
-                    LabeledContent("查看大图质量", value: "\(settings.preferences.previewImageQualityPercent)%")
+                    LabeledContent("查看大图质量", value: Format.percent(settings.preferences.previewImageQualityPercent))
                 }
             }
 
@@ -1121,16 +1121,16 @@ private struct PersonalizationSettingsPage: View {
                             NavigationLink {
                                 SettingsValuePickerPage(
                                     title: "检查周期",
-                                    options: [1, 3, 5, 10, 15, 30].map { ($0, "\($0) 分钟", nil) },
+                                    options: [1, 3, 5, 10, 15, 30].map { ($0, "\($0.formatted()) 分钟", nil) },
                                     selection: $settings.preferences.dynamicCheckPeriodMinutes
                                 )
                             } label: {
-                                LabeledContent("周期", value: "\(settings.preferences.dynamicCheckPeriodMinutes) 分钟")
+                                LabeledContent("周期", value: "\(settings.preferences.dynamicCheckPeriodMinutes.formatted()) 分钟")
                             }
                         }
                     }
                 } label: {
-                    LabeledContent("检查未读动态", value: settings.preferences.checkUnreadDynamic ? "\(settings.preferences.dynamicCheckPeriodMinutes) 分钟" : "关闭")
+                    LabeledContent("检查未读动态", value: settings.preferences.checkUnreadDynamic ? "\(settings.preferences.dynamicCheckPeriodMinutes.formatted()) 分钟" : "关闭")
                 }
 
                 Toggle("显示动态警告/争议信息", isOn: $settings.preferences.showDynDispute)
@@ -1285,11 +1285,11 @@ private struct MessagesSettingsPage: View {
                 NavigationLink {
                     SettingsValuePickerPage(
                         title: "消息刷新周期",
-                        options: [30, 60, 120, 300].map { ($0, "\($0) 秒", nil) },
+                        options: [30, 60, 120, 300].map { ($0, "\($0.formatted()) 秒", nil) },
                         selection: $settings.preferences.inboxRefreshIntervalSeconds
                     )
                 } label: {
-                    LabeledContent("刷新周期", value: "\(settings.preferences.inboxRefreshIntervalSeconds) 秒")
+                    LabeledContent("刷新周期", value: "\(settings.preferences.inboxRefreshIntervalSeconds.formatted()) 秒")
                 }
             }
         }

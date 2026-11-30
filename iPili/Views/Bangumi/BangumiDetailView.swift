@@ -278,7 +278,7 @@ struct BangumiDetailView: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "star.fill")
                                     .foregroundStyle(.yellow)
-                                Text(String(format: "%.1f", score))
+                                Text(score.formatted(.number.precision(.fractionLength(1))))
                                     .foregroundStyle(.white.opacity(0.9))
                             }
                             .font(.caption.weight(.semibold))

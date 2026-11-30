@@ -53,7 +53,7 @@ struct FavoriteFoldersSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(folder.title)
                                         .foregroundStyle(.primary)
-                                    Text("\(folder.mediaCount) 个内容")
+                                    Text("\(Format.count(folder.mediaCount)) 个内容")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

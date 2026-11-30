@@ -46,6 +46,20 @@ nonisolated enum BiliJSON: Decodable, Sendable {
 
     var object: [String: Self]? { if case .object(let value) = self { value } else { nil } }
     var int: Int? { integer.flatMap(Int.init(exactly:)) }
+    /// Bilibili sometimes returns counts already abbreviated for its Chinese UI.
+    var displayCount: Int? {
+        if let int { return max(0, int) }
+        let value = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let multiplier: Double
+        switch value.last {
+        case "万", "萬": multiplier = 10_000
+        case "亿", "億": multiplier = 100_000_000
+        default: return nil
+        }
+        guard let number = Double(value.dropLast()), number >= 0 else { return nil }
+        return Int(exactly: (number * multiplier).rounded())
+    }
+
     var double: Double? { doubleValue }
 
     var text: String? { if case .string(let value) = self { value } else { nil } }

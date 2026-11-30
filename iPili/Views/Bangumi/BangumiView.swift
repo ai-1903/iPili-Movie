@@ -199,7 +199,11 @@ struct BangumiView: View {
         for day in sortedDays {
             for entry in day.entries {
                 guard let sid = entry.seasonID, sid > 0, seen.insert(sid).inserted else { continue }
-                let sub = [day.isToday ? "今日" : day.label, entry.publication, entry.pubIndex]
+                let date = Date(timeIntervalSince1970: TimeInterval(day.id))
+                var dateStyle = Date.FormatStyle.dateTime.month().day()
+                dateStyle.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .autoupdatingCurrent
+                let dayLabel = day.isToday ? "今日" : day.id > 0 ? date.formatted(dateStyle) : day.label
+                let sub = [dayLabel, entry.publication, entry.pubIndex]
                     .compactMap { $0 }
                     .filter { !$0.isEmpty }
                     .joined(separator: " · ")

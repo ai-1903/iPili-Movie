@@ -525,7 +525,7 @@ struct SearchView: View {
                                     .foregroundStyle(.primary)
                                 OfficialVerifyBadge(kind: user.verify)
                             }
-                            Text("粉丝 \(Format.count(user.fans)) · 投稿 \(user.videos)")
+                            Text("粉丝 \(Format.count(user.fans)) · 投稿 \(Format.count(user.videos))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             if !user.sign.isEmpty {

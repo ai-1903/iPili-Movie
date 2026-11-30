@@ -101,7 +101,7 @@ struct ReplyDetailSheet: View {
                             .frame(height: 6)
 
                         HStack {
-                            Text(totalCount > 0 ? "全部回复（\(totalCount)）" : "全部回复")
+                            Text(totalCount > 0 ? "全部回复（\(Format.count(totalCount))）" : "全部回复")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.white.opacity(0.85))
                             Spacer()
